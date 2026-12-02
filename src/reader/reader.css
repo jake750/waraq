@@ -215,6 +215,13 @@
 .page.night .link-layer a:focus-visible {
   background: var(--link-wash-night);
 }
+/* The pixel pass failed (no memory for it): the whole page is recoloured, photos included. */
+canvas.night-fallback {
+  filter: invert(0.93) hue-rotate(180deg);
+}
+canvas.sepia-fallback {
+  filter: sepia(0.45);
+}
 /* A new page tone fades in instead of snapping. */
 .canvas-host canvas.tone-in {
   animation: fade var(--t-slow) var(--ease-out);

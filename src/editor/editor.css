@@ -493,6 +493,7 @@
   place-items: center;
   width: 128px;
   height: 56px;
+  overflow: hidden;
   padding: var(--sp-1-5);
   background: var(--page-bg);
   border: 1px solid var(--stroke);
@@ -503,8 +504,9 @@
   border-color: var(--accent);
 }
 .sig-pick img {
-  max-width: 100%;
-  max-height: 100%;
+  width: 114px;
+  height: 42px;
+  object-fit: contain;
 }
 .sig-forget {
   position: absolute;

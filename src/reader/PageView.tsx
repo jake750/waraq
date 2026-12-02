@@ -5,6 +5,7 @@ import { buildPageText, type GlyphItem } from "../text/search";
 import { detectRtl } from "../text/arabic";
 import { leasePage, type PageLease } from "./pageLease";
 import { canvasPixels } from "./layout";
+import { drawnImages } from "./pageImages";
 import { applyNight, solidRadius, type NightOptions } from "./night";
 import { openLink, pageLinks, type PageLink } from "./links";
 
@@ -109,7 +110,6 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
         canvas,
         viewport,
         transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
-        recordImages: !!night,
       });
       try {
         await task.promise;
@@ -118,8 +118,8 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
       }
       if (cancelled) return;
       if (night) {
-        const coords = task.imageCoordinates ?? (page as unknown as { imageCoordinates?: ArrayLike<number> }).imageCoordinates;
-        await applyNight(canvas, coords, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
+        const images = drawnImages(task, viewport.transform, ratio, canvas.width, canvas.height);
+        await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
         if (cancelled) return;
       }
       // A new page tone fades in over the old one instead of snapping (zoom re-renders just swap).

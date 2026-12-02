@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { darkAreas, isDarkPage, nightOffThread, nightPixels, paperLike, quadsBox, type NightOptions } from "../../src/reader/night";
+import { darkAreas, isDarkPage, nightOffThread, nightPixels, joinTiles, paperColor, paperLike, quadsBox, samplePixels, whiten, type NightOptions } from "../../src/reader/night";
 
 const px = (rgb: number[], o?: NightOptions) => {
   const d = new Uint8ClampedArray([...rgb, 255]);
@@ -118,6 +118,9 @@ describe("isDarkPage", () => {
     expect(isDarkPage(fill(10000, 2000))).toBe(false);
     expect(isDarkPage(new Uint8ClampedArray(0))).toBe(false);
   });
+  it("recolours the paper beside a large dark panel", () => {
+    expect(isDarkPage(fill(10000, 6000))).toBe(false);
+  });
 });
 
 describe("night options", () => {
@@ -203,5 +206,68 @@ describe("sepia", () => {
     const d = new Uint8ClampedArray(40 * 40 * 4).fill(0);
     nightPixels(d, 40, 4, { level: 1, warm: false, sepia: true });
     expect(d[0]).toBe(48);
+  });
+});
+
+describe("tinted scans and charts", () => {
+  const mix = (parts: [number[], number][]) => {
+    const px = parts.flatMap(([rgb, n]) => Array.from({ length: n }, () => [...rgb, 255]));
+    return new Uint8ClampedArray(px.flat());
+  };
+  it("sees yellowed and grey paper as paper", () => {
+    expect(paperColor(mix([[[235, 218, 178], 80], [[30, 25, 20], 20]]))).toEqual([235, 218, 178]);
+    expect(paperColor(mix([[[170, 170, 168], 80], [[40, 40, 40], 20]]))).toEqual([170, 170, 168]);
+  });
+  it("sees a flat colour chart on white as paper, and a blue sky as a photo", () => {
+    expect(paperLike(mix([[[255, 255, 255], 50], [[220, 40, 40], 25], [[30, 90, 220], 25]]))).toBe(true);
+    expect(paperLike(mix([[[150, 190, 235], 80], [[60, 90, 40], 20]]))).toBe(false);
+  });
+  it("keeps a photo cut out on white", () => {
+    const d = mix([[[255, 255, 255], 500]]);
+    const photo = new Uint8ClampedArray(500 * 4);
+    for (let j = 0; j < 500; j++) photo.set([(j * 37) % 200, (j * 91) % 220, (j * 53) % 180, 255], j * 4);
+    expect(paperLike(new Uint8ClampedArray([...d, ...photo]))).toBe(false);
+  });
+  it("whitens only the scan", () => {
+    const d = mix([[[235, 218, 178], 2], [[10, 10, 10], 2]]);
+    whiten(d, 2, { x: 0, y: 0, w: 2, h: 1 }, [235, 218, 178]);
+    expect([...d.slice(0, 3)]).toEqual([255, 255, 255]);
+    expect(d[8]).toBe(10);
+  });
+  it("judges a scan's strips together, but not separate pictures", () => {
+    const strip = (y: number) => ({ x: 0, y, w: 100, h: 20 });
+    expect(joinTiles([strip(0), strip(20), strip(40), { x: 0, y: 200, w: 50, h: 50 }])).toEqual([[0, 1, 2], [3]]);
+  });
+  it("samples big boxes sparsely", () => {
+    const s = samplePixels(new Uint8ClampedArray(400 * 400 * 4).fill(9), 400, { x: 0, y: 0, w: 400, h: 400 });
+    expect(s.length).toBeLessThan(80000);
+    expect(s[0]).toBe(9);
+  });
+});
+
+describe("huge letters", () => {
+  // r = 4: a thick L (ragged), a thick bar (an alef), and a solid dark box with a light hole.
+  const W = 300;
+  const d = () => {
+    const p = new Uint8ClampedArray(W * W * 4).fill(255);
+    const rect = (x0: number, y0: number, x1: number, y1: number, v: number) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) p.set([v, v, v], (y * W + x) * 4);
+    };
+    rect(20, 20, 40, 100, 0);
+    rect(20, 80, 100, 100, 0);
+    rect(150, 20, 170, 90, 0);
+    rect(20, 160, 280, 280, 20);
+    rect(60, 200, 200, 206, 250);
+    return p;
+  };
+  it("turn light with the rest of the ink, while dark boxes stay", () => {
+    const p = d();
+    nightPixels(p, W, 4);
+    const at = (x: number, y: number) => p[(y * W + x) * 4];
+    expect(at(30, 50)).toBe(226); // the L
+    expect(at(160, 50)).toBe(226); // the bar
+    expect(at(250, 250)).toBe(20); // the box
+    expect(at(100, 203)).toBe(250); // light text in it
+    expect(at(200, 50)).toBe(18); // paper
   });
 });

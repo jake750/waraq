@@ -13,12 +13,13 @@ type Ink = keyof typeof INKS;
 
 export type Signature = { bytes: Uint8Array; w: number; h: number };
 
-const toBytes = async (url: string) => new Uint8Array(await (await fetch(url)).arrayBuffer());
+// Decoded by hand: the app's CSP (connect-src) refuses to fetch() a data: URL.
+const toBytes = (url: string) => Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 async function fromDataUrl(url: string): Promise<Signature> {
   const img = new Image();
   img.src = url;
   await img.decode();
-  return { bytes: await toBytes(url), w: img.naturalWidth, h: img.naturalHeight };
+  return { bytes: toBytes(url), w: img.naturalWidth, h: img.naturalHeight };
 }
 
 /** The drawn strokes cropped to their bounds, as a transparent PNG data URL. */

@@ -27,6 +27,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isAndroid } from "./platform";
+import { incomingTaker, type Incoming } from "./files/incoming";
 import { useUpdates } from "./update/useUpdates";
 import { BACK_DIALOG, BACK_ROUTE, useBack } from "./shell/back";
 
@@ -60,6 +61,8 @@ export default function App() {
   const [open, setOpen] = useState<OpenDoc | null>(null);
   const openRef = useRef<OpenDoc | null>(null);
   const openSeq = useRef(0);
+  // The open in progress (its openSeq): a big file takes a moment, and Home alone looks like nothing happened.
+  const [opening, setOpening] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   // An optional Undo for the current toast (removing a Recent entry).
   const [toastUndo, setToastUndo] = useState<(() => void) | null>(null);
@@ -131,6 +134,7 @@ export default function App() {
       // Only the latest open wins: a slow file opened earlier must not replace a newer one.
       const seq = ++openSeq.current;
       const stale = () => seq !== openSeq.current;
+      setOpening(seq);
       try {
         const bytes = await readDocument(ref);
         const doc = await openPdf(bytes, password);
@@ -184,6 +188,8 @@ export default function App() {
         }
         if (code === "file-missing") await recentStore.remove(docKey(ref)).then(refreshRecent, () => {});
         showToast(errorText(t, code));
+      } finally {
+        setOpening((o) => (o === seq ? null : o));
       }
     },
     [t, recentStore, refreshRecent, go, showToast],
@@ -205,7 +211,17 @@ export default function App() {
   const handleFiles = useCallback(
     async (refs: DocRef[], toQueue: boolean) => {
       if (!refs.length) return;
-      const named = await Promise.all(refs.map(async (ref) => ({ ref, name: await resolveName(ref) })));
+      // One file to show: a newer request wins even while this one's name is still being looked up.
+      const seq = !toQueue && refs.length === 1 ? ++openSeq.current : null;
+      if (seq !== null) {
+        setOpening(seq);
+        openAsPdfAbort.current?.abort();
+        setNotPdf(null);
+      }
+      const named = await Promise.all(refs.map(async (ref) => ({ ref, name: await resolveName(ref) }))).finally(() =>
+        setOpening((o) => (o === seq ? null : o)),
+      );
+      if (seq !== null && seq !== openSeq.current) return;
       if (!toQueue && named.length === 1 && /\.pdf$/i.test(named[0].name)) return openDocument(named[0].ref);
       if (!toQueue && named.length === 1) {
         // Unknown types can't be read or converted: say so instead of offering choices that fail.
@@ -240,18 +256,26 @@ export default function App() {
       })
       .catch(() => {});
     // Android: files from "Open with" / "Share", at launch and whenever we come back to the front.
-    const takeIncoming = () =>
-      invoke<string[]>("android_incoming")
-        .then((uris) => {
-          const { handleFiles, route } = latest.current;
-          if (alive && uris.length) handleFiles(keepAccess(uris.map((uri) => ({ kind: "uri", uri }))), route === "convert");
-        })
-        .catch(() => {});
-    const onVisible = () => document.visibilityState === "visible" && takeIncoming();
+    const takeIncoming = incomingTaker(
+      () => invoke<Incoming>("android_incoming"),
+      ({ uris, view }) => {
+        const { handleFiles, route } = latest.current;
+        // "Open with" always shows the file; only a shared one joins an open conversion list.
+        if (alive) handleFiles(keepAccess(uris.map((uri) => ({ kind: "uri", uri }))), !view && route === "convert");
+      },
+    );
+    const onVisible = () => {
+      if (document.visibilityState === "visible") takeIncoming();
+    };
     if (isAndroid()) {
-      takeIncoming();
+      // The plugin announces a file opened while we run; coming back to the front is a second chance.
+      window.addEventListener("waraq-incoming", takeIncoming);
       document.addEventListener("visibilitychange", onVisible);
-      offs.push(() => document.removeEventListener("visibilitychange", onVisible));
+      offs.push(() => {
+        window.removeEventListener("waraq-incoming", takeIncoming);
+        document.removeEventListener("visibilitychange", onVisible);
+      });
+      takeIncoming();
     }
     listen<string>("open-file", (e) => openDocument({ kind: "path", path: e.payload })).then((off) =>
       alive ? offs.push(off) : off(),
@@ -488,6 +512,12 @@ export default function App() {
             setNotPdf(null);
           }}
         />
+      )}
+      {opening !== null && (
+        <div className="opening" role="status">
+          <span className="opening-spin" aria-hidden />
+          <span>{t.loading}</span>
+        </div>
       )}
       {toast && (
         <div className={`toast toast-${toastKind(toast, t, toastSaid)}`} role="status">

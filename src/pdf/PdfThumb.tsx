@@ -3,6 +3,7 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { pageCanvas } from "./pageCanvas";
 import { useNear } from "./useNear";
 import { leasePage, type PageLease } from "../reader/pageLease";
+import { drawnImages } from "../reader/pageImages";
 import { applyNight, solidRadius, type NightOptions } from "../reader/night";
 
 type Props = {
@@ -46,11 +47,11 @@ export default memo(function PdfThumb({ doc, index, width, height, rotate = 0, f
       canvas.height = Math.floor(viewport.height);
       // Hidden until the night pass is done, so a white page doesn't flash first.
       if (night) canvas.style.visibility = "hidden";
-      task = pg.render({ canvas, viewport, recordImages: !!night });
+      task = pg.render({ canvas, viewport });
       await task.promise;
       if (night && !cancelled) {
-        const coords = task.imageCoordinates ?? (pg as unknown as { imageCoordinates?: ArrayLike<number> }).imageCoordinates;
-        await applyNight(canvas, coords, () => cancelled, night.sepia ? 0 : solidRadius(fit * dpr), night);
+        const images = drawnImages(task, viewport.transform, 1, canvas.width, canvas.height);
+        await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(fit * dpr), night);
       }
       canvas.style.visibility = "";
     })().catch(() => {});

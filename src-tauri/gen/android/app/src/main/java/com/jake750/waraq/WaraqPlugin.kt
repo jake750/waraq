@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -30,43 +31,33 @@ import java.io.FileInputStream
 @TauriPlugin
 class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
 
-  /** Files handed to us by another app ("Open with", "Share") not yet taken by the page. */
-  private val pending = mutableListOf<String>()
-
-  private fun urisOf(intent: Intent?): List<Uri> {
-    if (intent == null) return emptyList()
-    @Suppress("DEPRECATION")
-    return when (intent.action) {
-      Intent.ACTION_VIEW -> listOfNotNull(intent.data)
-      Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
-      Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
-      else -> emptyList()
-    }
-  }
+  private var page: WebView? = null
 
   override fun load(webView: WebView) {
     super.load(webView)
-    synchronized(pending) { urisOf(activity.intent).forEach { pending.add(it.toString()) } }
+    page = webView
   }
 
-  /** A file opened while the app is already running: queued, and the page is told. */
-  override fun onNewIntent(intent: Intent) {
-    val uris = urisOf(intent).map { it.toString() }
-    if (uris.isEmpty()) return
-    synchronized(pending) { pending.addAll(uris) }
-    trigger("incoming", JSObject())
+  /** MainActivity has queued the intent's files (IncomingFiles) before this runs. */
+  override fun onNewIntent(intent: Intent) = tellPage()
+
+  override fun onResume(activity: AppCompatActivity) = tellPage()
+
+  /** Tells the page to take the waiting files; before it has loaded, its own first take finds them. */
+  private fun tellPage() {
+    if (IncomingFiles.isEmpty()) return
+    page?.post { page?.evaluateJavascript("window.dispatchEvent(new Event('waraq-incoming'))", null) }
   }
 
   /** Takes (and clears) the files waiting to be opened. */
   @Command
   fun incoming(invoke: Invoke) {
+    val (uris, view) = IncomingFiles.take()
     val list = JSArray()
-    synchronized(pending) {
-      pending.forEach { list.put(it) }
-      pending.clear()
-    }
+    uris.forEach { list.put(it) }
     val result = JSObject()
     result.put("uris", list)
+    result.put("view", view)
     invoke.resolve(result)
   }
 

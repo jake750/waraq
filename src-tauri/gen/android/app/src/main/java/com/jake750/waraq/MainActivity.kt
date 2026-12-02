@@ -1,8 +1,10 @@
 package com.jake750.waraq
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -15,7 +17,16 @@ class MainActivity : TauriActivity() {
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
+    IncomingFiles.offer(intent)
     super.onCreate(savedInstanceState)
+
+    // Back at Home leaves the app in the background. Finishing the activity would end the whole
+    // process, and a file opened while it is ending would be lost. Plugins add theirs on top.
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        moveTaskToBack(true)
+      }
+    })
 
     // Older WebViews don't expose safe-area insets to CSS, so keep the page
     // out from under the status/navigation bars natively.
@@ -29,5 +40,11 @@ class MainActivity : TauriActivity() {
       // Consumed: a newer WebView must not add env(safe-area-inset-*) padding on top of this.
       WindowInsetsCompat.CONSUMED
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    IncomingFiles.offer(intent)
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 }

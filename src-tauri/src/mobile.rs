@@ -83,16 +83,17 @@ pub async fn android_view(app: tauri::AppHandle, uri: String, mime: String) -> R
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct IncomingResp {
+/// `view`: "Open with" (show it) rather than "Share".
+#[derive(Deserialize, Serialize)]
+pub struct Incoming {
     uris: Vec<String>,
+    view: bool,
 }
 
 /// Files another app asked us to open or shared with us, not yet handled.
 #[tauri::command]
-pub async fn android_incoming(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    let r: IncomingResp = call(&app, "incoming", serde_json::json!({})).await?;
-    Ok(r.uris)
+pub async fn android_incoming(app: tauri::AppHandle) -> Result<Incoming, String> {
+    call(&app, "incoming", serde_json::json!({})).await
 }
 
 #[tauri::command]
