@@ -187,7 +187,7 @@ function hasThickDark(data: Uint8ClampedArray, w: number, h: number, r: number):
 
 /**
  * Dark boxes, found as connected dark shapes on a half-resolution grid (a cell is dark when all
- * its pixels are). A shape at least 6r on each side that fills 30% of its bounding box is a box:
+ * its pixels are). A shape at least 6r long and 4r across that fills 30% of its bounding box is a box:
  * it is kept with the light shapes it encloses that are thin in some direction (text lines, rules),
  * however tight the lines are; a large light panel inside a dark frame is still recoloured. Text
  * on paper is many small shapes and a table's rules fill little of their box, so neither qualifies.
@@ -207,7 +207,9 @@ function addRegions(data: Uint8ClampedArray, a: Uint8Array, w: number, h: number
   const queue = new Int32Array(n);
   const keep = new Uint8Array(n);
   const seen = new Int32Array(n);
+  // A box is 6r long and 4r across at least: a 26pt label pill must count, or only blocks of it stay.
   const minSide = Math.max(4, Math.ceil((6 * r) / k));
+  const minShort = Math.max(4, Math.ceil((4 * r) / k));
   let id = 0;
   for (let start = 0; start < n; start++) {
     if (!dark[start] || label[start]) continue;
@@ -239,7 +241,7 @@ function addRegions(data: Uint8ClampedArray, a: Uint8Array, w: number, h: number
     }
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
-    if (bw < minSide || bh < minSide || count < 0.3 * bw * bh) continue;
+    if (Math.max(bw, bh) < minSide || Math.min(bw, bh) < minShort || count < 0.3 * bw * bh) continue;
     // Keep the shape and the small light shapes it encloses (text, rules), not large light panels.
     const hole = Math.max(3, Math.ceil((6 * r) / k));
     for (let y = y0; y <= y1; y++)

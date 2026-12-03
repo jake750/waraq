@@ -271,3 +271,22 @@ describe("huge letters", () => {
     expect(at(200, 50)).toBe(18); // paper
   });
 });
+
+describe("short dark labels", () => {
+  // r = 4 (5pt): a dark pill 26pt tall with a line of light text, like a header tag. Too short for
+  // the box test before, so only blocks between its words stayed dark and the rest flipped.
+  const W = 260;
+  const p = new Uint8ClampedArray(W * 100 * 4).fill(255);
+  const rect = (x0: number, y0: number, x1: number, y1: number, v: number) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) p.set([v, v, v], (y * W + x) * 4);
+  };
+  rect(40, 40, 220, 61, 40);
+  for (let x = 50; x < 210; x += 9) if (x < 120 || x > 135) rect(x, 47, x + 6, 54, 250);
+  it("stay dark as a whole, with their text light", () => {
+    nightPixels(p, W, 4);
+    const at = (x: number, y: number) => p[(y * W + x) * 4];
+    for (const [x, y] of [[44, 50], [130, 43], [100, 58], [128, 50], [57, 50], [215, 58]]) expect(at(x, y), `${x},${y}`).toBe(40);
+    expect(at(52, 50)).toBe(250);
+    expect(at(10, 10)).toBe(18);
+  });
+});
