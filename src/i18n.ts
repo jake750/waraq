@@ -236,6 +236,7 @@ const en = {
 
   // Reader toolbar
   close: "Close",
+  clear: "Clear",
   pageOf: (total: number) => `of ${total}`,
   kbdTitle: "Keyboard shortcuts",
   kbdPages: "Previous / next page (follows the reading direction)",
@@ -620,6 +621,7 @@ const ar: typeof en = {
   moveDown: "تحريك لأسفل",
 
   close: "إغلاق",
+  clear: "مسح",
   pageOf: (total: number) => `من ${total}`,
   kbdTitle: "اختصارات لوحة المفاتيح",
   kbdPages: "الصفحة السابقة / التالية (حسب اتجاه القراءة)",

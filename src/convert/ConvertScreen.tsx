@@ -7,8 +7,9 @@ import { officeCancel, openOutput, pickFolder, revealOutput, shareOutput } from 
 import { finished as isFinished, type Job, type Saved } from "./queue";
 import { skippedText, type ConvertApi } from "./useConvert";
 import OfficePromptDialog from "./OfficePrompt";
+import Presence, { EXIT_MS } from "../ui/Presence";
 import { loadPaper, PAPERS, savePaper, type Paper } from "../prefs";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import "./convert.css";
 import { ICON } from "../shell/icons";
 import ScreenHeader from "../shell/ScreenHeader";
@@ -65,7 +66,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
             <div className="dropzone-icon">
               <Layers size={ICON.xl} />
             </div>
-            <h2 className="dropzone-title">{dragOver ? t.dropHere : t.convertEmpty}</h2>
+            <h2 className="dropzone-title" key={dragOver ? "drop" : "title"}>{dragOver ? t.dropHere : t.convertEmpty}</h2>
             <ul className="format-groups">
               {(
                 [
@@ -176,6 +177,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
           </>
         )}
       </div>
+      <Presence show={!!api.prompt} modal>
       {api.prompt && (
         <OfficePromptDialog
           prompt={api.prompt}
@@ -186,6 +188,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
           onStop={() => officeCancel("install")}
         />
       )}
+      </Presence>
     </div>
   );
 }
@@ -208,6 +211,12 @@ function JobRow({
   const isImage = IMAGE.includes(job.fmt);
   // Native errors are technical text: show a plain sentence instead.
   const fail = () => onToast(t.actionFailed);
+  // The row folds away first, then leaves the list.
+  const [removing, setRemoving] = useState(false);
+  const removeRow = () => {
+    setRemoving(true);
+    setTimeout(() => api.dispatch({ type: "remove", id: job.id }), EXIT_MS);
+  };
   const status =
     job.state === "queued"
       ? t.jobQueued
@@ -221,7 +230,7 @@ function JobRow({
             ? t.jobCancelled
             : t.convertErrors[job.error ?? "engine-failed"];
   return (
-    <li className={`job job-${job.state}`}>
+    <li className={`job job-${job.state}${removing ? " removing" : ""}`}>
       <span className="job-icon" aria-hidden>
         {job.state === "done" ? <Check size={ICON.md} /> : job.state === "error" ? <AlertCircle size={ICON.md} /> : isImage ? <ImageIcon size={ICON.md} /> : <FileText size={ICON.md} />}
       </span>
@@ -234,8 +243,9 @@ function JobRow({
           {status}
         </span>
         {job.state === "running" && (
-          <span className="job-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}>
-            <span style={{ inlineSize: `${Math.max(4, job.progress * 100)}%` }} />
+          // No progress reported yet: an indeterminate sweep instead of an empty bar.
+          <span className={job.progress > 0 ? "job-progress" : "job-progress indeterminate"} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}>
+            <span style={{ "--p": Math.max(0.04, job.progress) } as CSSProperties} />
           </span>
         )}
       </span>
@@ -282,11 +292,11 @@ function JobRow({
           </button>
         )}
         {job.state === "running" || job.state === "queued" ? (
-          <button className="icon-btn" title={t.cancelJob} aria-label={t.cancelJob} onClick={() => (job.state === "running" ? api.cancel(job.id) : api.dispatch({ type: "remove", id: job.id }))}>
+          <button className="icon-btn" title={t.cancelJob} aria-label={t.cancelJob} onClick={() => (job.state === "running" ? api.cancel(job.id) : removeRow())}>
             <X size={ICON.sm} />
           </button>
         ) : (
-          <button className="icon-btn" title={t.remove} aria-label={t.remove} onClick={() => api.dispatch({ type: "remove", id: job.id })}>
+          <button className="icon-btn" title={t.remove} aria-label={t.remove} onClick={removeRow} disabled={removing}>
             <X size={ICON.sm} />
           </button>
         )}

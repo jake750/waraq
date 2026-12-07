@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ChevronDown, ChevronUp, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, LoaderCircle, Search, X } from "lucide-react";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
 import type { Match, PageLayout } from "../text/search";
@@ -54,7 +54,8 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
   return (
     <div className="search-panel">
       <div className="search-box">
-        <Search size={ICON.sm} />
+        {/* While the pages are read, the magnifier turns into a spinner. */}
+        {state.scanning ? <LoaderCircle size={ICON.sm} className="spin" aria-hidden /> : <Search size={ICON.sm} aria-hidden />}
         <input
           ref={input}
           dir="auto"
@@ -70,6 +71,20 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
             }
           }}
         />
+        {state.query && (
+          <button
+            type="button"
+            className="field-clear"
+            onClick={() => {
+              onChange({ query: "" });
+              input.current?.focus();
+            }}
+            aria-label={t.clear}
+            title={t.clear}
+          >
+            <X size={ICON.sm} />
+          </button>
+        )}
       </div>
       {/* Say what the default does, so the vowel-blind search isn't a hidden feature. */}
       {!state.exact && !state.query && <p className="search-tip">{t.searchTip}</p>}

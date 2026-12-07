@@ -33,7 +33,8 @@ export default function Home({ onOpen, onQuick, dragOver, recent }: Props) {
           <div className="dropzone-icon">
             <FileUp size={ICON.xl} />
           </div>
-          <h1>{dragOver ? t.dropHere : t.homeTitle}</h1>
+          {/* Keyed, so the swap between the two titles fades instead of snapping. */}
+          <h1 key={dragOver ? "drop" : "title"}>{dragOver ? t.dropHere : t.homeTitle}</h1>
           {/* Android has no drag and drop: don't invite it. */}
           <p>{isAndroid() ? t.homeSubPhone : t.homeSub}</p>
           <button className="btn btn-primary btn-lg" onClick={onOpen}>

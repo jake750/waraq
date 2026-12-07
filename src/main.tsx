@@ -12,6 +12,8 @@ import "./styles/home.css";
 import "./styles/components.css";
 import "./pdf/pdfjs";
 import App from "./App";
+// After App, so it comes after every screen sheet App pulls in: its refinements win ties.
+import "./styles/motion.css";
 
 // Development only: WARAQ_SELFTEST=<folder> runs every conversion route on the real engines.
 // The webview's own zoom is on so a touchpad pinch reaches the page (as Ctrl + wheel); the reader

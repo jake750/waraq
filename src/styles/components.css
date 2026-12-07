@@ -21,12 +21,6 @@
   animation: pop var(--t-med) var(--ease-out);
 }
 
-@keyframes pop {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -48%) scale(0.98);
-  }
-}
 
 .dialog-icon {
   width: 44px;

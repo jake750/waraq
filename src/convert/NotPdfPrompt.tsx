@@ -33,7 +33,7 @@ export default function NotPdfPrompt({ name, busy, progress, canOpen, onConvert,
             {t.cancel}
           </button>
           {canOpen && (
-            <button type="button" className="btn btn-ghost" onClick={onOpen} disabled={busy}>
+            <button type="button" className="btn btn-ghost" onClick={onOpen} disabled={busy} aria-busy={busy}>
               {t.notPdfOpen}
             </button>
           )}

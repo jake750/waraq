@@ -20,8 +20,8 @@ import { openPdf, PdfError, type PdfErrorCode } from "./pdf/openPdf";
 import { RecentStore, type RecentItem } from "./files/recent";
 import { appKV } from "./files/kv";
 import { toastKind, type ToastKind } from "./shell/toast";
-import { CircleAlert, CircleCheck, Info } from "lucide-react";
-import { ICON } from "./shell/icons";
+import Toast from "./shell/ToastSlip";
+import Presence from "./ui/Presence";
 import RecentList from "./shell/RecentList";
 import PasswordPrompt from "./reader/PasswordPrompt";
 import { invoke } from "@tauri-apps/api/core";
@@ -103,12 +103,8 @@ export default function App() {
     return () => mq?.removeEventListener("change", onOs);
   }, [theme]);
 
-  useEffect(() => {
-    if (!toast) return;
-    // Long messages stay longer: about 70 ms per character, between 4 and 10 seconds.
-    const id = setTimeout(() => setToast(null), Math.min(10000, Math.max(4000, toast.length * 70)));
-    return () => clearTimeout(id);
-  }, [toast]);
+  // The toast runs its own timer (it pauses while hovered); this is how it goes away.
+  const dismissToast = useCallback(() => setToast(null), []);
   useEffect(() => {
     if (!toast) setToastUndo(null);
   }, [toast]);
@@ -410,7 +406,18 @@ export default function App() {
         }}
       >
         <ErrorBoundary t={t} resetKey={route} onHome={() => setRoute("home")}>
-        <Suspense fallback={<div className="screen-loading">{t.loading}</div>}>
+        {/* Keyed by route: each screen arrives with its own short entrance (motion.css .screen). */}
+        <div className="screen" data-route={route} key={route}>
+        <Suspense
+          fallback={
+            <div className="screen-skeleton" role="status" aria-label={t.loading}>
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
+          }
+        >
         {route === "editor" && edit ? (
           <EditorScreen
             key={edit.src.name + edit.src.bytes.length}
@@ -485,8 +492,10 @@ export default function App() {
           />
         )}
         </Suspense>
+        </div>
         </ErrorBoundary>
       </Layout>
+      <Presence show={!!locked} modal>
       {locked && (
         <PasswordPrompt
           name={displayName(locked.ref)}
@@ -495,6 +504,8 @@ export default function App() {
           onCancel={() => setLocked(null)}
         />
       )}
+      </Presence>
+      <Presence show={!!notPdf} modal>
       {notPdf && (
         <NotPdfPrompt
           name={notPdf.name}
@@ -519,28 +530,25 @@ export default function App() {
           }}
         />
       )}
-      {opening !== null && (
+      </Presence>
+      <Presence show={opening !== null}>
         <div className="opening" role="status">
           <span className="opening-spin" aria-hidden />
           <span>{t.loading}</span>
         </div>
-      )}
-      {toast && (
-        <div className={`toast toast-${toastKind(toast, t, toastSaid)}`} role="status">
-          <ToastIcon kind={toastKind(toast, t, toastSaid)} />
-          <span dir="auto">{toast}</span>
-          {toastUndo && (
-            <button type="button" className="toast-action" onClick={toastUndo}>
-              {t.edUndo}
-            </button>
-          )}
-        </div>
-      )}
+      </Presence>
+      <Presence show={!!toast}>
+        {toast && (
+          // Keyed by the message: a new message replaces the old one with a fresh entrance.
+          <Toast
+            key={toast}
+            msg={toast}
+            kind={toastKind(toast, t, toastSaid)}
+            action={toastUndo ? { label: t.edUndo, run: toastUndo } : undefined}
+            onDismiss={dismissToast}
+          />
+        )}
+      </Presence>
     </LangContext.Provider>
   );
-}
-
-function ToastIcon({ kind }: { kind: ToastKind }) {
-  const Icon = kind === "error" ? CircleAlert : kind === "success" ? CircleCheck : Info;
-  return <Icon size={ICON.md} className="toast-icon" aria-hidden />;
 }

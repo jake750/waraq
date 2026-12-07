@@ -426,18 +426,7 @@
   margin-bottom: var(--sp-1-5);
 }
 
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
 
-@keyframes rise {
-  from {
-    transform: translateY(24px);
-    opacity: 0;
-  }
-}
 
 /* Theme choice: each option shows the theme itself (desk, sheet, ink) above its name. */
 .theme-choice button {

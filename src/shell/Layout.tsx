@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { CREDITS } from "./credits";
 import { PanelLeft, BookOpen, Bug, Download, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
@@ -8,6 +8,8 @@ import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
 import { reportUrl, systemName } from "./report";
 import { ICON } from "./icons";
+import Presence from "../ui/Presence";
+import { useSheetDrag } from "../ui/useSheetDrag";
 
 export type Route = "home" | "convert" | "tools" | "reader" | "editor";
 
@@ -75,7 +77,7 @@ function UpdateSection({ u }: { u: Updates }) {
         )}
         {s.status === "installing" && s.progress !== null && (
           <div className="update-bar" role="progressbar" aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100}>
-            <span style={{ width: `${s.progress}%` }} />
+            <span style={{ "--p": s.progress / 100 } as CSSProperties} />
           </div>
         )}
         {(s.status === "available" || s.status === "installing") && s.found.notes && (
@@ -120,7 +122,7 @@ function UpdatePrompt({ u }: { u: Updates }) {
       </div>
       {installing && (
         <div className="update-bar" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
-          <span style={{ width: `${pct ?? 0}%` }} />
+          <span style={{ "--p": (pct ?? 0) / 100 } as CSSProperties} />
         </div>
       )}
       <div className="update-prompt-actions">
@@ -263,6 +265,10 @@ export default function Layout(p: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [settings]);
+  const closeSettings = () => setSettings(false);
+  const sheetDrag = useSheetDrag(closeSettings);
+  const us = p.updates.state.status;
+  const prompting = !settings && p.updates.prompt && (us === "available" || us === "installing" || us === "permission");
   const hasUpdate = p.updates.state.status === "available" || p.updates.state.status === "permission";
   const settingsIcon = (
     <span className="badge-wrap">
@@ -288,7 +294,8 @@ export default function Layout(p: Props) {
           {items.map((i) => (
             <button
               key={i.r}
-              className="nav-item"
+              // The reader item grows in when a document opens (it doesn't exist before).
+              className={i.r === "reader" ? "nav-item nav-new" : "nav-item"}
               aria-current={current === i.r ? "page" : undefined}
               onClick={() => p.onRoute(i.r)}
               title={rail ? i.label : undefined}
@@ -343,18 +350,21 @@ export default function Layout(p: Props) {
         {items
           .filter((i) => i.r === "reader")
           .map((i) => (
-            <button key={i.r} aria-current={current === i.r ? "page" : undefined} onClick={() => p.onRoute(i.r)}>
+            <button key={i.r} className="nav-new" aria-current={current === i.r ? "page" : undefined} onClick={() => p.onRoute(i.r)}>
               {i.icon}
               {i.label}
             </button>
           ))}
       </nav>
-      {!settings && <UpdatePrompt u={p.updates} />}
-      {settings && (
+      <Presence show={!!prompting}>
+        <UpdatePrompt u={p.updates} />
+      </Presence>
+      <Presence show={settings} modal>
         <>
-          <div className="scrim" onClick={() => setSettings(false)} />
+          <div className="scrim" onClick={closeSettings} />
           <div className="sheet settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-            <div className="sheet-handle" />
+            {/* Drag down to close (phones); the line is a real grip, not decoration. */}
+            <div className="sheet-handle" {...sheetDrag} />
             <div className="sheet-head">
               <h2 id="settings-title">{t.settings}</h2>
               <button className="icon-btn" onClick={() => setSettings(false)} aria-label={t.close} title={t.close}>
@@ -376,7 +386,7 @@ export default function Layout(p: Props) {
             />
           </div>
         </>
-      )}
+      </Presence>
     </div>
   );
 }

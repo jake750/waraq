@@ -12,6 +12,8 @@ import SearchPanel, { type SearchState } from "./SearchPanel";
 import Thumbnails from "./Thumbnails";
 import type { HighlightRect } from "./PageView";
 import { ICON } from "../shell/icons";
+import Presence from "../ui/Presence";
+import { useSheetDrag } from "../ui/useSheetDrag";
 
 type Tab = "thumbs" | "outline" | "search" | "info";
 
@@ -38,6 +40,7 @@ export default function ReaderScreen(p: Props) {
   const goRef = useRef<((page: number) => void) | null>(null);
   const pageRef = useRef(p.initialPage ?? 1);
   const [panelOpen, setPanelOpen] = useState(() => !isPhone());
+  const panelDrag = useSheetDrag(() => setPanelOpen(false));
   // On a phone the panel covers the page: back closes it first.
   useBack(panelOpen && isPhone(), () => setPanelOpen(false));
   const [tab, setTab] = useState<Tab>("thumbs");
@@ -175,7 +178,7 @@ export default function ReaderScreen(p: Props) {
           api.current = a;
           return (
             <>
-              <div className="sheet-handle phone-only" />
+              <div className="sheet-handle phone-only" {...panelDrag} />
               <div className="panel-tabs" role="tablist">
                 {tabs.map(([k, label]) => (
                   <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
@@ -205,7 +208,10 @@ export default function ReaderScreen(p: Props) {
           );
         }}
       />
-      {panelOpen && <div className="scrim phone-only" onClick={() => setPanelOpen(false)} />}
+      <Presence show={panelOpen}>
+        <div className="scrim phone-only" onClick={() => setPanelOpen(false)} />
+      </Presence>
+      <Presence show={backTo !== null}>
       {backTo !== null && (
         <button
           type="button"
@@ -219,6 +225,7 @@ export default function ReaderScreen(p: Props) {
           {t.backToPage(backTo)}
         </button>
       )}
+      </Presence>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   ArrowRightLeft,
@@ -29,6 +29,7 @@ import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parse
 import PageView, { readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
+import Presence from "../ui/Presence";
 import { ICON } from "../shell/icons";
 
 export type ViewMode = "continuous" | "single" | "spread";
@@ -228,8 +229,11 @@ export default function Reader(p: Props) {
 
   // Scrolling re-renders the reader only when the set of mounted rows changes, not every frame.
   const shownKey = useRef("");
+  const bar = useRef<HTMLElement>(null);
   const onScroll = () => {
     const el = scroller.current!;
+    // The bar casts a shadow once the pages slide under it.
+    bar.current?.classList.toggle("scrolled", el.scrollTop > 4);
     const key = visiblePages(Math.max(0, el.scrollTop - PAD), box.h, rowHeights, GAP, 2, tops).join();
     if (key !== shownKey.current) setScrollTop(el.scrollTop);
     if (view === "single") return;
@@ -454,15 +458,17 @@ export default function Reader(p: Props) {
 
   return (
     <div className={full ? "reader full" : "reader"}>
-      {keysHelp && <ShortcutsDialog onClose={() => setKeysHelp(false)} />}
+      <Presence show={keysHelp} modal>
+        <ShortcutsDialog onClose={() => setKeysHelp(false)} />
+      </Presence>
       {full && (
         <button className="icon-btn reader-unfull" onClick={() => setFull(false)} title={`${t.exitFullscreen} (Esc)`} aria-label={t.exitFullscreen}>
           <Minimize size={ICON.md} />
         </button>
       )}
-      <header className="reader-bar">
+      <header className="reader-bar" ref={bar}>
         {/* How far through the document you are: a hairline along the bar. */}
-        {n > 1 && <span className="reader-progress" style={{ width: `${(current / n) * 100}%` }} aria-hidden />}
+        {n > 1 && <span className="reader-progress" style={{ "--progress": current / n } as CSSProperties} aria-hidden />}
         <button className="icon-btn" onClick={p.onClose} title={t.close} aria-label={t.close}>
           <X size={ICON.md} />
         </button>
@@ -558,7 +564,7 @@ export default function Reader(p: Props) {
             >
               {tone === "sepia" ? <Coffee size={ICON.md} /> : tone === "auto" ? <SunMoon size={ICON.md} /> : <Moon size={ICON.md} />}
             </button>
-            {toneMenu && (
+            <Presence show={toneMenu}>
               <ToneMenu
                 tone={tone}
                 level={level}
@@ -570,7 +576,7 @@ export default function Reader(p: Props) {
                 onWarm={(v) => setNight({ warm: v })}
                 onClose={closeToneMenu}
               />
-            )}
+            </Presence>
           </div>
           <button
             className="icon-btn"
@@ -600,7 +606,9 @@ export default function Reader(p: Props) {
       </header>
 
       <div className="reader-body">
-        {p.panel && p.panelOpen && <aside className="reader-panel">{p.panel(api)}</aside>}
+        <Presence show={!!(p.panel && p.panelOpen)}>
+          {p.panel && <aside className="reader-panel">{p.panel(api)}</aside>}
+        </Presence>
         <div
           ref={scroller}
           className={`reader-scroll${toneClass}`}

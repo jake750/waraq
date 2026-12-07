@@ -1,0 +1,1353 @@
+/* Motion system (docs/IMPROVE-200-UI.md). Loaded last, so its refinements win over the component
+   sheets. Rules: transform and opacity only; enter with --ease-out, leave with --ease-in in --t-exit;
+   spring only on small presses; every animation collapses under reduced motion (bottom of file).
+   Exit animations: <Presence> (src/ui/Presence.tsx) keeps a closing overlay mounted with
+   [data-closing] until these finish. */
+
+/* ---------- Keyframes ---------- */
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@keyframes rise-sm {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes sink {
+  to {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+/* Centred overlays (translate -50% -50%) keep their centring inside the keyframes. */
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.98);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -49%) scale(0.97);
+  }
+}
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes scale-out {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--dir-x) * 24px));
+  }
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@keyframes shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+@keyframes bump {
+  40% {
+    transform: translateY(-3px) scale(1.08);
+  }
+}
+@keyframes float {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes flash {
+  from {
+    background-color: var(--accent-wash);
+  }
+}
+@keyframes flash-success {
+  from {
+    background-color: color-mix(in srgb, var(--success) 16%, transparent);
+  }
+}
+@keyframes pulse-ring {
+  from {
+    box-shadow: 0 0 0 0 var(--accent-ring);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes indeterminate {
+  from {
+    transform: translateX(calc(var(--dir-x) * -100%));
+  }
+  to {
+    transform: translateX(calc(var(--dir-x) * 260%));
+  }
+}
+@keyframes march {
+  to {
+    background-position: 16px 0, -16px 100%, 0 -16px, 100% 16px;
+  }
+}
+@keyframes collapse {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--dir-x) * -24px));
+    max-block-size: 0;
+    padding-block: 0;
+    min-block-size: 0;
+  }
+}
+
+/* ---------- Presence (exit animations) ---------- */
+
+.presence {
+  display: contents;
+}
+.presence[data-closing] {
+  pointer-events: none;
+}
+.presence[data-closing] :is(.scrim, .tone-scrim, .ed-menu-scrim, .opening) {
+  animation: fade-out var(--t-exit) var(--ease-in) forwards;
+}
+.presence[data-closing] .dialog {
+  animation: pop-out var(--t-exit) var(--ease-in) forwards;
+}
+.presence[data-closing] :is(.toast, .update-prompt, .reader-back-chip) {
+  animation: sink var(--t-exit) var(--ease-in) forwards;
+}
+.presence[data-closing] .sheet {
+  animation: sheet-out var(--t-med) var(--ease-in) forwards;
+}
+.presence[data-closing] :is(.tone-menu, .ed-stamp-menu) {
+  animation: scale-out var(--t-exit) var(--ease-in) forwards;
+}
+@media (min-width: 720px) {
+  .presence[data-closing] .sheet.settings {
+    animation: pop-out var(--t-exit) var(--ease-in) forwards;
+  }
+}
+
+/* ---------- Stagger ---------- children of .stagger rise one after another (first 8 only). */
+
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > * {
+  animation: rise-sm var(--t-med) var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * var(--stagger));
+}
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(2) { --i: 1; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(3) { --i: 2; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(4) { --i: 3; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(5) { --i: 4; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(6) { --i: 5; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(7) { --i: 6; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(8) { --i: 7; }
+:is(.stagger, .recent-list, .tool-list, .job-list, .quick, .search-results, .ed-marks, .page-grid, .sig-saved, .outline) > :nth-child(n + 9) { --i: 8; }
+
+/* ---------- Screens ---------- */
+
+/* Every screen arrives with a short fade and lift; documents grow in from the middle instead. */
+.screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: screen-in var(--t-med) var(--ease-out);
+}
+.screen[data-route="reader"],
+.screen[data-route="editor"] {
+  animation-name: zoom-in;
+}
+/* The skeleton shown while a lazy screen loads: a title bar and a few rows. */
+.screen-skeleton {
+  display: grid;
+  gap: var(--sp-3);
+  width: min(var(--page-max), 100%);
+  margin: 0 auto;
+  padding: var(--sp-12) var(--sp-10);
+  animation: fade var(--t-med) var(--ease-out) 120ms both;
+}
+.screen-skeleton i {
+  display: block;
+  height: 56px;
+  border-radius: var(--r-md);
+}
+.screen-skeleton i:first-child {
+  width: 40%;
+  height: 34px;
+  margin-bottom: var(--sp-4);
+}
+@media (max-width: 719px) {
+  .screen-skeleton {
+    padding: var(--sp-6) var(--sp-4);
+  }
+}
+/* A shimmering placeholder: a soft light sweeps across (transform only). */
+.skeleton,
+.screen-skeleton i {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.skeleton::after,
+.screen-skeleton i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 70%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: sweep 1.4s var(--ease-in-out) infinite;
+}
+
+.crash {
+  animation: rise-sm var(--t-slow) var(--ease-out);
+}
+.screen-head h1,
+.screen-head p {
+  animation: rise-sm var(--t-med) var(--ease-out) both;
+}
+.screen-head p {
+  animation-delay: 40ms;
+}
+
+/* ---------- Touch, focus, scrolling ---------- */
+
+button,
+[role="button"],
+summary,
+.tabbar,
+.nav-item {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+:focus-visible {
+  transition: outline-offset var(--t-fast) var(--ease-out);
+}
+.sheet,
+.dialog,
+.reader-panel,
+.panel-body,
+.tone-menu,
+.update-notes,
+.page-scroll {
+  overscroll-behavior: contain;
+}
+.page-scroll,
+.panel-body,
+.sheet {
+  scrollbar-gutter: stable;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel-body,
+  .sheet,
+  .page-scroll {
+    scroll-behavior: smooth;
+  }
+}
+::-webkit-scrollbar-thumb {
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+
+/* ---------- Press feedback: one feel for everything tappable ---------- */
+
+:is(.nav-item, .tabbar button, .segmented button, .panel-tabs button, .tone-item, .outline button, .search-results button, .thumb, .theme-choice button) {
+  transition:
+    transform var(--t-instant) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+:is(.nav-item, .tabbar button, .segmented button, .panel-tabs button, .tone-item, .outline button, .search-results button, .thumb):active:not(:disabled) {
+  transform: scale(0.97);
+}
+/* Buttons settle back with a little spring once released. */
+:is(.btn, .icon-btn, .quick-item, .nav-item, .tabbar button):not(:active) {
+  transition-timing-function: var(--ease-spring), var(--ease-out), var(--ease-out), var(--ease-out);
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  transition:
+    transform var(--t-fast) var(--ease-out),
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+.btn-primary {
+  box-shadow: var(--elev-1), inset 0 1px 0 color-mix(in srgb, var(--on-accent) 14%, transparent);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--text-3);
+}
+.btn-quiet:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled) {
+    box-shadow: var(--elev-2), inset 0 1px 0 color-mix(in srgb, var(--on-accent) 14%, transparent);
+    transform: translateY(-1px);
+  }
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn:disabled,
+.icon-btn:disabled {
+  opacity: 1;
+  filter: none;
+  color: var(--text-disabled);
+}
+.btn-primary:disabled {
+  background: color-mix(in srgb, var(--accent) 35%, var(--surface-2));
+  color: color-mix(in srgb, var(--on-accent) 75%, transparent);
+  box-shadow: none;
+}
+/* Busy: a spinner over the label, which keeps its width so nothing moves. */
+.btn[aria-busy="true"] {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.btn[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentcolor;
+  border-color: color-mix(in srgb, var(--on-accent) 40%, transparent);
+  border-top-color: var(--on-accent);
+  border-radius: var(--r-round);
+  animation: spin 800ms linear infinite;
+}
+.btn-ghost[aria-busy="true"]::after {
+  border-color: var(--stroke-strong);
+  border-top-color: var(--accent-text);
+}
+
+/* Icon buttons: the wash grows from the middle instead of switching on. */
+:where(.icon-btn) {
+  position: relative; /* zero specificity: buttons placed absolutely elsewhere keep their position */
+}
+.icon-btn {
+  isolation: isolate;
+}
+.icon-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--surface-2);
+  opacity: 0;
+  transform: scale(0.7);
+  transition:
+    opacity var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+.icon-btn:hover:not(:disabled) {
+  background: transparent;
+}
+.icon-btn:hover:not(:disabled)::before {
+  opacity: 1;
+  transform: none;
+}
+.icon-btn[aria-pressed="true"]::before {
+  opacity: 0;
+}
+.icon-btn[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.icon-btn svg {
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+
+/* Back arrows lean the way they go. */
+@media (hover: hover) {
+  .screen-head .icon-btn:hover svg.flip-rtl {
+    transform: translateX(-2px);
+  }
+  .screen-head .icon-btn:hover svg.flip-rtl:dir(rtl) {
+    transform: scaleX(-1) translateX(-2px);
+  }
+}
+
+/* ---------- Inputs ---------- */
+
+.input-wrap,
+.search-box,
+.recent-filter,
+.reader-page input,
+.num-input,
+.text-input,
+select {
+  transition:
+    border-color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+.input-wrap:focus-within,
+.search-box:focus-within,
+.recent-filter:focus-within,
+.reader-page input:focus,
+.num-input:focus,
+.text-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+  outline: none;
+}
+.search-box:focus-within svg,
+.recent-filter:focus-within svg {
+  color: var(--accent-text);
+}
+.search-box svg,
+.recent-filter svg {
+  transition: color var(--t-fast) var(--ease-out);
+}
+.input-wrap.error,
+.shake {
+  animation: shake 360ms var(--ease-out);
+}
+input,
+textarea {
+  caret-color: var(--accent-text);
+}
+input[type="number"],
+.num-input {
+  font-variant-numeric: tabular-nums;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+/* Clear buttons inside search fields. */
+.field-clear {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-round);
+  background: transparent;
+  color: var(--text-3);
+  animation: scale-in var(--t-fast) var(--ease-out);
+}
+.field-clear:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* Checkboxes: drawn in the app's ink, the tick pops in. */
+.check input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--stroke-strong);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out);
+}
+.check input[type="checkbox"]::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+.check input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.check input[type="checkbox"]:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+.check {
+  cursor: pointer;
+}
+
+/* Range sliders in the ink colour. */
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+/* Selects: one chevron, mirrored placement in RTL. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline: var(--sp-2-5) var(--sp-7);
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--r-sm);
+  background-color: var(--surface);
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--text);
+  cursor: pointer;
+}
+:root[dir="rtl"] select {
+  background-position: 10px 55%, 15px 55%;
+}
+select:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+  outline: none;
+}
+
+/* Settings → About: the chevron turns and the list fades in. */
+.credits summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1-5);
+}
+.credits summary::-webkit-details-marker {
+  display: none;
+}
+.credits summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(calc(var(--dir-x) * -45deg));
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.credits[open] summary::before {
+  transform: rotate(45deg);
+}
+.credits[open] ul {
+  animation: rise-sm var(--t-med) var(--ease-out);
+}
+
+/* ---------- Navigation ---------- */
+
+/* Sidebar: folding slides the width; labels fade instead of popping. */
+.sidebar {
+  transition:
+    width var(--t-slow) var(--ease-emph),
+    padding var(--t-slow) var(--ease-emph);
+  overflow: hidden;
+}
+.nav-label {
+  white-space: nowrap;
+  animation: fade var(--t-med) var(--ease-out) 60ms both;
+}
+.nav-item svg {
+  flex: none;
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+@media (hover: hover) {
+  .nav-item:hover:not([aria-current="page"]) > svg,
+  .nav-item:hover:not([aria-current="page"]) > .badge-wrap {
+    transform: translateX(calc(var(--dir-x) * 2px));
+  }
+}
+.fold-toggle svg {
+  transition: transform var(--t-med) var(--ease-out);
+}
+.shell.rail .fold-toggle svg {
+  transform: scaleX(-1);
+}
+[dir="rtl"] .shell.rail .fold-toggle svg {
+  transform: none;
+}
+.brand img {
+  transition: transform var(--t-med) var(--ease-spring);
+}
+@media (hover: hover) {
+  .brand:hover img {
+    transform: rotate(calc(var(--dir-x) * -6deg)) scale(1.05);
+  }
+}
+/* The current item's tint fades in; the reader item grows in when a document opens. */
+.nav-item[aria-current="page"],
+.tabbar button[aria-current="page"] svg {
+  animation: fade var(--t-med) var(--ease-out);
+}
+.nav-item.nav-new,
+.tabbar button.nav-new {
+  animation: scale-in var(--t-med) var(--ease-spring);
+}
+
+/* Phone tab bar: frosted paper, the active icon hops once, labels never change width. */
+@media (max-width: 719px) {
+  .tabbar {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    position: relative;
+    z-index: var(--z-bar);
+  }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .tabbar {
+      background: color-mix(in srgb, var(--surface) 86%, transparent);
+      -webkit-backdrop-filter: blur(16px) saturate(1.4);
+      backdrop-filter: blur(16px) saturate(1.4);
+    }
+  }
+  .tabbar button {
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  .tabbar button:not([aria-current="page"]) {
+    font-weight: 500;
+  }
+  .tabbar button[aria-current="page"] svg {
+    animation: bump var(--t-slow) var(--ease-spring);
+  }
+  .tabbar button svg {
+    transition:
+      background-color var(--t-med) var(--ease-out),
+      transform var(--t-fast) var(--ease-out);
+  }
+}
+
+/* Segmented controls: the chosen option's sheet slides in (a soft scale from the middle). */
+.segmented button[aria-pressed="true"] {
+  animation: scale-in var(--t-fast) var(--ease-out);
+}
+.segmented button:hover:not([aria-pressed="true"]) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+}
+.theme-choice .theme-swatch {
+  transition:
+    transform var(--t-fast) var(--ease-spring),
+    border-color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+.theme-choice button[aria-pressed="true"] .theme-swatch {
+  transform: scale(1.06);
+}
+
+/* Badge dot grows in. */
+.badge-dot {
+  animation:
+    scale-in var(--t-med) var(--ease-spring),
+    badge-pulse 1.4s var(--ease-out) var(--t-med) 3;
+}
+
+/* ---------- Overlays ---------- */
+
+/* A little blur behind dialogs, so the dialog reads as the one thing in front. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .scrim {
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+}
+.dialog {
+  box-shadow: var(--elev-4), var(--sheen);
+}
+/* The dialog's parts arrive in reading order: icon, title, text, actions. */
+.dialog > * {
+  animation: rise-sm var(--t-med) var(--ease-out) both;
+}
+.dialog > :nth-child(2) {
+  animation-delay: 30ms;
+}
+.dialog > :nth-child(3) {
+  animation-delay: 60ms;
+}
+.dialog > :nth-child(n + 4) {
+  animation-delay: 90ms;
+}
+.dialog > .dialog-icon {
+  animation: scale-in var(--t-slow) var(--ease-spring) 40ms both;
+}
+.dialog-icon.warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.dialog-icon.warn svg {
+  animation: shake 420ms var(--ease-out) 260ms;
+}
+
+/* Phone sheets slide up from the edge with an emphasised curve. */
+.sheet {
+  animation: sheet-in var(--t-slow) var(--ease-emph);
+  border-radius: calc(var(--r-lg) + 4px) calc(var(--r-lg) + 4px) 0 0;
+  box-shadow: var(--elev-4), var(--sheen);
+}
+.sheet.dragging {
+  animation: none;
+  transition: none;
+}
+.sheet.settling {
+  transition: transform var(--t-med) var(--ease-out);
+}
+.sheet-handle {
+  position: relative;
+  flex: none; /* a long sheet squeezed the empty 4px line down to nothing */
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    width var(--t-fast) var(--ease-out);
+  cursor: grab;
+  touch-action: none;
+}
+/* A taller invisible grip than the 4px line. */
+.sheet-handle::before {
+  content: "";
+  position: absolute;
+  inset: -14px -40px;
+}
+.sheet-handle:hover,
+.sheet.dragging .sheet-handle {
+  background: var(--text-3);
+}
+@media (min-width: 720px) {
+  .sheet.settings {
+    animation: pop var(--t-med) var(--ease-out);
+    border-radius: var(--r-lg);
+  }
+}
+
+/* Toasts: tap or swipe to dismiss; the edge icon draws itself in. */
+.toast {
+  animation: rise var(--t-med) var(--ease-emph);
+  touch-action: pan-y;
+  cursor: default;
+}
+.toast.swiping {
+  animation: none;
+  transition: none;
+}
+.toast.settling {
+  transition:
+    transform var(--t-med) var(--ease-out),
+    opacity var(--t-med) var(--ease-out);
+}
+.toast-icon {
+  animation: scale-in var(--t-slow) var(--ease-spring) 80ms both;
+}
+.toast-error {
+  animation:
+    rise var(--t-med) var(--ease-emph),
+    shake 360ms var(--ease-out) var(--t-med);
+}
+.toast-action {
+  min-height: 40px;
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.toast-action:hover {
+  background: color-mix(in srgb, var(--toast-fg) 10%, transparent);
+}
+
+.update-prompt {
+  animation: rise var(--t-slow) var(--ease-emph);
+  box-shadow: var(--elev-4), var(--sheen);
+}
+.update-prompt-icon svg {
+  animation: float 2.4s var(--ease-in-out) 3;
+}
+
+/* Opening a file: an ink ring, and the name once it takes a while. */
+.opening-spin {
+  border-color: var(--accent-wash);
+  border-top-color: var(--accent-text);
+  animation-duration: 800ms;
+}
+.opening-name {
+  max-width: min(420px, 80vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  unicode-bidi: plaintext;
+  animation: fade var(--t-med) var(--ease-out) 1200ms both;
+}
+
+/* ---------- Home ---------- */
+
+.home .page-inner > * {
+  animation: rise-sm var(--t-med) var(--ease-out) both;
+}
+.home .page-inner > :nth-child(2) {
+  animation-delay: 30ms;
+}
+.home .page-inner > :nth-child(3) {
+  animation-delay: 80ms;
+}
+.home .page-inner > :nth-child(n + 4) {
+  animation-delay: 130ms;
+}
+.home-brand img {
+  animation: scale-in var(--t-slow) var(--ease-spring) both;
+}
+
+/* Drop card: the fold lifts and the icon floats when hovered or a file is dragged over it. */
+.dropzone {
+  transition:
+    border-color var(--t-fast) var(--ease-out),
+    background-color var(--t-med) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out);
+}
+.dropzone::after {
+  transition:
+    width var(--t-med) var(--ease-spring),
+    height var(--t-med) var(--ease-spring);
+}
+.dropzone:hover,
+.dropzone.over {
+  --fold: 40px;
+  box-shadow: var(--elev-2);
+}
+@media (max-width: 719px) {
+  .dropzone:hover,
+  .dropzone.over {
+    --fold: 30px;
+  }
+}
+.dropzone-icon {
+  transition:
+    transform var(--t-med) var(--ease-spring),
+    background-color var(--t-med) var(--ease-out);
+}
+.dropzone.over .dropzone-icon {
+  transform: translateY(-6px);
+  animation: float 1.6s var(--ease-in-out) var(--t-med) infinite;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* Marching dashed edge while dragging (four dashed gradients moving around the card). */
+.dropzone.over {
+  border: 1px solid transparent;
+  background-color: var(--accent-soft);
+  background-image:
+    linear-gradient(90deg, var(--accent) 50%, transparent 0),
+    linear-gradient(90deg, var(--accent) 50%, transparent 0),
+    linear-gradient(0deg, var(--accent) 50%, transparent 0),
+    linear-gradient(0deg, var(--accent) 50%, transparent 0);
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  background-size: 16px 1.5px, 16px 1.5px, 1.5px 16px, 1.5px 16px;
+  background-position: 0 0, 0 100%, 0 0, 100% 0;
+  animation: march 900ms linear infinite;
+}
+.dropzone h1 {
+  animation: fade var(--t-med) var(--ease-out);
+}
+
+/* Quick actions lift and their icon leans in. */
+.quick {
+  contain: layout;
+}
+@media (hover: hover) {
+  .quick-item:hover {
+    transform: translateY(-2px);
+  }
+  .quick-item:hover .quick-icon {
+    transform: rotate(calc(var(--dir-x) * -8deg)) scale(1.08);
+  }
+}
+.quick-icon {
+  transition:
+    transform var(--t-med) var(--ease-spring),
+    background-color var(--t-fast) var(--ease-out);
+}
+.quick-item:active {
+  transform: scale(0.97);
+}
+
+/* Recent rows: lift the thumbnail, fade it in, collapse a removed row, flash a restored one. */
+.recent-thumb {
+  animation: fade var(--t-med) var(--ease-out);
+  transition:
+    transform var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+@media (hover: hover) {
+  .recent-item:hover .recent-thumb,
+  .recent-item:hover .recent-icon {
+    transform: translateY(-1px) rotate(calc(var(--dir-x) * -2deg));
+    box-shadow: var(--elev-2);
+  }
+  .recent-item .icon-btn {
+    transform: translateX(calc(var(--dir-x) * 4px));
+    transition:
+      opacity var(--t-fast) var(--ease-out),
+      transform var(--t-fast) var(--ease-out);
+  }
+  .recent-item:hover .icon-btn,
+  .recent-item:focus-within .icon-btn {
+    transform: none;
+  }
+}
+.recent-icon {
+  transition:
+    transform var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+.recent-item {
+  contain: layout paint;
+  max-block-size: 120px;
+}
+.recent-item.removing {
+  overflow: hidden;
+  animation: collapse var(--t-med) var(--ease-in) forwards;
+}
+.recent-item.flash {
+  animation: flash 1.2s var(--ease-out);
+}
+.recent-empty {
+  animation: fade var(--t-med) var(--ease-out);
+}
+.illustration {
+  animation: float 5s var(--ease-in-out) infinite;
+}
+
+/* ---------- Reader ---------- */
+
+.reader {
+  animation: none; /* the .screen wrapper animates */
+}
+.canvas-host canvas {
+  animation: fade var(--t-med) var(--ease-out);
+}
+.reader-progress {
+  width: 100% !important;
+  transform-origin: left;
+  transform: scaleX(var(--progress, 0));
+  transition: transform var(--t-med) var(--ease-out);
+}
+:root[dir="rtl"] .reader-progress {
+  transform-origin: right;
+}
+.reader-bar {
+  transition: box-shadow var(--t-med) var(--ease-out);
+}
+.reader-bar.scrolled {
+  box-shadow: var(--elev-2);
+}
+@media (max-width: 719px) {
+  .reader-bar.scrolled {
+    box-shadow: none;
+  }
+}
+.reader-name {
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(to left, transparent, black 24px);
+  mask-image: linear-gradient(to left, transparent, black 24px);
+}
+:root[dir="rtl"] .reader-name {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 24px);
+  mask-image: linear-gradient(to right, transparent, black 24px);
+}
+.zoom-value,
+.reader-page,
+.organize-count,
+.ed-count,
+.update-version,
+.outline-page,
+.search-status {
+  font-variant-numeric: tabular-nums;
+}
+.page-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--paper);
+  animation: none;
+}
+.page-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--text-3) 10%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: sweep 1.6s var(--ease-in-out) infinite;
+}
+.reader-panel .panel-body > * {
+  animation: fade var(--t-med) var(--ease-out);
+}
+.panel-tabs button[aria-selected="true"] {
+  animation: scale-in var(--t-fast) var(--ease-out);
+}
+.panel-tabs button:hover:not([aria-selected="true"]) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.thumb-canvas {
+  transition:
+    outline-color var(--t-fast) var(--ease-out),
+    outline-offset var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+.thumb-canvas canvas {
+  animation: fade var(--t-med) var(--ease-out);
+}
+.thumb[aria-current="page"] .thumb-canvas {
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .thumb:hover .thumb-canvas {
+    transform: translateY(-2px);
+  }
+}
+.hl.current {
+  animation: pulse-hit 900ms var(--ease-out);
+}
+@keyframes pulse-hit {
+  0% {
+    outline-offset: 6px;
+    outline-color: transparent;
+  }
+  100% {
+    outline-offset: 0;
+  }
+}
+.outline {
+  position: relative;
+}
+.outline button {
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.outline ul,
+.outline ol {
+  border-inline-start: 1px solid var(--stroke);
+  margin-inline-start: var(--sp-2-5);
+}
+.tone-menu {
+  animation: scale-in var(--t-fast) var(--ease-out);
+}
+.tone-check {
+  animation: scale-in var(--t-fast) var(--ease-spring);
+}
+.reader-back-chip {
+  animation: rise var(--t-med) var(--ease-emph);
+  transition: transform var(--t-instant) var(--ease-out);
+}
+.reader-back-chip:active {
+  transform: scale(0.97);
+}
+.link-layer a {
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    outline-color var(--t-fast) var(--ease-out);
+}
+.reader-unfull {
+  animation: fade var(--t-slow) var(--ease-out);
+}
+:root[data-theme="dark"] .page:not(.night) {
+  box-shadow: 0 0 0 1px var(--page-edge-dark), var(--page-shadow);
+}
+.doc-info > div:last-child {
+  border-bottom: 0;
+}
+kbd {
+  box-shadow: inset 0 -1px 0 var(--stroke-strong);
+  color: var(--text);
+}
+
+/* ---------- Convert ---------- */
+
+.job.removing {
+  overflow: hidden;
+  animation: collapse var(--t-med) var(--ease-in) forwards;
+}
+.job-done {
+  animation: flash-success 1.4s var(--ease-out);
+}
+.job-done .job-icon svg {
+  animation: scale-in var(--t-slow) var(--ease-spring);
+}
+.job-error {
+  animation: shake 360ms var(--ease-out);
+}
+.job-progress > span {
+  width: 100% !important;
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+  transition: transform var(--t-med) var(--ease-out);
+}
+:root[dir="rtl"] .job-progress > span {
+  transform-origin: right;
+}
+.job-progress.indeterminate > span {
+  width: 40% !important;
+  transform: none;
+  animation: indeterminate 1.2s var(--ease-in-out) infinite;
+}
+.update-bar span {
+  width: 100% !important;
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+  transition: transform var(--t-med) var(--ease-out);
+}
+:root[dir="rtl"] .update-bar span {
+  transform-origin: right;
+}
+
+/* ---------- Tools ---------- */
+
+@media (hover: hover) {
+  .tool-feature:hover {
+    transform: translateY(-2px);
+  }
+  .tool-row:hover .tool-chevron {
+    transform: translateX(calc(var(--dir-x) * 3px));
+  }
+  .tool-row:hover .tool-icon {
+    transform: scale(1.08);
+  }
+}
+.tool-chevron,
+.tool-icon {
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+.tool-results {
+  animation: rise-sm var(--t-slow) var(--ease-emph);
+}
+.tool-results svg:first-child {
+  animation: scale-in var(--t-slow) var(--ease-spring) 120ms both;
+}
+.pthumb canvas,
+.pthumb img {
+  animation: fade var(--t-med) var(--ease-out);
+}
+.page-tile {
+  transition:
+    transform var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out),
+    outline-color var(--t-fast) var(--ease-out);
+}
+.page-tile .pthumb {
+  transition: transform var(--t-med) var(--ease-out);
+}
+
+/* ---------- Editor ---------- */
+
+/* The editor's sheet loads lazily, after this one: :root lifts these rules above its own. */
+:root .editor {
+  animation: none; /* the .screen wrapper animates */
+}
+:root .mark.new {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: scale-in var(--t-med) var(--ease-spring);
+}
+:root .handle {
+  animation: fade var(--t-fast) var(--ease-out);
+}
+.marquee,
+.guide {
+  animation: fade var(--t-fast) var(--ease-out);
+}
+.ed-swatch {
+  transition:
+    transform var(--t-fast) var(--ease-spring),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+.ed-swatch:hover {
+  transform: scale(1.1);
+}
+.ed-swatch:active {
+  transform: scale(0.92);
+}
+.ed-saved svg {
+  animation: scale-in var(--t-slow) var(--ease-spring);
+}
+.ed-draft {
+  animation: rise-sm var(--t-med) var(--ease-emph);
+}
+.ed-mark-row {
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.sig-canvas {
+  transition: opacity var(--t-fast) var(--ease-out);
+}
+.ed-field.flash,
+.mark.flash {
+  animation: pulse-ring 900ms var(--ease-out) 2;
+}
+.flip-rtl {
+  transition: transform var(--t-fast) var(--ease-out);
+}
+
+/* ---------- Visual polish ---------- */
+
+/* Cards: a hairline of light on the top edge, like paper catching the light. */
+.dropzone,
+.quick-item,
+.tool-feature,
+.recent-list,
+.tool-list,
+.job-list {
+  box-shadow: var(--elev-1), var(--sheen);
+}
+@media (hover: hover) {
+  .quick-item:hover,
+  .tool-feature:hover {
+    box-shadow: var(--elev-2), var(--sheen);
+  }
+}
+p {
+  text-wrap: pretty;
+}
+:root[lang="en"] .screen-head h1,
+:root[lang="en"] .dropzone h1 {
+  letter-spacing: -0.015em;
+}
+:root[data-theme="dark"] :focus-visible {
+  outline-color: var(--accent-text);
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .quick-item,
+  .tool-feature,
+  .recent-list,
+  .tool-list,
+  .job-list,
+  .dialog,
+  .sheet,
+  .toast {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* No frosted glass when the user asked for less transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  .scrim,
+  .toast,
+  .tabbar {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .toast {
+    background: var(--toast-bg);
+  }
+  .tabbar {
+    background: var(--surface);
+  }
+}
+
+/* ---------- Reduced motion: everything settles at once ---------- */
+/* Spinners keep turning (slowly): they are the only sign that work is going on. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spin, .opening-spin),
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  .btn[aria-busy="true"]::after {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+  .opening-spin {
+    animation-duration: 2.4s;
+  }
+}
+
+/* ---------- Late additions: reader panel exit and drag ---------- */
+
+.presence[data-closing] .reader-panel {
+  animation: fade-out var(--t-exit) var(--ease-in) forwards;
+}
+.reader-panel.dragging {
+  animation: none;
+  transition: none;
+}
+.reader-panel.settling {
+  transition: transform var(--t-med) var(--ease-out);
+}
+@media (max-width: 719px) {
+  .reader-panel {
+    animation: sheet-in var(--t-slow) var(--ease-emph);
+    box-shadow: var(--elev-4), var(--sheen);
+  }
+  .presence[data-closing] .reader-panel {
+    animation: sheet-out var(--t-med) var(--ease-in) forwards;
+  }
+}

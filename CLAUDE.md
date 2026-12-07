@@ -96,6 +96,12 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   (`npm run lint` runs ESLint + Stylelint, which rejects raw hex/rgba outside tokens). `src/styles/` holds
   base, shell, home and components in cascade order (`main.tsx`). Ink `--accent`, paper surfaces, `.fold` motif. `Layout.tsx`
   folds the sidebar to a rail while reading/editing; Settings (with updates) opens as a sheet.
+- **Motion:** `src/styles/motion.css` (imported after `App` in `main.tsx`, so it wins ties) holds every
+  keyframe and the shared motion rules; tokens `--t-*`, `--t-exit`, `--ease-*`, `--dir-x` (RTL sign). Overlays
+  leave through `<Presence show modal>` (`src/ui/Presence.tsx`: keeps the last children under
+  `data-closing` for `EXIT_MS`, traps Tab and gives focus back), sheets drag down via `useSheetDrag`.
+  Lists listed in motion.css stagger by themselves. Only transform/opacity animate; the reduced-motion
+  block at the end of motion.css settles everything. Plan: `docs/IMPROVE-200-UI.md`.
 - **i18n:** `ar: typeof en`, so a missing Arabic string fails `tsc`. `arCount()` handles Arabic plurals.
 - **Tests:** `tests/` mirrors `src/`; fixtures are original content (`fixtures/README.md`). Env is node; add
   `// @vitest-environment happy-dom` for DOM tests. Rust tests sit next to the code.

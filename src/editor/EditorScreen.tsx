@@ -36,7 +36,9 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  TriangleAlert,
 } from "lucide-react";
+import Presence from "../ui/Presence";
 import { useT } from "../i18n";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { openPdf } from "../pdf/openPdf";
@@ -987,6 +989,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         }}
       />
 
+      <Presence show={!!stampMenu}>
       {stampMenu && (
         <>
           <div className="ed-menu-scrim" onClick={() => setStampMenu(null)} />
@@ -999,7 +1002,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           </div>
         </>
       )}
+      </Presence>
 
+      <Presence show={signing} modal>
       {signing && (
         <SignaturePad
           onCancel={() => setSigning(false)}
@@ -1009,7 +1014,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           }}
         />
       )}
+      </Presence>
 
+      <Presence show={saveAsk} modal>
       {saveAsk && (
         <>
           <div className="scrim" onClick={() => !busy && setSaveAsk(false)} />
@@ -1026,18 +1033,23 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               <button className="btn btn-ghost" onClick={() => setSaveAsk(false)} disabled={busy}>
                 {t.cancel}
               </button>
-              <button className="btn btn-primary" onClick={save} disabled={busy}>
+              <button className="btn btn-primary" onClick={save} disabled={busy} aria-busy={busy}>
                 {t.edSave}
               </button>
             </div>
           </div>
         </>
       )}
+      </Presence>
 
+      <Presence show={leaveAsk} modal>
       {leaveAsk && (
         <>
           <div className="scrim" onClick={keepEditing} />
           <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" onKeyDown={(e) => e.key === "Escape" && keepEditing()}>
+            <div className="dialog-icon warn" aria-hidden>
+              <TriangleAlert size={ICON.lg} />
+            </div>
             <h2 id="leave-title">{t.edLeaveTitle}</h2>
             <p>{t.edLeaveSub}</p>
             <div className="dialog-actions">
@@ -1059,6 +1071,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           </div>
         </>
       )}
+      </Presence>
     </div>
   );
 }

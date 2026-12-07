@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RECENT_MAX } from "../files/recent";
 import { Search, X, Lock } from "lucide-react";
+import { EXIT_MS } from "../ui/Presence";
 import { useT } from "../i18n";
 import type { RecentItem } from "../files/recent";
 import { ago } from "./time";
@@ -28,6 +29,23 @@ const FILTER_FROM = 7;
 export default function RecentList({ items, onOpen, onRemove }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
+  // A removed row folds away before it leaves the list; a row that comes back (Undo) flashes once.
+  const [removing, setRemoving] = useState<string | null>(null);
+  const seen = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const keys = new Set(items.map((i) => i.key));
+    // Only after the list has loaded once: the first load is not "coming back".
+    if (seen.current?.size) setFresh(new Set([...keys].filter((k) => !seen.current!.has(k))));
+    seen.current = keys;
+  }, [items]);
+  const remove = (item: RecentItem) => {
+    setRemoving(item.key);
+    setTimeout(() => {
+      setRemoving(null);
+      onRemove(item);
+    }, EXIT_MS);
+  };
   if (items.length === 0)
     return (
       <ul className="recent-list">
@@ -55,6 +73,11 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
       <label className="recent-filter">
         <Search size={ICON.sm} aria-hidden />
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.recentFilter} aria-label={t.recentFilter} dir="auto" />
+        {query && (
+          <button type="button" className="field-clear" onClick={() => setQuery("")} aria-label={t.clear} title={t.clear}>
+            <X size={ICON.sm} />
+          </button>
+        )}
       </label>
     )}
     <ul className="recent-list">
@@ -67,7 +90,7 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
       {shown.map((item) => {
         const folder = folderOf(item);
         return (
-          <li key={item.key} className="recent-item">
+          <li key={item.key} className={`recent-item${removing === item.key ? " removing" : fresh.has(item.key) ? " flash" : ""}`}>
             <button className="recent-open" onClick={() => onOpen(item)} title={item.key}>
               {item.thumb ? (
                 <img className="recent-thumb" src={item.thumb} alt="" aria-hidden="true" />
@@ -90,7 +113,8 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
             </button>
             <button
               className="icon-btn recent-remove"
-              onClick={() => onRemove(item)}
+              onClick={() => remove(item)}
+              disabled={removing === item.key}
               aria-label={t.removeFromRecent}
               title={t.removeFromRecent}
             >

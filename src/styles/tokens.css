@@ -173,7 +173,17 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* entering */
   --ease-in: cubic-bezier(0.55, 0, 1, 0.45); /* leaving */
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* small presses and toggles */
+  --t-xslow: 420ms; /* big surfaces only (a whole screen) */
+  --t-exit: 160ms; /* leaving is quicker than arriving: the user already decided */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); /* moving between two resting places (sliding thumbs) */
+  --ease-emph: cubic-bezier(0.05, 0.7, 0.1, 1); /* emphasised decelerate: sheets, screens */
   --stagger: 30ms; /* per list item, at most 8 items */
+  /* Direction-aware motion: +1 in LTR, -1 in RTL, so "forward" slides the right way in Arabic. */
+  --dir-x: 1;
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-ring);
+  --text-disabled: #9a9ca3;
+  /* Paper sheen: a hairline of light along a card's top edge (light: barely there). */
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.7);
   /* Theme switch reveal: longer than UI motion on purpose, the circle must be seen crossing the screen. */
   --t-theme: 700ms;
   --ease-theme: cubic-bezier(0.45, 0, 0.15, 1);
@@ -212,10 +222,14 @@
   --elev-4: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35), 0 4px 16px rgba(18, 23, 38, 0.18);
   --page-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 10px 22px -8px rgba(0, 0, 0, 0.7);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-  --scrim: rgba(0, 0, 0, 0.62);
+  --scrim: rgba(0, 0, 0, 0.66);
+  --page-edge-dark: rgba(255, 255, 255, 0.04); /* a light page's edge on the dark desk */
   --toast-bg: #262b38;
   --toast-fg: #eceef3;
   --toast-stroke: #3c4352;
+  --text-disabled: #6b7180;
+  /* Dark sheets are lit from above: a faint top edge instead of a shadow that black can't show. */
+  --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   color-scheme: dark;
 }
 
@@ -225,8 +239,14 @@
     --t-fast: 0ms;
     --t-med: 0ms;
     --t-slow: 0ms;
+    --t-xslow: 0ms;
+    --t-exit: 0ms;
     --stagger: 0ms;
   }
+}
+
+:root[dir="rtl"] {
+  --dir-x: -1;
 }
 
 /* High contrast and forced colours: no texture behind text. */
