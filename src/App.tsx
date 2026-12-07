@@ -22,6 +22,7 @@ import { appKV } from "./files/kv";
 import { toastKind, type ToastKind } from "./shell/toast";
 import Toast from "./shell/ToastSlip";
 import Presence from "./ui/Presence";
+import { haptic } from "./ui/haptic";
 import RecentList from "./shell/RecentList";
 import PasswordPrompt from "./reader/PasswordPrompt";
 import { invoke } from "@tauri-apps/api/core";
@@ -64,6 +65,11 @@ export default function App() {
   const openSeq = useRef(0);
   // The open in progress (its openSeq): a big file takes a moment, and Home alone looks like nothing happened.
   const [opening, setOpening] = useState<number | null>(null);
+  // The name of the file being opened, when known up front (from Recent): shown if it takes a while.
+  const [openingName, setOpeningName] = useState<string | null>(null);
+  useEffect(() => {
+    if (opening === null) setOpeningName(null);
+  }, [opening]);
   const [toast, setToast] = useState<string | null>(null);
   // An optional Undo for the current toast (removing a Recent entry).
   const [toastUndo, setToastUndo] = useState<(() => void) | null>(null);
@@ -401,6 +407,7 @@ export default function App() {
         }}
         theme={theme}
         onTheme={(v) => {
+          haptic();
           saveTheme(v);
           setThemeState(v);
         }}
@@ -474,8 +481,12 @@ export default function App() {
             recent={
               <RecentList
                 items={recent}
-                onOpen={(item) => openDocument(item.ref)}
-                onRemove={(item) =>
+                onOpen={(item) => {
+                  setOpeningName(item.name);
+                  openDocument(item.ref);
+                }}
+                onRemove={(item) => {
+                  haptic();
                   recentStore.remove(item.key).then(
                     () => {
                       refreshRecent();
@@ -485,8 +496,8 @@ export default function App() {
                       });
                     },
                     () => showToast(t.recentFailed),
-                  )
-                }
+                  );
+                }}
               />
             }
           />
@@ -535,6 +546,11 @@ export default function App() {
         <div className="opening" role="status">
           <span className="opening-spin" aria-hidden />
           <span>{t.loading}</span>
+          {openingName && (
+            <span className="opening-name" dir="auto">
+              {openingName}
+            </span>
+          )}
         </div>
       </Presence>
       <Presence show={!!toast}>

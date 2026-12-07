@@ -934,7 +934,12 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 onField={openField}
               />
             ))}
-          {!doc && <div className="ed-loading">{t.preparing}</div>}
+          {!doc && (
+            // A page-shaped placeholder while the document is prepared, not a line of text.
+            <div className="ed-loading reader-loading" role="status" aria-label={t.preparing}>
+              <div className="page-skeleton" />
+            </div>
+          )}
           </div>
         </div>
         {marksOpen && (

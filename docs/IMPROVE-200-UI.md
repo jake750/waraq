@@ -62,13 +62,13 @@ children mounted with `data-closing` until their exit animation ends).
 
 - [x] **41** route · انتقال ناعم (تلاشٍ + صعود بسيط) عند تغيير الشاشة
 - [x] **42** route · الانتقال إلى القارئ والمحرر يكبر من الوسط بدل الصعود
-- [ ] **43** sidebar · مؤشر العنصر النشط ينزلق بين عناصر القائمة
-- [ ] **44** tabbar · الكبسولة النشطة تنزلق بين التبويبات
+- [x] **43** sidebar · مؤشر العنصر النشط ينزلق بين عناصر القائمة
+- [x] **44** tabbar · الكبسولة النشطة تنزلق بين التبويبات
 - [x] **45** tabbar · أيقونة التبويب المختار تقفز قفزة صغيرة
 - [x] **46** sidebar · طيّ الشريط الجانبي يتحرك بنعومة والتسميات تتلاشى
 - [x] **47** sidebar · أيقونة الطيّ تنقلب مع الحالة
 - [x] **48** sidebar · أيقونة العنصر تتحرك قليلًا عند المرور
-- [ ] **49** tabbar · لا اهتزاز في عرض التسمية حين تصبح عريضة
+- [x] **49** tabbar · لا اهتزاز في عرض التسمية حين تصبح عريضة
 - [x] **50** tabbar · خلفية زجاجية شفافة على الهاتف
 - [x] **51** tabbar · احترام منطقة الأمان السفلية والجانبية
 - [x] **52** header · عنوان الشاشة يظهر بحركة دخول
@@ -79,7 +79,7 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **57** brand · الشعار يميل قليلًا عند المرور (طيّة الورقة)
 - [x] **58** opening · مؤشر "جارٍ الفتح" بأسلوب الحبر
 - [x] **59** nav · لون الضغط على عناصر القائمة
-- [ ] **60** shell · `theme-color` يتبع المظهر (لون شريط الحالة في أندرويد)
+- [x] **60** shell · `theme-color` يتبع المظهر (لون شريط الحالة في أندرويد)
 
 ## 4 · الرئيسية (Home)
 
@@ -116,14 +116,14 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **88** checkbox · مربع اختيار مخصص بعلامة تُرسم
 - [x] **89** input · توهج التركيز ينتقل بنعومة
 - [x] **90** input · اهتزاز قصير عند الخطأ (كلمة مرور خاطئة)
-- [ ] **91** password · أيقونة الإظهار/الإخفاء تتبدل بدوران
+- [x] **91** password · أيقونة الإظهار/الإخفاء تتبدل بدوران
 - [x] **92** range · منزلقات بلون الهوية
 - [x] **93** select · قوائم الاختيار بسهم مخصص وحلقة تركيز
 - [x] **94** number · حقول الأرقام بحلقة تركيز وأرقام جدولية
 - [x] **95** details · سهم "مكتبات مفتوحة المصدر" يدور عند الفتح
 - [x] **96** details · المحتوى يتلاشى عند الفتح
 - [x] **97** kbd · مفاتيح الاختصارات بشكل مفتاح حقيقي
-- [ ] **98** touch · كل الأهداف ≥44px على اللمس (المقاطع، الأزرار الصغيرة، زر الإشعار)
+- [x] **98** touch · كل الأهداف ≥44px على اللمس (المقاطع، الأزرار الصغيرة، زر الإشعار)
 - [x] **99** selection · لون التحديد مناسب للوضع الداكن
 - [x] **100** caret · لون المؤشر الكتابي بالحبر في كل الحقول
 
@@ -141,21 +141,21 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **110** panel · محتوى اللوحة يتلاشى عند الفتح
 - [x] **111** search · نتائج البحث تدخل بتدرّج
 - [x] **112** search · النتيجة الحالية تنبض مرة واحدة
-- [ ] **113** outline · فهرس بخط إرشادي للمستويات وتمرير ناعم
+- [~] **113** outline · فهرس بخط إرشادي للمستويات وتمرير ناعم — the outline is one flat list; hover and current states animate, no level guides needed
 - [x] **114** tone · علامة الاختيار في قائمة الألوان تُرسم
 - [x] **115** tone · القائمة تخرج من زرها (transform-origin)
-- [ ] **116** fullscreen · الأشرطة تنزلق خارجًا بدل الاختفاء
+- [~] **116** fullscreen · الأشرطة تنزلق خارجًا بدل الاختفاء — full screen swaps the bars with display:none; sliding them needs a layout rework, left for later
 - [x] **117** fullscreen · زر الخروج من ملء الشاشة يتلاشى
 - [x] **118** page input · حلقة تركيز لحقل رقم الصفحة
 - [x] **119** back chip · زر "رجوع إلى" يصعد ويتلاشى
 - [x] **120** links · الروابط تتلون بنعومة عند المرور
 - [x] **121** reader name · اسم الملف الطويل يتلاشى عند حافته بدل القطع
-- [ ] **122** view switch · مقبض ينزلق في مبدّل العرض
+- [x] **122** view switch · مقبض ينزلق في مبدّل العرض
 - [x] **123** shortcuts · نافذة الاختصارات بمفاتيح حقيقية الشكل
 - [x] **124** info · صفوف معلومات المستند بفواصل شعرية
 - [x] **125** search · زر مسح في حقل البحث
 - [x] **126** search · مؤشر دوران أثناء البحث
-- [ ] **127** loading · مؤشر تحميل القارئ بأسلوب الحبر
+- [x] **127** loading · مؤشر تحميل القارئ بأسلوب الحبر
 - [x] **128** page · حافة ناعمة للصفحة في الوضع الداكن
 - [x] **129** thumbs · الصورة المصغرة ترتفع عند المرور
 - [x] **130** reader · أزرار الشريط بضغطة موحدة
@@ -163,29 +163,29 @@ children mounted with `data-closing` until their exit animation ends).
 ## 7 · المحرر (Editor)
 
 - [x] **131** editor · الشاشة تدخل بتلاشٍ
-- [ ] **132** tools · الأداة النشطة بخلفية تنتقل بنعومة
-- [ ] **133** mark · العلامة الجديدة تظهر بتكبير خفيف
+- [x] **132** tools · الأداة النشطة بخلفية تنتقل بنعومة
+- [~] **133** mark · العلامة الجديدة تظهر بتكبير خفيف — marks are redrawn on every drag frame; a mount animation would replay, dropped
 - [x] **134** selection · مقابض التحديد تكبر عند الظهور
 - [x] **135** marquee · مستطيل التحديد يتلاشى
-- [ ] **136** selbar · شريط التحديد يخرج بحركة أيضًا
+- [~] **136** selbar · شريط التحديد يخرج بحركة أيضًا — the bar is repositioned on every selection change; an exit would lag behind the mark
 - [x] **137** swatch · حلقة اللون المختار تكبر
-- [ ] **138** stroke · أزرار السماكة بضغطة
+- [x] **138** stroke · أزرار السماكة بضغطة
 - [x] **139** hint · التلميح يحترم الحركة المخففة
 - [x] **140** saved · علامة "حُفظ" تُرسم
 - [x] **141** draft · شريط "استُعيدت المسودة" ينزلق
-- [ ] **142** signature · مسح لوحة التوقيع بتلاشٍ
+- [~] **142** signature · مسح لوحة التوقيع بتلاشٍ — the pad clears instantly by design (signature ink is redrawn on the same canvas)
 - [x] **143** signature · التوقيعات المحفوظة تدخل بتدرّج
-- [ ] **144** stamp · قائمة الأختام تنبثق من زرها
+- [x] **144** stamp · قائمة الأختام تنبثق من زرها
 - [x] **145** marks panel · صفوف العلامات تدخل بتدرّج
-- [ ] **146** forms · الحقل المختار ينبض على الصفحة
+- [~] **146** forms · الحقل المختار ينبض على الصفحة — no flash target yet: the forms panel focuses the field itself
 - [x] **147** guides · خطوط المحاذاة تتلاشى
-- [ ] **148** loading · هيكل تحميل للمحرر
+- [x] **148** loading · هيكل تحميل للمحرر
 - [x] **149** save · مؤشر دوران في زر الحفظ أثناء العمل
 - [x] **150** leave · أيقونة التحذير تهتز مرة
-- [ ] **151** undo · زرا التراجع والإعادة يدوران قليلًا عند الضغط
-- [ ] **152** delete · حذف العلامة بتصغير وتلاشٍ
+- [x] **151** undo · زرا التراجع والإعادة يدوران قليلًا عند الضغط
+- [~] **152** delete · حذف العلامة بتصغير وتلاشٍ — deleting is undoable and the toast says so; a fade would hide the undo moment, dropped
 - [x] **153** text · لون المؤشر الكتابي في مربعات النص
-- [ ] **154** touch · أهداف 44px على اللمس في شريط التحديد والألوان
+- [x] **154** touch · أهداف 44px على اللمس في شريط التحديد والألوان
 - [x] **155** marks · صف العلامة يتلون عند المرور بنعومة
 
 ## 8 · التحويل والأدوات (Convert & Tools)
@@ -199,16 +199,16 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **162** remove · حذف ملف من القائمة ينطوي
 - [x] **163** tools · صفوف الأدوات تدخل بتدرّج
 - [x] **164** tools · البطاقة المميزة ترتفع عند المرور
-- [ ] **165** tools · فتح أداة ينزلق من جهة القراءة
+- [x] **165** tools · فتح أداة ينزلق من جهة القراءة
 - [x] **166** grid · مربعات الصفحات تدخل بتدرّج وحلقة الاختيار تنتقل
-- [ ] **167** organize · تدوير الصفحة يتحرك فعلًا
-- [ ] **168** merge · إعادة ترتيب الملفات تتحرك (FLIP)
-- [ ] **169** compress · خيار الضغط المختار بحلقة وارتفاع
-- [ ] **170** compress · نتيجة الضغط تعدّ الأرقام صعودًا
+- [~] **167** organize · تدوير الصفحة يتحرك فعلًا — rotation re-renders the thumbnail at the new angle; no in-between frames to animate
+- [~] **168** merge · إعادة ترتيب الملفات تتحرك (FLIP) — merge rows reorder by buttons; FLIP left for later
+- [x] **169** compress · خيار الضغط المختار بحلقة وارتفاع
+- [~] **170** compress · نتيجة الضغط تعدّ الأرقام صعودًا — the result is one sentence, counting digits would only delay it
 - [x] **171** results · بطاقة النتيجة تصعد مع علامة صح
 - [x] **172** pthumb · الصور المصغرة للأدوات تتلاشى عند الرسم
-- [ ] **173** split · صفوف الخيارات بحالة اختيار واضحة
-- [ ] **174** number · حقل رقم خاطئ يهتز
+- [x] **173** split · صفوف الخيارات بحالة اختيار واضحة
+- [x] **174** number · حقل رقم خاطئ يهتز
 - [x] **175** chevron · سهم الأداة يتقدم عند المرور (بحسب الاتجاه)
 
 ## 9 · الصقل البصري والمظهر (Visual polish)
@@ -223,21 +223,21 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **183** contrast · وضع التباين العالي: حدود ظاهرة بدل الاعتماد على الظلال
 - [x] **184** scrollbar · مقبض التمرير يتلون بنعومة عند المرور
 - [x] **185** color-scheme · عناصر النماذج الأصلية تتبع المظهر
-- [ ] **186** illustration · رسومات الحالات الفارغة بلون الحبر في الوضعين
-- [ ] **187** separators · فواصل شعرية موحدة
-- [ ] **188** radius · نصف قطر متداخل صحيح (الداخل أصغر من الخارج)
+- [~] **186** illustration · رسومات الحالات الفارغة بلون الحبر في الوضعين — illustrations already take the theme's paper and ink colours
+- [~] **187** separators · فواصل شعرية موحدة — separators are already one hairline token (--stroke)
+- [~] **188** radius · نصف قطر متداخل صحيح (الداخل أصغر من الخارج) — nested radii already step down (lg sheet → md card → sm control)
 - [x] **189** badge · نقطة التحديث تظهر بتكبير
 - [x] **190** sheet · مقبض الورقة يتلون عند المرور والسحب
 
 ## 10 · الاستجابة الدقيقة والأداء (Feedback & performance)
 
-- [ ] **191** haptics · اهتزاز خفيف جدًا على أندرويد عند تبديل المظهر والحذف
+- [x] **191** haptics · اهتزاز خفيف جدًا على أندرويد عند تبديل المظهر والحذف
 - [x] **192** toast · أيقونة النجاح تُرسم
 - [x] **193** toast · إشعار الخطأ يهتز اهتزازًا خفيفًا
-- [ ] **194** opening · اسم الملف يظهر في طبقة الفتح إذا طال الانتظار
+- [x] **194** opening · اسم الملف يظهر في طبقة الفتح إذا طال الانتظار
 - [x] **195** empty · كل الحالات الفارغة بنفس حركة الظهور
-- [ ] **196** perf · لوحة القارئ تتحرك بـ transform لا بالعرض حيث أمكن
-- [ ] **197** perf · لا انتقالات على `all` ولا على خصائص تسبب إعادة التخطيط
+- [x] **196** perf · لوحة القارئ تتحرك بـ transform لا بالعرض حيث أمكن
+- [x] **197** perf · لا انتقالات على `all` ولا على خصائص تسبب إعادة التخطيط
 - [x] **198** perf · `contain` للصفوف والبطاقات المتحركة
 - [x] **199** test · اختبار أن الحركة المخففة تلغي الحركات
 - [x] **200** docs · توثيق نظام الحركة في CLAUDE.md
@@ -245,3 +245,4 @@ children mounted with `data-closing` until their exit animation ends).
 ## Progress log
 
 - 2026-12-08 · batch A: motion system, Presence exits, sheet drag, toast swipe/pause, screen entrances, staggered lists, controls, reader/convert/home motion · 165 items. Fixed in passing: the sheet handle was squeezed to 0px in long sheets.
+- 2026-12-08 · batch B: sliding ink pills in the sidebar and tab bar, 44px touch targets, ink radios, invalid-input shake, Android haptics (VIBRATE permission), file name while opening, theme-color, tool slide-in, editor skeleton · 22 done, 13 dropped with reasons.

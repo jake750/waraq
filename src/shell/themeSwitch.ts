@@ -54,7 +54,11 @@ let switchId = 0;
  */
 export function applyTheme(theme: Theme, opts: { instant?: boolean; from?: Point } = {}): Promise<void> {
   const el = root();
-  const apply = () => el.setAttribute("data-theme", theme);
+  const apply = () => {
+    el.setAttribute("data-theme", theme);
+    // Browser and system chrome (address bar, task switcher) take the desk colour (--bg) too.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0f1117" : "#f2f1ee");
+  };
   const before = el.getAttribute("data-theme");
   const doc = document as DocWithVT;
   if (opts.instant || !before || before === theme || reducedMotion() || !doc.startViewTransition) {

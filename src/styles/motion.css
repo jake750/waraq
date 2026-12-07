@@ -1351,3 +1351,160 @@ p {
     animation: sheet-out var(--t-med) var(--ease-in) forwards;
   }
 }
+
+/* ---------- Sliding ink pills (sidebar and phone tab bar) ---------- */
+
+.sidebar nav {
+  position: relative;
+}
+.nav-ink {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 44px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  transform: translateY(calc(var(--nav, 0) * (44px + var(--sp-0-5))));
+  transition: transform var(--t-slow) var(--ease-emph);
+  pointer-events: none;
+}
+.sidebar nav .nav-item {
+  position: relative;
+}
+.sidebar nav .nav-item[aria-current="page"] {
+  background: transparent;
+  animation: none;
+}
+.sidebar nav .nav-item:hover:not(:disabled):not([aria-current="page"]) {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+.tab-ink {
+  display: none;
+}
+@media (max-width: 719px) {
+  /* Laid out like a tab (a 26px icon line over one line of label text), so the pill sits exactly
+     behind the icon whatever the font size. */
+  .tab-ink {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-0-5);
+    position: absolute;
+    top: 0;
+    bottom: env(safe-area-inset-bottom);
+    inset-inline-start: 0;
+    width: calc(100% / var(--tabs, 4));
+    font-size: var(--fs-xs);
+    transform: translateX(calc(var(--tab, 0) * 100% * var(--dir-x)));
+    transition: transform var(--t-slow) var(--ease-emph);
+    pointer-events: none;
+  }
+  .tab-ink::after {
+    content: " a0";
+  }
+  .tab-ink::before {
+    content: "";
+    width: 52px;
+    height: 26px;
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
+  }
+  .tabbar button {
+    position: relative;
+  }
+  .tabbar button[aria-current="page"] svg {
+    background: transparent;
+  }
+}
+
+/* ---------- Toggles, presses and swaps ---------- */
+
+/* A toggle switched on settles in with a small spring (view modes, editor tools, stroke sizes). */
+.icon-btn[aria-pressed="true"],
+.icon-btn[aria-checked="true"] {
+  animation: scale-in var(--t-fast) var(--ease-spring);
+}
+.icon-btn:active:not(:disabled) svg {
+  transform: scale(0.88);
+}
+.eye-swap {
+  animation: scale-in var(--t-fast) var(--ease-out);
+}
+:root .tool-open {
+  animation: slide-in var(--t-med) var(--ease-emph);
+}
+:root .tool-home {
+  animation: screen-in var(--t-med) var(--ease-out);
+}
+:root .ed-loading.reader-loading {
+  margin: 0;
+  width: 100%;
+}
+
+/* Radio buttons in the ink, the dot grows in. */
+.radio-row input[type="radio"],
+input[type="radio"].radio {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--stroke-strong);
+  border-radius: var(--r-round);
+  background: var(--surface);
+  transition: border-color var(--t-fast) var(--ease-out);
+}
+.radio-row input[type="radio"]::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-round);
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+.radio-row input[type="radio"]:checked {
+  border-color: var(--accent);
+}
+.radio-row input[type="radio"]:checked::after {
+  transform: scale(1);
+}
+.radio-row:has(input:checked) {
+  color: var(--text);
+}
+[aria-invalid="true"]:is(input, .input-wrap) {
+  border-color: var(--danger);
+  animation: shake 360ms var(--ease-out);
+}
+
+/* ---------- Touch: every target at least 44px under a finger ---------- */
+
+@media (pointer: coarse) {
+  .segmented button,
+  .btn-sm,
+  .toast-action,
+  .panel-tabs button {
+    min-height: 44px;
+  }
+  .reader-page input {
+    height: 40px;
+  }
+  :root .ed-selbar .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  :root .ed-swatch {
+    position: relative;
+  }
+  /* Swatches keep their size; an invisible ring widens what a finger can hit. */
+  :root .ed-swatch::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+}
+

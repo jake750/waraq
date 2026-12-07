@@ -96,7 +96,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
-      <div className="tools">
+      {/* A tool slides in from the reading side; the list comes back with a plain entrance. */}
+      <div className="tools tool-open">
         <div className="tools-inner">
           <ScreenHeader title={title} onBack={back} />
           {body}
@@ -141,7 +142,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
     ],
   ];
   return (
-    <div className="tools">
+    <div className="tools tool-home">
       <div className="tools-inner">
         <ScreenHeader title={t.toolsTitle} sub={t.toolsSub} />
         <button className="tool-feature" onClick={() => openTool("edit")}>

@@ -49,7 +49,8 @@ export default function PasswordPrompt({ name, wrong, onSubmit, onCancel }: Prop
               onChange={(e) => setPw(e.target.value)}
             />
             <button type="button" className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? t.hidePassword : t.showPassword} title={show ? t.hidePassword : t.showPassword} aria-pressed={show}>
-              {show ? <EyeOff size={ICON.sm} /> : <Eye size={ICON.sm} />}
+              {/* Keyed: the new eye turns in instead of swapping in place. */}
+              {show ? <EyeOff key="off" size={ICON.sm} className="eye-swap" /> : <Eye key="on" size={ICON.sm} className="eye-swap" />}
             </button>
           </span>
           {wrong && (

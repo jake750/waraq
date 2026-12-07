@@ -283,6 +283,10 @@ export default function Layout(p: Props) {
     // The reader tab only exists while a document is open: no dead, disabled tab.
     ...(p.readerAvailable ? [{ r: "reader" as Route, label: t.navReader, icon: <BookOpen size={ICON.md} /> }] : []),
   ];
+  // One ink pill per bar slides to the current item instead of each item lighting up on its own.
+  const navIndex = items.findIndex((i) => i.r === current);
+  const tabOrder = [...items.filter((i) => i.r !== "reader").map((i) => i.r), "settings", ...items.filter((i) => i.r === "reader").map((i) => i.r)];
+  const tabIndex = tabOrder.indexOf(current);
   return (
     <div className={rail ? "shell rail" : "shell"}>
       <aside className="sidebar">
@@ -291,6 +295,7 @@ export default function Layout(p: Props) {
           <span className="nav-label">{t.appName}</span>
         </div>
         <nav>
+          {navIndex >= 0 && <span className="nav-ink" aria-hidden style={{ "--nav": navIndex } as CSSProperties} />}
           {items.map((i) => (
             <button
               key={i.r}
@@ -331,7 +336,8 @@ export default function Layout(p: Props) {
         </div>
       </aside>
       <div className="content">{p.children}</div>
-      <nav className="tabbar">
+      <nav className="tabbar" style={{ "--tabs": tabOrder.length } as CSSProperties}>
+        {tabIndex >= 0 && <span className="tab-ink" aria-hidden style={{ "--tab": tabIndex } as CSSProperties} />}
         {/* The reader tab, when a document is open, goes last so the other tabs never move. */}
         {items.filter((i) => i.r !== "reader").map((i) => (
           <button key={i.r} aria-current={current === i.r ? "page" : undefined} onClick={() => p.onRoute(i.r)}>
