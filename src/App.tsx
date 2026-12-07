@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { dict, dirFor, LangContext, type Lang, type Strings } from "./i18n";
 import { loadLang, loadTheme, resolveTheme, saveLang, saveTheme, type ThemePref } from "./prefs";
+import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import ReaderScreen from "./reader/ReaderScreen";
@@ -89,12 +90,17 @@ export default function App() {
     document.title = open ? `${open.name} — ${t.appName}` : t.appName;
   }, [lang, t, open]);
 
+  useEffect(() => trackLastPress(), []);
+  const themeApplied = useRef(false);
   useEffect(() => {
-    const apply = () => (document.documentElement.dataset.theme = resolveTheme(theme));
-    apply();
+    // The first apply is instant (boot.js already painted it); later changes grow from the press point.
+    void applyTheme(resolveTheme(theme), { instant: !themeApplied.current });
+    themeApplied.current = true;
     const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    mq?.addEventListener("change", apply);
-    return () => mq?.removeEventListener("change", apply);
+    // Nobody pressed anything when the OS flips: the circle grows from the centre.
+    const onOs = () => void applyTheme(resolveTheme(theme), { from: { x: innerWidth / 2, y: innerHeight / 2 } });
+    mq?.addEventListener("change", onOs);
+    return () => mq?.removeEventListener("change", onOs);
   }, [theme]);
 
   useEffect(() => {

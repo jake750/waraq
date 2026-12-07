@@ -454,3 +454,38 @@ svg.lucide {
   display: block;
   margin: 0 auto var(--sp-2);
 }
+
+/* ---------- Theme switch (shell/themeSwitch.ts) ----------
+   A circle grows from the press point and reveals the new theme over a still picture of the old one.
+   Scoped by <html data-theme-switch>, set only while a switch runs. */
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--theme-r, 150vmax) at var(--theme-x, 50%) var(--theme-y, 50%));
+  }
+}
+/* No default cross-fade or blend: the old picture stays fully opaque under the circle. */
+:root[data-theme-switch]::view-transition-old(root),
+:root[data-theme-switch]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-theme-switch]::view-transition-new(root) {
+  animation: theme-reveal var(--t-theme) var(--ease-theme) both;
+}
+/* Colours must not tween on their own inside the circle (half-old buttons). */
+:root[data-theme-switch] *,
+:root[data-theme-switch] *::before,
+:root[data-theme-switch] *::after {
+  transition: none !important;
+  view-transition-name: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

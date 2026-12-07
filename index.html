@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <title>Waraq</title>
+    <!-- Paint the right background before the CSS bundle loads (values match --bg in tokens.css). -->
+    <style>
+      html { background: #f2f1ee; }
+      html[data-theme="dark"] { background: #0f1117; }
+    </style>
+    <script src="/boot.js"></script>
   </head>
   <body>
     <div id="root"></div>
