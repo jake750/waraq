@@ -125,10 +125,15 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
     ctx.stroke();
   };
 
+  // The ink fades out before the pad is wiped, so clearing reads as an action, not a glitch.
   const clear = () => {
     const c = canvas.current!;
-    c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
     setEmpty(true);
+    c.classList.add("clearing");
+    setTimeout(() => {
+      c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
+      c.classList.remove("clearing");
+    }, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 160);
   };
 
   const use = async () => {

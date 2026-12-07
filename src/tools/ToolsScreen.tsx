@@ -39,6 +39,8 @@ import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organiz
 import { compressPdf, type Reencode } from "./compress";
 import { numberPages, stripMetadata, type NumberOpts } from "./stamp";
 import PdfThumb from "../pdf/PdfThumb";
+import { turnTo, useFlip } from "../ui/useFlip";
+import { useCountUp } from "../ui/useCountUp";
 import { pickPdfs } from "./pickPdfs";
 export { pickPdfs };
 import "./tools.css";
@@ -236,6 +238,14 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
   const t = useT();
   const [sources, setSources] = useState<Source[]>([]);
   const [items, setItems] = useState<Item[]>([]);
+  // Pages glide to their new place, and a rotated page turns (the shortest way) instead of redrawing.
+  const grid = useFlip<HTMLUListElement>();
+  const turned = useRef(new Map<string, number>());
+  const turnOf = (key: string, target: number) => {
+    const a = turnTo(turned.current.get(key) ?? target, target);
+    turned.current.set(key, a);
+    return a;
+  };
   // Every page edit can be undone (last 50 steps).
   const [past, setPast] = useState<Item[][]>([]);
   const edit = (next: Item[]) => {
@@ -350,12 +360,13 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
         </span>
       </div>
 
-      <ul className="page-grid">
+      <ul className="page-grid" ref={grid}>
         {items.map((it, i) => {
           const s = it.spec;
           return (
             <li
               key={it.key}
+              data-flip={it.key}
               draggable={!isAndroid()}
               onDragStart={() => (dragKey.current = it.key)}
               onDragOver={(e) => e.preventDefault()}
@@ -370,7 +381,9 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
             >
               <button className="page-tile" aria-pressed={sel.has(it.key)} onClick={() => toggle(it.key)}>
                 {"src" in s ? (
-                  <PdfThumb className="pthumb" doc={sources[s.src].doc} index={s.index} rotate={s.rotate} width={120} height={120} fitBox />
+                  <div className="pthumb-turn" style={{ transform: `rotate(${turnOf(it.key, s.rotate)}deg)` }}>
+                    <PdfThumb className="pthumb" doc={sources[s.src].doc} index={s.index} width={120} height={120} fitBox />
+                  </div>
                 ) : (
                   <div className="pthumb blank" style={{ width: 120, height: 120 }}>
                     <span>{t.blankPage}</span>
@@ -400,10 +413,12 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
 
 function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
   const t = useT();
-  const [list, setList] = useState<{ ref: DocRef; name: string }[]>([]);
+  const [list, setList] = useState<{ ref: DocRef; name: string; id: number }[]>([]);
+  const rows = useFlip<HTMLUListElement>();
+  const nextId = useRef(0);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
-  const add = async (refs: DocRef[]) => setList([...list, ...(await Promise.all(refs.map(async (ref) => ({ ref, name: await resolveName(ref) }))))]);
+  const add = async (refs: DocRef[]) => setList([...list, ...(await Promise.all(refs.map(async (ref) => ({ ref, name: await resolveName(ref), id: nextId.current++ }))))]);
   const move = (i: number, d: number) => {
     const next = [...list];
     [next[i], next[i + d]] = [next[i + d], next[i]];
@@ -412,9 +427,9 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
   if (!list.length) return <Pick label={t.choosePdfs} multiple onPicked={add} />;
   return (
     <>
-      <ul className="job-list">
+      <ul className="job-list" ref={rows}>
         {list.map((f, i) => (
-          <li key={i} className="job merge-row">
+          <li key={f.id} data-flip={f.id} className="job merge-row">
             <span className="job-icon">{i + 1}</span>
             <span className="job-text">
               <span className="job-name">{f.name}</span>
@@ -574,7 +589,7 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
       </div>
       {result && (
         <p className="compress-result">
-          {mb(result.before)} → <strong>{mb(result.after)}</strong> ({Math.round((1 - result.after / result.before) * 100)}%)
+          {mb(result.before)} → <strong>{mb(result.after)}</strong> (<SavedPct pct={Math.round((1 - result.after / result.before) * 100)} />%)
         </p>
       )}
       <div className="convert-actions">
@@ -695,4 +710,9 @@ function Clean({ fail }: { fail(e: unknown): void }) {
       </div>
     </>
   );
+}
+
+/** The share saved by compressing counts up once, so the result gets a moment of attention. */
+function SavedPct({ pct }: { pct: number }) {
+  return <span className="count">{useCountUp(pct)}</span>;
 }

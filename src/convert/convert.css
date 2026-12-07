@@ -67,7 +67,7 @@ select:focus-visible {
   gap: var(--sp-3-5);
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
   padding-inline: var(--sp-4) var(--sp-2-5);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: var(--hairline);
   animation: rise var(--t-med) var(--ease-out);
 }
 

@@ -37,3 +37,8 @@ test("exits only use transform and opacity keyframes", () => {
     expect(props.every((p) => p === "opacity" || p === "transform")).toBe(true);
   }
 });
+
+test("no control characters hide in the stylesheets (a stray NUL once shipped as visible text)", () => {
+  const bad = [...all].filter((c) => c.charCodeAt(0) < 32 && !"\n\r\t".includes(c));
+  expect(bad).toEqual([]);
+});

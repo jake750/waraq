@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPoint
 import { todayLabel } from "./date";
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
 import PageView from "../reader/PageView";
+import Presence, { EXIT_MS } from "../ui/Presence";
 import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
@@ -107,6 +108,19 @@ function EditorPage(p: Props) {
   const [page, setPage] = useState<PDFPageProxy | null>(null);
   const [visible, setVisible] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Motion: a mark added after the page first showed pops in (class "new" for its first 400 ms);
+  // a mark that disappears is drawn once more as a ghost that shrinks away.
+  const known = useRef<Set<string> | null>(null);
+  const freshAt = useRef(new Map<string, number>());
+  const renderAt = performance.now();
+  if (!known.current) known.current = new Set(p.marks.map((m) => m.id));
+  for (const m of p.marks)
+    if (m.id !== "draft" && !known.current.has(m.id)) {
+      known.current.add(m.id);
+      freshAt.current.set(m.id, renderAt);
+    }
+  const [ghosts, setGhosts] = useState<Mark[]>([]);
+  const lastDrawn = useRef<Map<string, Mark> | null>(null);
   /** `area`: a page without text (a scan): text tools mark the dragged rectangle instead. */
   const gesture = useRef<{
     start: Pt;
@@ -504,9 +518,10 @@ function EditorPage(p: Props) {
   const drawMark = (raw: Mark) => {
     const m = shown(raw);
     const sel = p.selected === m.id || inGroup(m.id);
+    const fresh = freshAt.current.get(m.id);
     const common = {
       "data-id": m.id,
-      className: `mark${selectable ? " grab" : ""}${sel ? " selected" : ""}`,
+      className: `mark${selectable ? " grab" : ""}${sel ? " selected" : ""}${fresh && renderAt - fresh < 400 ? " new" : ""}`,
       onPointerDown: (e: RPointerEvent<SVGGElement>) => grab(e, raw, null),
       onDoubleClick: () => (m.kind === "note" ? p.onEdit(m.id) : undefined),
     };
@@ -622,6 +637,17 @@ function EditorPage(p: Props) {
   };
 
   const selMark = p.marks.find((m) => m.id === p.selected) ?? null;
+  const drawn = draft?.kind === "erase" ? p.marks.filter((m) => !draft.ids.includes(m.id)) : p.marks;
+  useEffect(() => {
+    const now = new Map(drawn.filter((m) => m.kind !== "text" && m.id !== "draft").map((m) => [m.id, m]));
+    const before = lastDrawn.current;
+    lastDrawn.current = now;
+    if (!before || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const gone = [...before.values()].filter((m) => !now.has(m.id) && !p.marks.some((x) => x.id === m.id));
+    if (!gone.length) return;
+    setGhosts((g) => [...g, ...gone]);
+    setTimeout(() => setGhosts((g) => g.filter((x) => !gone.includes(x))), EXIT_MS);
+  }, [drawn, p.marks]);
   // The box around a selected group on this page (the floating bar goes above it).
   const groupMarks = p.group.length ? p.marks.filter((m) => inGroup(m.id)) : [];
   const groupBox: Rect | null = groupMarks.length
@@ -650,7 +676,13 @@ function EditorPage(p: Props) {
           }}
         >
           <svg width={w} height={h}>
-            {(draft?.kind === "erase" ? p.marks.filter((m) => !draft.ids.includes(m.id)) : p.marks).map(drawMark)}
+            {drawn.map(drawMark)}
+            {/* Marks just deleted shrink away (not drawn ones: the eraser already hid those). */}
+            {ghosts.map((m) => (
+              <g key={`gone-${m.id}`} className="mark-leaving" pointerEvents="none">
+                {drawMark(m)}
+              </g>
+            ))}
             {draft?.kind === "sel" &&
               draft.rects.map((r, i) => {
                 const s = screenBox(rectPts(r));
@@ -732,8 +764,11 @@ function EditorPage(p: Props) {
               </div>
             );
           })}
-          {selMark && p.selBar && draft?.kind !== "live" && p.editing !== selMark.id && <SelBar box={viewBox(selMark)} pageW={w}>{p.selBar}</SelBar>}
-          {groupBox && p.selBar && draft?.kind !== "group" && <SelBar box={groupBox} pageW={w}>{p.selBar}</SelBar>}
+          {/* The bar fades out where it stood when nothing is selected any more. */}
+          <Presence show={!!(selMark && p.selBar && draft?.kind !== "live" && p.editing !== selMark.id) || !!(groupBox && p.selBar && draft?.kind !== "group")}>
+            {selMark && p.selBar && draft?.kind !== "live" && p.editing !== selMark.id && <SelBar box={viewBox(selMark)} pageW={w}>{p.selBar}</SelBar>}
+            {groupBox && p.selBar && draft?.kind !== "group" && <SelBar box={groupBox} pageW={w}>{p.selBar}</SelBar>}
+          </Presence>
           {note && <NoteEditor at={toView(note.at)} pageW={w} value={note.text} onDone={(text) => {
             p.onEdit(null);
             if (!text.trim() && !note.text) p.onRemove(note.id);

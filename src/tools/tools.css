@@ -124,7 +124,7 @@
   padding: var(--sp-1-5) var(--sp-2) var(--sp-1-5) var(--sp-3-5);
   padding-inline: var(--sp-3-5) var(--sp-2);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
 }
 
@@ -223,7 +223,7 @@
   gap: var(--sp-2-5);
   padding: var(--sp-4);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
 }
 

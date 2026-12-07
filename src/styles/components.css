@@ -15,7 +15,7 @@
   gap: var(--sp-2-5);
   padding: var(--sp-7) var(--sp-6) var(--sp-5);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow);
   animation: pop var(--t-med) var(--ease-out);
@@ -210,7 +210,7 @@
   gap: var(--sp-2);
   padding: 0 var(--sp-3);
   min-height: 44px;
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--text-3);
@@ -250,7 +250,7 @@
 
 /* Settings: each section separated by a hairline, with a clear heading, so the sheet reads as sections. */
 .sheet.settings .pref + .pref {
-  border-top: 1px solid var(--stroke);
+  border-top: var(--hairline);
   padding-top: var(--sp-4);
 }
 .sheet.settings .field-label {
@@ -342,7 +342,7 @@
   gap: var(--sp-3);
   font-size: var(--fs-sm);
   padding: var(--sp-1) 0;
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: var(--hairline);
 }
 .credits small {
   color: var(--text-3);
@@ -378,7 +378,7 @@
 .tool-list,
 .job-list {
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   box-shadow: var(--elev-1);
 }
 .quick-item,
@@ -399,7 +399,7 @@
 }
 .recent-list > li + li,
 .tool-list > li + li {
-  border-top: 1px solid var(--stroke);
+  border-top: var(--hairline);
 }
 .recent-item,
 .tool-row {

@@ -81,6 +81,10 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
             style={{ paddingInlineStart: 12 + it.depth * 16 }}
             onClick={() => onPick(it.page)}
           >
+            {/* One hairline per level, under the parent's title: the tree reads at a glance. */}
+            {Array.from({ length: it.depth }, (_, k) => (
+              <span key={k} className="outline-guide" style={{ insetInlineStart: 18 + k * 16 }} aria-hidden />
+            ))}
             <span className="outline-title">{it.title}</span>
             <span className="outline-page">{it.page}</span>
           </button>

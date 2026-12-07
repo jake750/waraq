@@ -29,7 +29,7 @@ import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parse
 import PageView, { readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
-import Presence from "../ui/Presence";
+import Presence, { EXIT_MS } from "../ui/Presence";
 import { ICON } from "../shell/icons";
 
 export type ViewMode = "continuous" | "single" | "spread";
@@ -106,7 +106,25 @@ export default function Reader(p: Props) {
   const toneClass = night ? (night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
   const toneLabel = tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : t.toneDay;
-  const [full, setFull] = useState(false);
+  const [full, setFullNow] = useState(false);
+  // Going full screen: the bars slide away first, then the layout changes (they come back by
+  // themselves: motion.css animates a bar that reappears).
+  const [leavingBars, setLeavingBars] = useState(false);
+  const fullRef = useRef(full);
+  fullRef.current = full;
+  const setFull = useCallback((v: boolean | ((f: boolean) => boolean)) => {
+    const f = fullRef.current;
+    const next = typeof v === "function" ? v(f) : v;
+    if (next && !f && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setLeavingBars(true);
+      setTimeout(() => {
+        setLeavingBars(false);
+        setFullNow(true);
+      }, EXIT_MS);
+      return;
+    }
+    setFullNow(next);
+  }, []);
   const [keysHelp, setKeysHelp] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
   const [current, setCurrent] = useState(Math.min(Math.max(p.initialPage ?? 1, 1), n));
@@ -331,7 +349,7 @@ export default function Reader(p: Props) {
     };
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
-  }, []);
+  }, [setFull]);
 
   // Keyboard (desktop). Arrow keys follow the reading direction.
   const { onFind, onClose } = p;
@@ -366,7 +384,7 @@ export default function Reader(p: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, full, keysHelp, shown, setNight]);
+  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, full, keysHelp, shown, setNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -457,7 +475,7 @@ export default function Reader(p: Props) {
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
 
   return (
-    <div className={full ? "reader full" : "reader"}>
+    <div className={full ? "reader full" : leavingBars ? "reader leaving-bars" : "reader"}>
       <Presence show={keysHelp} modal>
         <ShortcutsDialog onClose={() => setKeysHelp(false)} />
       </Presence>

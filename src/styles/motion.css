@@ -1092,7 +1092,7 @@ select:focus-visible {
 }
 .outline ul,
 .outline ol {
-  border-inline-start: 1px solid var(--stroke);
+  border-inline-start: var(--hairline);
   margin-inline-start: var(--sp-2-5);
 }
 .tone-menu {
@@ -1401,7 +1401,8 @@ p {
     pointer-events: none;
   }
   .tab-ink::after {
-    content: " a0";
+    content: "\00a0";
+    visibility: hidden; /* only takes a line of label height */
   }
   .tab-ink::before {
     content: "";
@@ -1508,3 +1509,127 @@ input[type="radio"].radio {
   }
 }
 
+
+/* ---------- Dropped items, done (IMPROVE-200-UI batch C) ---------- */
+
+/* Contents: one hairline per level under the parent's title. */
+.outline button {
+  position: relative;
+}
+.outline-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--stroke);
+  pointer-events: none;
+}
+.outline button[aria-current="true"] .outline-guide {
+  background: var(--accent-line);
+}
+
+/* Full screen: the bars slide off before the layout changes, and slide back when they return
+   (an element shown again after display:none restarts its animation). */
+@keyframes bar-out-up {
+  to {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+@keyframes bar-in-down {
+  from {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+@keyframes bar-out-down {
+  to {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+@keyframes bar-in-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+.reader-bar {
+  animation: bar-in-down var(--t-med) var(--ease-emph);
+}
+.reader.leaving-bars .reader-bar {
+  animation: bar-out-up var(--t-exit) var(--ease-in) forwards;
+}
+.reader.leaving-bars .reader-panel {
+  animation: fade-out var(--t-exit) var(--ease-in) forwards;
+}
+:root:not([data-fullscreen]) .sidebar {
+  animation: fade var(--t-med) var(--ease-out);
+}
+@media (max-width: 719px) {
+  .reader-bar {
+    animation-name: bar-in-up;
+  }
+  .reader.leaving-bars .reader-bar {
+    animation-name: bar-out-down;
+  }
+}
+
+/* Editor: new marks pop in, deleted ones shrink away, the selection bar fades where it stood. */
+:root .mark-leaving {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: scale-out var(--t-exit) var(--ease-in) forwards;
+}
+:root .presence[data-closing] .ed-selbar {
+  animation: scale-out var(--t-exit) var(--ease-in) forwards;
+}
+:root .sig-canvas.clearing {
+  opacity: 0;
+}
+/* A form field picked on the page rings once in the panel. */
+:root .ed-field:focus-within {
+  border-radius: var(--r-sm);
+  animation: pulse-ring 900ms var(--ease-out);
+}
+
+/* Tools: a rotated page turns; the thumbnail itself is drawn once, unrotated. */
+.pthumb-turn {
+  display: grid;
+  place-items: center;
+  transition: transform var(--t-slow) var(--ease-emph);
+}
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Empty-state drawings write their lines in. */
+@keyframes write {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.illustration .ink-line {
+  stroke-dasharray: 1;
+  animation: write var(--t-xslow) var(--ease-out) both;
+}
+
+/* Nested corners: an inner shape's radius is the outer one minus the gap, so the curves run parallel. */
+.segmented button {
+  border-radius: calc(var(--r-sm) - 3px);
+}
+.tone-item {
+  border-radius: calc(var(--r-md) - var(--sp-1-5));
+}
+.panel-tabs button {
+  border-radius: var(--r-sm);
+}
+:root .ed-selbar .icon-btn {
+  border-radius: calc(var(--r-md) - var(--sp-1));
+}
+.toast-action {
+  border-radius: calc(var(--r-md) - var(--sp-1-5));
+}

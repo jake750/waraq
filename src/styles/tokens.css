@@ -25,6 +25,8 @@
   --surface-2: #f6f5f2;
   --stroke: #e3e1db;
   --stroke-strong: #c8c5bd;
+  /* The one separator: every divider and card edge in the app. */
+  --hairline: 1px solid var(--stroke);
   --text: #14161d;
   --text-2: #464a56;
   --text-3: #5d616d;

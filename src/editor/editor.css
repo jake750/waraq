@@ -37,7 +37,7 @@
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
   background: var(--accent-soft);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: var(--hairline);
   font-size: var(--fs-base-sm);
 }
 .ed-draft span {
@@ -51,7 +51,7 @@
   gap: var(--sp-1-5);
   padding: var(--sp-1-5) var(--sp-2-5);
   background: var(--surface);
-  border-bottom: 1px solid var(--stroke);
+  border-bottom: var(--hairline);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -117,7 +117,7 @@
   text-align: center;
   color: var(--text-2);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-pill);
   box-shadow: var(--shadow);
   pointer-events: none;
@@ -320,7 +320,7 @@
   padding: var(--sp-2-5);
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
   box-shadow: var(--shadow);
 }
@@ -379,7 +379,7 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  border-inline-start: 1px solid var(--stroke);
+  border-inline-start: var(--hairline);
   min-height: 0;
 }
 .ed-forms-head {
@@ -496,7 +496,7 @@
   overflow: hidden;
   padding: var(--sp-1-5);
   background: var(--page-bg);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-sm);
   cursor: pointer;
 }
@@ -518,7 +518,7 @@
   padding: 0;
   border-radius: var(--r-round);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
 }
 
 @media (max-width: 719px) {
@@ -534,13 +534,13 @@
     order: 0;
     padding-bottom: var(--sp-2);
     border-top: 0;
-    border-bottom: 1px solid var(--stroke);
+    border-bottom: var(--hairline);
   }
   /* Tools sit at the bottom on a phone, where the thumb is. */
   .ed-strip {
     order: 10;
     border-bottom: 0;
-    border-top: 1px solid var(--stroke);
+    border-top: var(--hairline);
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
   .ed-stack {
@@ -589,7 +589,7 @@
   gap: var(--sp-0-5);
   padding: var(--sp-1);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
   box-shadow: var(--elev-3);
   white-space: nowrap;
@@ -714,7 +714,7 @@
   gap: var(--sp-1);
   padding: var(--sp-1-5);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
   box-shadow: var(--elev-4);
   animation: ed-selbar-in var(--t-med) var(--ease-spring);

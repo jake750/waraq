@@ -141,10 +141,10 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **110** panel · محتوى اللوحة يتلاشى عند الفتح
 - [x] **111** search · نتائج البحث تدخل بتدرّج
 - [x] **112** search · النتيجة الحالية تنبض مرة واحدة
-- [~] **113** outline · فهرس بخط إرشادي للمستويات وتمرير ناعم — the outline is one flat list; hover and current states animate, no level guides needed
+- [x] **113** outline · فهرس بخط إرشادي للمستويات وتمرير ناعم (batch C)
 - [x] **114** tone · علامة الاختيار في قائمة الألوان تُرسم
 - [x] **115** tone · القائمة تخرج من زرها (transform-origin)
-- [~] **116** fullscreen · الأشرطة تنزلق خارجًا بدل الاختفاء — full screen swaps the bars with display:none; sliding them needs a layout rework, left for later
+- [x] **116** fullscreen · الأشرطة تنزلق خارجًا بدل الاختفاء (batch C)
 - [x] **117** fullscreen · زر الخروج من ملء الشاشة يتلاشى
 - [x] **118** page input · حلقة تركيز لحقل رقم الصفحة
 - [x] **119** back chip · زر "رجوع إلى" يصعد ويتلاشى
@@ -164,26 +164,26 @@ children mounted with `data-closing` until their exit animation ends).
 
 - [x] **131** editor · الشاشة تدخل بتلاشٍ
 - [x] **132** tools · الأداة النشطة بخلفية تنتقل بنعومة
-- [~] **133** mark · العلامة الجديدة تظهر بتكبير خفيف — marks are redrawn on every drag frame; a mount animation would replay, dropped
+- [x] **133** mark · العلامة الجديدة تظهر بتكبير خفيف (batch C)
 - [x] **134** selection · مقابض التحديد تكبر عند الظهور
 - [x] **135** marquee · مستطيل التحديد يتلاشى
-- [~] **136** selbar · شريط التحديد يخرج بحركة أيضًا — the bar is repositioned on every selection change; an exit would lag behind the mark
+- [x] **136** selbar · شريط التحديد يخرج بحركة أيضًا (batch C)
 - [x] **137** swatch · حلقة اللون المختار تكبر
 - [x] **138** stroke · أزرار السماكة بضغطة
 - [x] **139** hint · التلميح يحترم الحركة المخففة
 - [x] **140** saved · علامة "حُفظ" تُرسم
 - [x] **141** draft · شريط "استُعيدت المسودة" ينزلق
-- [~] **142** signature · مسح لوحة التوقيع بتلاشٍ — the pad clears instantly by design (signature ink is redrawn on the same canvas)
+- [x] **142** signature · مسح لوحة التوقيع بتلاشٍ (batch C)
 - [x] **143** signature · التوقيعات المحفوظة تدخل بتدرّج
 - [x] **144** stamp · قائمة الأختام تنبثق من زرها
 - [x] **145** marks panel · صفوف العلامات تدخل بتدرّج
-- [~] **146** forms · الحقل المختار ينبض على الصفحة — no flash target yet: the forms panel focuses the field itself
+- [x] **146** forms · الحقل المختار ينبض على الصفحة (batch C)
 - [x] **147** guides · خطوط المحاذاة تتلاشى
 - [x] **148** loading · هيكل تحميل للمحرر
 - [x] **149** save · مؤشر دوران في زر الحفظ أثناء العمل
 - [x] **150** leave · أيقونة التحذير تهتز مرة
 - [x] **151** undo · زرا التراجع والإعادة يدوران قليلًا عند الضغط
-- [~] **152** delete · حذف العلامة بتصغير وتلاشٍ — deleting is undoable and the toast says so; a fade would hide the undo moment, dropped
+- [x] **152** delete · حذف العلامة بتصغير وتلاشٍ (batch C)
 - [x] **153** text · لون المؤشر الكتابي في مربعات النص
 - [x] **154** touch · أهداف 44px على اللمس في شريط التحديد والألوان
 - [x] **155** marks · صف العلامة يتلون عند المرور بنعومة
@@ -201,10 +201,10 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **164** tools · البطاقة المميزة ترتفع عند المرور
 - [x] **165** tools · فتح أداة ينزلق من جهة القراءة
 - [x] **166** grid · مربعات الصفحات تدخل بتدرّج وحلقة الاختيار تنتقل
-- [~] **167** organize · تدوير الصفحة يتحرك فعلًا — rotation re-renders the thumbnail at the new angle; no in-between frames to animate
-- [~] **168** merge · إعادة ترتيب الملفات تتحرك (FLIP) — merge rows reorder by buttons; FLIP left for later
+- [x] **167** organize · تدوير الصفحة يتحرك فعلًا (batch C)
+- [x] **168** merge · إعادة ترتيب الملفات تتحرك (FLIP) (batch C)
 - [x] **169** compress · خيار الضغط المختار بحلقة وارتفاع
-- [~] **170** compress · نتيجة الضغط تعدّ الأرقام صعودًا — the result is one sentence, counting digits would only delay it
+- [x] **170** compress · نتيجة الضغط تعدّ الأرقام صعودًا (batch C)
 - [x] **171** results · بطاقة النتيجة تصعد مع علامة صح
 - [x] **172** pthumb · الصور المصغرة للأدوات تتلاشى عند الرسم
 - [x] **173** split · صفوف الخيارات بحالة اختيار واضحة
@@ -223,9 +223,9 @@ children mounted with `data-closing` until their exit animation ends).
 - [x] **183** contrast · وضع التباين العالي: حدود ظاهرة بدل الاعتماد على الظلال
 - [x] **184** scrollbar · مقبض التمرير يتلون بنعومة عند المرور
 - [x] **185** color-scheme · عناصر النماذج الأصلية تتبع المظهر
-- [~] **186** illustration · رسومات الحالات الفارغة بلون الحبر في الوضعين — illustrations already take the theme's paper and ink colours
-- [~] **187** separators · فواصل شعرية موحدة — separators are already one hairline token (--stroke)
-- [~] **188** radius · نصف قطر متداخل صحيح (الداخل أصغر من الخارج) — nested radii already step down (lg sheet → md card → sm control)
+- [x] **186** illustration · رسومات الحالات الفارغة بلون الحبر في الوضعين (batch C)
+- [x] **187** separators · فواصل شعرية موحدة (batch C)
+- [x] **188** radius · نصف قطر متداخل صحيح (الداخل أصغر من الخارج) (batch C)
 - [x] **189** badge · نقطة التحديث تظهر بتكبير
 - [x] **190** sheet · مقبض الورقة يتلون عند المرور والسحب
 
@@ -246,3 +246,4 @@ children mounted with `data-closing` until their exit animation ends).
 
 - 2026-12-08 · batch A: motion system, Presence exits, sheet drag, toast swipe/pause, screen entrances, staggered lists, controls, reader/convert/home motion · 165 items. Fixed in passing: the sheet handle was squeezed to 0px in long sheets.
 - 2026-12-08 · batch B: sliding ink pills in the sidebar and tab bar, 44px touch targets, ink radios, invalid-input shake, Android haptics (VIBRATE permission), file name while opening, theme-color, tool slide-in, editor skeleton · 22 done, 13 dropped with reasons.
+- 2026-12-08 · batch C: the 13 dropped items, done on the user's request: outline level guides, full-screen bars slide out and back, new editor marks pop in, deleted ones shrink away, selection bar fades out, signature pad fades before clearing, picked form field rings, organize pages turn and glide (FLIP, also merge rows), compress percent counts up, empty-state drawings write their lines in, one `--hairline` token, nested radii. Also fixed a NUL byte in motion.css (v0.3.0) that showed as stray text under the active phone tab; a test now rejects control characters in CSS.

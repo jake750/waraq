@@ -15,7 +15,7 @@
   gap: var(--sp-1);
   padding: var(--sp-5) var(--sp-3-5);
   background: var(--surface);
-  border-inline-end: 1px solid var(--stroke);
+  border-inline-end: var(--hairline);
 }
 
 .brand {
@@ -66,7 +66,7 @@
 .sidebar-foot {
   margin-top: auto;
   padding-top: var(--sp-3);
-  border-top: 1px solid var(--stroke);
+  border-top: var(--hairline);
 }
 
 .sidebar-foot .nav-item {
@@ -120,7 +120,7 @@
   flex-direction: column;
   gap: var(--sp-2-5);
   padding: var(--sp-3-5);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   border-radius: var(--r-md);
 }
 .update-head {
@@ -162,7 +162,7 @@
   padding: var(--sp-4);
   border-radius: var(--r-md);
   background: var(--surface);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   box-shadow: var(--shadow);
   z-index: var(--z-popover);
   animation: rise var(--t-med) var(--ease-out);
@@ -288,7 +288,7 @@
   gap: var(--sp-0-5);
   border-radius: var(--r-sm);
   background: var(--surface-2);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
 }
 
 .segmented button {
@@ -336,7 +336,7 @@
     display: flex;
     flex: none;
     background: var(--surface);
-    border-top: 1px solid var(--stroke);
+    border-top: var(--hairline);
     padding-bottom: env(safe-area-inset-bottom);
   }
   .tabbar button {
@@ -381,7 +381,7 @@
     max-height: calc(100% - 64px);
     padding: var(--sp-6);
     gap: var(--sp-4-5);
-    border: 1px solid var(--stroke);
+    border: var(--hairline);
     border-radius: var(--r-lg);
     animation: pop var(--t-med) var(--ease-out);
   }
@@ -444,7 +444,7 @@
   width: 56px;
   height: 36px;
   border-radius: var(--r-xs);
-  border: 1px solid var(--stroke);
+  border: var(--hairline);
   background: var(--sw-bg);
   overflow: hidden;
 }
