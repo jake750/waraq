@@ -1,5 +1,7 @@
 # Waraq: 100-improvement plan (working file for Claude sessions)
 
+> Superseded on 2026-12-09 by `docs/IMPROVE-1000.md`: its open items were checked against the code and the ones still true were carried over (section F).
+
 Created 2026-11-23 from a full audit (two parallel audits: code/perf/security and UI/identity/a11y) of v0.2.43.
 The user-facing Arabic summary is `docs/IMPROVE-100-ar.md`; keep both in sync when an item's status changes.
 `docs/REVIEW-TODO.md` is the older 500-point review; items here that came from it say "(TODO)".

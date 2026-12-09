@@ -1,5 +1,7 @@
 # Waraq review: remaining items
 
+> Superseded on 2026-12-09 by `docs/IMPROVE-1000.md`: its open items were checked against the code and the ones still true were carried over (section F).
+
 A 500-point review (design, UX, tech, quality, additions) made on 2026-11-14. Waves 1-3 (commits
 c2d3c75, 55a4d10, 95cebc5) fixed about 65 of them; everything is listed here so work can resume in a new
 session. Done items are checked. Format: priority (1 high, 3 low) · kind (o = observed, s = suggestion).
