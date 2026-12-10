@@ -990,7 +990,8 @@ select:focus-visible {
 .reader {
   animation: none; /* the .screen wrapper animates */
 }
-.canvas-host canvas {
+/* Only a page's first picture fades in: zoom re-renders swap in place, without a blink. */
+.canvas-host canvas.first-in {
   animation: fade var(--t-med) var(--ease-out);
 }
 .reader-progress {

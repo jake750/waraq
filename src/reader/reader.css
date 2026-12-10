@@ -773,11 +773,11 @@ canvas.sepia-fallback {
   --flip: -1;
 }
 
-/* Phones: the bar sits at the bottom, so the progress line runs along its top edge. */
+/* Phones: the bar sits at the bottom, where a progress line along its edge reads as a drag handle;
+   the page box ("3 of 12") already says where you are. */
 @media (max-width: 719px) {
   .reader-progress {
-    bottom: auto;
-    top: -1px;
+    display: none;
   }
 }
 

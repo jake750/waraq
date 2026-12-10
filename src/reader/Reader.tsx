@@ -252,7 +252,9 @@ export default function Reader(p: Props) {
     const el = scroller.current!;
     // The bar casts a shadow once the pages slide under it.
     bar.current?.classList.toggle("scrolled", el.scrollTop > 4);
-    const key = visiblePages(Math.max(0, el.scrollTop - PAD), box.h, rowHeights, GAP, 2, tops).join();
+    const top = Math.max(0, el.scrollTop - PAD);
+    // Also re-render when a row enters or leaves the view itself, so it can jump the render queue.
+    const key = `${visiblePages(top, box.h, rowHeights, GAP, 2, tops).join()}|${visiblePages(top, box.h, rowHeights, GAP, 0, tops).join()}`;
     if (key !== shownKey.current) setScrollTop(el.scrollTop);
     if (view === "single") return;
     const probe = el.scrollTop + el.clientHeight * 0.35 - PAD;
@@ -457,7 +459,11 @@ export default function Reader(p: Props) {
       : sizes
         ? visiblePages(Math.max(0, scrollTop - PAD), box.h, rowHeights, GAP, 2, tops)
         : [];
-  shownKey.current = shownRows.join();
+  // Rows actually on screen; the rest of shownRows are drawn a moment later, after these.
+  const onScreen = new Set(
+    view === "single" ? shownRows : sizes ? visiblePages(Math.max(0, scrollTop - PAD), box.h, rowHeights, GAP, 0, tops) : [],
+  );
+  shownKey.current = `${shownRows.join()}|${[...onScreen].join()}`;
 
   const submitPage = () => {
     const v = parsePageNumber(pageInput);
@@ -670,6 +676,7 @@ export default function Reader(p: Props) {
                         doc={doc}
                         pageNumber={pg}
                         scale={scales[r]}
+                        near={onScreen.has(r)}
                         night={night}
                         width={sizes[pg - 1].w * scales[r]}
                         height={sizes[pg - 1].h * scales[r]}

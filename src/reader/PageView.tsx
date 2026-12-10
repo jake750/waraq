@@ -15,6 +15,8 @@ type Props = {
   doc: PDFDocumentProxy;
   pageNumber: number;
   scale: number;
+  /** On screen now (not just mounted around it): drawn first, the others wait a moment. */
+  near?: boolean;
   /** Night or sepia look for the page, or false for plain pages. */
   night: NightOptions | false;
   /** Rectangles in PDF user space (from pageLayout boxes). */
@@ -42,11 +44,22 @@ export default memo(PageView);
 
 /** While zoom keeps changing (wheel, touchpad pinch, ± held), wait this long before re-rendering. */
 const ZOOM_SETTLE_MS = 160;
+/** Pages mounted just outside the view start drawing this much later, so the visible ones go first. */
+const OFFSCREEN_MS = 350;
+
+// Visible pages draw before the ones mounted around them: those wait until no visible page is drawing.
+let nearDrawing = 0;
+const nearIdle = new Set<() => void>();
+function nearDone() {
+  if (--nearDrawing > 0) return;
+  for (const f of nearIdle) f();
+  nearIdle.clear();
+}
 
 /** The search hit last scrolled into view (document, page, position); shared by all pages. */
 let lastHit = "";
 
-function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, height, onSize, onGoTo }: Props) {
+function PageView({ doc, pageNumber, scale: wanted, near = true, night, highlights, width, height, onSize, onGoTo }: Props) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const hlRef = useRef<HTMLDivElement>(null);
@@ -61,6 +74,15 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
   // The scale actually rendered: a drawn page stays stretched until zooming stops, so each wheel
   // tick doesn't start a full render (and night pass) of every visible page.
   const [scale, setScale] = useState(wanted);
+  // An off-screen page waits before drawing; coming into view wakes it at once.
+  const nearRef = useRef(near);
+  const wake = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    nearRef.current = near;
+    if (near) wake.current?.();
+  }, [near]);
+  /** The text layer on screen: it is built once per page and only rescaled by a zoom. */
+  const textFor = useRef<{ doc: PDFDocumentProxy; page: number } | null>(null);
   useEffect(() => {
     if (wanted === scale) return;
     if (!showing.current) return setScale(wanted);
@@ -94,7 +116,42 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
       showing.current = null;
     }
     const textDiv = textRef.current!;
+    // Counted while drawing as a visible page; finish() is called once, when drawn, failed or cancelled.
+    let counted = false;
+    const finish = () => {
+      if (!counted) return;
+      counted = false;
+      nearDone();
+    };
+    const textKept = textFor.current?.doc === doc && textFor.current.page === pageNumber;
+    if (!textKept) {
+      textDiv.replaceChildren();
+      textFor.current = null;
+    }
+    // Text spans are sized from this variable, so a zoom only has to change it.
+    textDiv.style.setProperty("--total-scale-factor", String(scale));
     (async () => {
+      // Off screen: wait a moment, then until the visible pages are drawn (coming into view skips this).
+      while (!nearRef.current && !cancelled) {
+        const busy = nearDrawing > 0;
+        await new Promise<void>((done) => {
+          const id = setTimeout(done, OFFSCREEN_MS);
+          const go = () => {
+            clearTimeout(id);
+            nearIdle.delete(go);
+            done();
+          };
+          wake.current = go;
+          if (busy) nearIdle.add(go);
+        });
+        wake.current = null;
+        if (!busy && nearDrawing === 0) break;
+      }
+      if (cancelled) return;
+      if (nearRef.current) {
+        nearDrawing++;
+        counted = true;
+      }
       lease = await leasePage(doc, pageNumber);
       if (cancelled) return lease.release();
       const page = lease.page;
@@ -122,9 +179,12 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
         await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
         if (cancelled) return;
       }
+      finish();
       // A new page tone fades in over the old one instead of snapping (zoom re-renders just swap).
       const tone = night ? `${night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d";
-      if (showing.current && showing.current.tone !== tone) canvas.classList.add("tone-in");
+      // The first picture of a page fades in; a zoom or re-render swaps in place, without a blink.
+      if (!showing.current) canvas.classList.add("first-in");
+      else if (showing.current.tone !== tone) canvas.classList.add("tone-in");
       for (const c of host.querySelectorAll("canvas")) c.width = c.height = 0;
       host.replaceChildren(canvas);
       attached = true;
@@ -132,11 +192,11 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
       let r = read.current;
       if (r?.doc !== doc || r.page !== pageNumber) read.current = r = { doc, page: pageNumber };
       (r.links ??= pageLinks(doc, page)).then((l) => !cancelled && setLinks(l), () => {});
+      if (textFor.current) return; // the text layer is already there, rescaled above
       const content = await (r.text ??= page.getTextContent());
       if (cancelled) return;
       const items = content.items.filter((it) => "str" in it && it.str !== "") as unknown as GlyphItem[];
       textDiv.replaceChildren();
-      textDiv.style.setProperty("--total-scale-factor", String(scale));
       layer = new TextLayer({
         textContentSource: { ...content, items: items as never },
         container: textDiv,
@@ -147,16 +207,21 @@ function PageView({ doc, pageNumber, scale: wanted, night, highlights, width, he
       // Remember which item each span shows, for reading-order copy of Arabic selections.
       const divs = layer.textDivs;
       if (divs.length === items.length) divs.forEach((d, i) => itemOf.set(d, items[i]));
+      textFor.current = { doc, page: pageNumber };
     })().catch(() => {
       /* page left the screen or the document closed mid-render */
+      finish();
     });
     return () => {
       cancelled = true;
+      finish();
+      wake.current?.();
       task?.cancel();
       layer?.cancel();
       lease?.release();
       if (!attached) canvas.width = canvas.height = 0;
-      textDiv.replaceChildren();
+      // A half-built text layer is dropped; a finished one stays for the next zoom.
+      if (!textFor.current) textDiv.replaceChildren();
     };
   }, [doc, pageNumber, scale, night]);
 

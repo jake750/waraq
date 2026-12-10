@@ -1,13 +1,13 @@
 import { join } from "node:path";
 import { OPS } from "pdfjs-dist";
 import { openPdf, setPdfAssetBase } from "../src/pdf/openPdf";
-import { leasePage } from "../src/reader/pageLease";
+import { CLEANUP_AFTER_MS, leasePage } from "../src/reader/pageLease";
 import { canvasPixels, withPageSize } from "../src/reader/layout";
 import { fx } from "./helpers";
 
 beforeAll(() => setPdfAssetBase(join(import.meta.dirname, "..", "node_modules", "pdfjs-dist") + "/"));
 
-test("releasing a page frees its decoded images", async () => {
+test("releasing a page frees its decoded images (after a short grace period)", async () => {
   const doc = await openPdf(fx("scanned-jpx.pdf"));
   const lease = await leasePage(doc, 1);
   const ops = await lease.page.getOperatorList();
@@ -15,9 +15,9 @@ test("releasing a page frees its decoded images", async () => {
   await new Promise((r) => lease.page.objs.get(id, r));
   expect(lease.page.objs.has(id)).toBe(true);
   lease.release();
-  await new Promise((r) => setTimeout(r, 50));
+  await new Promise((r) => setTimeout(r, CLEANUP_AFTER_MS + 100));
   expect(lease.page.objs.has(id)).toBe(false);
-});
+}, CLEANUP_AFTER_MS + 5000);
 
 test("canvas keeps the device ratio when small", () => {
   expect(canvasPixels(600, 800, 2, 16e6)).toEqual({ w: 1200, h: 1600, ratio: 2 });

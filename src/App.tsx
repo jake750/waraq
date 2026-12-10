@@ -54,6 +54,9 @@ export function errorText(t: Strings, code: PdfErrorCode): string {
   return t.errors[map[code]];
 }
 
+/** How long after opening a file the Recent thumbnail and the scan check start. */
+const AFTER_OPEN_MS = 1500;
+
 export default function App() {
   const [lang, setLangState] = useState<Lang>(loadLang);
   const [theme, setThemeState] = useState<ThemePref>(loadTheme);
@@ -170,23 +173,29 @@ export default function App() {
         setOpen(openRef.current);
         setLocked(null);
         // Page 1 as a small picture for Recent; a password-protected file keeps the plain icon.
+        // Side work waits until the first pages are drawn, so it doesn't slow the opening down.
+        const later = (f: () => void) => setTimeout(() => !stale() && f(), AFTER_OPEN_MS);
         if (item) {
           const key = item.key;
           const fp = doc.fingerprints[0] ?? undefined;
           if (password) recentStore.setLocked(key).then(refreshRecent).catch(() => {});
           else if (!item.thumb || !fp || item.thumbOf !== fp)
-            import("./shell/thumb")
-              .then(({ firstPageThumb }) => firstPageThumb(doc))
-              .then((url) => recentStore.setThumb(key, url, fp))
-              .then(refreshRecent)
-              .catch(() => {});
+            later(() =>
+              import("./shell/thumb")
+                .then(({ firstPageThumb }) => firstPageThumb(doc))
+                .then((url) => recentStore.setThumb(key, url, fp))
+                .then(refreshRecent)
+                .catch(() => {}),
+            );
         }
         go("reader");
         prev?.doc.loadingTask.destroy().catch(() => {});
         // Say up front when there's no text to search or copy (a scan).
-        import("./pdf/scanned")
-          .then((m) => m.looksScanned(doc))
-          .then((scan) => scan && !stale() && showToast(t.scannedNotice), () => {});
+        later(() =>
+          import("./pdf/scanned")
+            .then((m) => m.looksScanned(doc))
+            .then((scan) => scan && !stale() && showToast(t.scannedNotice), () => {}),
+        );
       } catch (e) {
         if (stale()) return;
         const code = e instanceof PdfError ? e.code : "read-failed";
