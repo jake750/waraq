@@ -109,3 +109,23 @@ export function rowAt(y: number, tops: number[], heights: number[]): { row: numb
   const h = heights[row] || 1;
   return { row, frac: (y - (tops[row] ?? 0)) / h };
 }
+
+/** Two taps this close in time (ms) and place (px) are one double tap. */
+export const DOUBLE_TAP_MS = 300;
+export const DOUBLE_TAP_PX = 40;
+
+export type Tap = { x: number; y: number; t: number };
+
+/** True when `next` completes a double tap started by `prev`. */
+export function isDoubleTap(prev: Tap | null, next: Tap): boolean {
+  return !!prev && next.t - prev.t <= DOUBLE_TAP_MS && Math.hypot(next.x - prev.x, next.y - prev.y) <= DOUBLE_TAP_PX;
+}
+
+/**
+ * The scale a double tap goes to: back to the page width when zoomed in past it,
+ * otherwise in, to 2.5× (at most `max`).
+ */
+export function doubleTapScale(scale: number, widthScale: number, max: number): number {
+  if (scale > widthScale * 1.05) return widthScale;
+  return Math.min(max, Math.max(scale, widthScale) * 2.5);
+}

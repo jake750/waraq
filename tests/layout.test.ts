@@ -47,3 +47,23 @@ test("rowAt finds the row and the fraction down it", () => {
   expect(rowAt(500, tops, heights).row).toBe(2);
   expect(rowAt(-20, tops, heights)).toEqual({ row: 0, frac: -0.2 });
 });
+
+describe("double tap", () => {
+  it("counts two taps close in time and place as one double tap", async () => {
+    const { isDoubleTap, DOUBLE_TAP_MS, DOUBLE_TAP_PX } = await import("../src/reader/layout");
+    const a = { x: 100, y: 200, t: 1000 };
+    expect(isDoubleTap(null, a)).toBe(false);
+    expect(isDoubleTap(a, { x: 110, y: 205, t: 1000 + DOUBLE_TAP_MS - 50 })).toBe(true);
+    expect(isDoubleTap(a, { x: 100, y: 200, t: 1000 + DOUBLE_TAP_MS + 1 })).toBe(false);
+    expect(isDoubleTap(a, { x: 100 + DOUBLE_TAP_PX + 1, y: 200, t: 1100 })).toBe(false);
+  });
+
+  it("zooms in 2.5x from the page width, and back to it when zoomed in", async () => {
+    const { doubleTapScale } = await import("../src/reader/layout");
+    expect(doubleTapScale(0.6, 0.6, 5)).toBeCloseTo(1.5);
+    expect(doubleTapScale(1.5, 0.6, 5)).toBe(0.6);
+    // From "whole page" (smaller than the width) it zooms in past the width.
+    expect(doubleTapScale(0.4, 0.6, 5)).toBeCloseTo(1.5);
+    expect(doubleTapScale(3, 3, 5)).toBe(5);
+  });
+});

@@ -27,7 +27,7 @@ import { loadDocView, loadNightPrefs, saveDocView, saveNightPrefs, type PageTone
 import type { NightOptions } from "./night";
 import ToneMenu from "./ToneMenu";
 import ShortcutsDialog from "./ShortcutsDialog";
-import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt } from "./layout";
+import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
@@ -70,6 +70,8 @@ type Props = {
   focus?: Match | null;
 };
 
+/** How long a double-tap zoom animates before the pages re-render at the new size. */
+const DOUBLE_TAP_ANIM_MS = 240;
 /** Scrolling this far in one direction hides or shows the phone's bottom bar. */
 const BAR_TRAVEL = 24;
 
@@ -453,6 +455,41 @@ export default function Reader(p: Props) {
     else if (travel.current < -BAR_TRAVEL) setBarHidden(false);
   };
   const tap = useRef<{ x: number; y: number; t: number } | null>(null);
+  // Touch: a single tap waits a moment for a second one (double tap zooms, single shows/hides the bar).
+  const lastTap = useRef<Tap | null>(null);
+  const singleTap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(singleTap.current), []);
+  const zooming = useRef(false);
+
+  /** Double tap: zoom in around the tapped point, or back to the page width when zoomed in. */
+  const doubleTapZoom = (clientX: number, clientY: number) => {
+    const el = scroller.current;
+    const pages = pagesEl.current;
+    if (!el || !pages || !sizes || zooming.current) return;
+    const r = Math.max(0, rowOf(current));
+    const box1 = { w: box.w - PAD * 2, h: box.h - PAD * 2 };
+    const widthScale = rowScales([rows[r]], sizes, "width", 1, box1, GAP, view === "spread" ? 2 : 1)[0];
+    const target = doubleTapScale(scale, widthScale, MAX_SCALE);
+    const back = target === widthScale;
+    const sr = el.getBoundingClientRect();
+    const vx = clientX - sr.left;
+    const vy = clientY - sr.top;
+    const finish = () => {
+      pages.style.transition = "";
+      zooming.current = false;
+      commitZoom();
+      if (back) setFit("width");
+    };
+    zooming.current = true;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      liveZoom(target / scale, vx, vy);
+      return finish();
+    }
+    // The pages grow (or shrink) under the finger as a picture first; the real zoom follows.
+    pages.style.transition = `transform ${DOUBLE_TAP_ANIM_MS}ms var(--ease-emph)`;
+    liveZoom(target / scale, vx, vy);
+    setTimeout(finish, DOUBLE_TAP_ANIM_MS);
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     tap.current = e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
@@ -477,7 +514,19 @@ export default function Reader(p: Props) {
     tap.current = null;
     const still = start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 10 && e.timeStamp - start.t < 350;
     if (e.type === "pointerup" && still && pointers.current.size <= 1 && !(e.target as Element).closest?.("a")) {
-      if (window.getSelection()?.isCollapsed !== false) bar.current?.classList.toggle("bar-hidden");
+      const now = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+      const toggleBar = () => {
+        if (window.getSelection()?.isCollapsed !== false) bar.current?.classList.toggle("bar-hidden");
+      };
+      clearTimeout(singleTap.current);
+      if (e.pointerType !== "touch") toggleBar();
+      else if (isDoubleTap(lastTap.current, now)) {
+        lastTap.current = null;
+        doubleTapZoom(e.clientX, e.clientY);
+      } else {
+        lastTap.current = now;
+        singleTap.current = setTimeout(toggleBar, DOUBLE_TAP_MS);
+      }
     }
     pointers.current.delete(e.pointerId);
     if (pinch.current && pointers.current.size < 2) {
