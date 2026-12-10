@@ -35,6 +35,8 @@ tauri-plugin-updater = "2"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
+# Job object (LibreOffice dies with the app) and process lookup; same version webview2-com uses.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 ureq = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]

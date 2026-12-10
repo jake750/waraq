@@ -1,7 +1,7 @@
 mod files;
 mod launch;
 mod mobile;
-#[cfg(windows)]
+#[cfg(desktop)]
 mod office;
 mod print;
 mod update;
@@ -55,13 +55,13 @@ pub fn run() {
             launch::selftest_dir,
             #[cfg(any(windows, target_os = "android"))]
             print::html_to_pdf,
-            #[cfg(windows)]
+            #[cfg(desktop)]
             office::office_status,
-            #[cfg(windows)]
+            #[cfg(desktop)]
             office::office_install,
-            #[cfg(windows)]
+            #[cfg(desktop)]
             office::office_convert,
-            #[cfg(windows)]
+            #[cfg(desktop)]
             office::office_cancel,
             mobile::android_save_to_downloads,
             mobile::android_share,

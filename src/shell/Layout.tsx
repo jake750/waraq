@@ -21,7 +21,7 @@ type Props = {
   onTheme(t: ThemePref): void;
   updates: Updates;
   /** Desktop: LibreOffice's state, and a way to get it. Absent on Android. */
-  office?: { installed: boolean; version: string } | null;
+  office?: { installed: boolean; version: string; canInstall: boolean } | null;
   onGetOffice?(): void;
   children: ReactNode;
 };
@@ -137,13 +137,14 @@ function UpdatePrompt({ u }: { u: Updates }) {
   );
 }
 
-function OfficeSection({ office, onGet }: { office: { installed: boolean; version: string }; onGet(): void }) {
+function OfficeSection({ office, onGet }: { office: { installed: boolean; version: string; canInstall: boolean }; onGet(): void }) {
   const t = useT();
   return (
     <div className="pref">
       <span className="field-label">{t.officePref}</span>
       <p className="settings-hint">{office.installed ? t.officeInstalledAs(office.version) : t.officeNotInstalled}</p>
-      {!office.installed && (
+      {!office.installed && !office.canInstall && <p className="settings-hint">{t.officeInstallYourself}</p>}
+      {!office.installed && office.canInstall && (
         <button className="btn btn-ghost btn-sm" onClick={onGet}>
           <Download size={ICON.sm} />
           {t.officeGet}

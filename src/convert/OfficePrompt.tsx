@@ -37,7 +37,7 @@ export default function OfficePromptDialog({ prompt, sizeMb, onDownload, onBuilt
         {prompt.stage === "installing" && <p className="dialog-status">{t.officeInstalling}</p>}
         {prompt.stage === "failed" && (
           <p className="field-error" role="alert">
-            {t.officeFailed}
+            {prompt.code && prompt.code !== "download-failed" && prompt.code !== "engine-failed" ? t.convertErrors[prompt.code] : t.officeFailed}
           </p>
         )}
         <div className="dialog-actions">

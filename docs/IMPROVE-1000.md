@@ -44,7 +44,7 @@
 ## سجل التقدم
 
 - 2026-12-09 · المراجعة كُتبت.
-- 2026-12-10 · A1 منجزة (م1). **التالي: `م1` من المجموعة A2.**
+- 2026-12-10 · A1 وA2 منجزتان (م1). **التالي: `م1` من المجموعة A3.**
 
 ## A · الجانب الأصلي والبناء والإصدار والأمان (src-tauri, Android, CI, scripts, configs)
 
@@ -78,26 +78,26 @@
 
 ### A2 · LibreOffice على ويندوز (office.rs)
 
-- [ ] **25** م1 · P1 · bug · src-tauri/src/office.rs `install` · عند فشل القراءة أو الكتابة أثناء التنزيل يبقى `libreoffice-download.msi` الجزئي (حتى 373MB) لأن المستدعي يحذف `dir` فقط ← احذف الـ msi في كل مسار خطأ عبر حارس Drop
-- [ ] **26** م1 · P1 · bug · src-tauri/src/office.rs `install` · يحذف النسخة العاملة (`remove_dir_all(dir)`) قبل بدء التنزيل؛ إلغاء أو انقطاع يترك المستخدم بلا محرك ← نزّل واستخرج إلى `libreoffice.new` ثم بدّل بإعادة تسمية
-- [ ] **27** م1 · P2 · security · src-tauri/src/office.rs `install` · لا سقف للحجم: جسم لا ينتهي من وكيل/خادم يملأ القرص قبل فحص الهاش ← تحقق من `Content-Length == LO_SIZE` وأوقف عند تجاوز `LO_SIZE`
+- [x] **25** م1 · P1 · bug · src-tauri/src/office.rs `install` · عند فشل القراءة أو الكتابة أثناء التنزيل يبقى `libreoffice-download.msi` الجزئي (حتى 373MB) لأن المستدعي يحذف `dir` فقط ← احذف الـ msi في كل مسار خطأ عبر حارس Drop
+- [x] **26** م1 · P1 · bug · src-tauri/src/office.rs `install` · يحذف النسخة العاملة (`remove_dir_all(dir)`) قبل بدء التنزيل؛ إلغاء أو انقطاع يترك المستخدم بلا محرك ← نزّل واستخرج إلى `libreoffice.new` ثم بدّل بإعادة تسمية
+- [x] **27** م1 · P2 · security · src-tauri/src/office.rs `install` · لا سقف للحجم: جسم لا ينتهي من وكيل/خادم يملأ القرص قبل فحص الهاش ← تحقق من `Content-Length == LO_SIZE` وأوقف عند تجاوز `LO_SIZE`
 - [ ] **28** م2 · P2 · ux · src-tauri/src/office.rs `install` · لا استئناف لتنزيل 373MB؛ أي انقطاع يبدأ من الصفر ← احتفظ بالجزء وأرسل `Range: bytes=n-` مع هاش الجزء الموجود
 - [ ] **29** م2 · P2 · ux · src-tauri/src/office.rs `extract` · استخراج msiexec يأخذ دقائق بلا تقدم ولا إلغاء ولا مهلة والواجهة واقفة على 100% ← أرسل مرحلة "extracting" عبر القناة، وادعم الإلغاء بقتل msiexec، ومهلة 15 دقيقة
-- [ ] **30** م1 · P2 · bug · src-tauri/src/office.rs `extract` · رمز msiexec 1618 (تثبيت آخر جارٍ) أو 1603 يتحول إلى `extract-failed` عام ← رموز مميزة مثل `installer-busy` مع رسالة إعادة المحاولة
-- [ ] **31** م1 · P2 · security · src-tauri/src/office.rs `extract` `kill_tree` · `Command::new("msiexec")` و`"taskkill"` بالاسم، وبحث ويندوز يبدأ بمجلد التطبيق (قابل للكتابة في تثبيت لكل مستخدم) ← المسار المطلق `%SystemRoot%\System32\msiexec.exe` و`taskkill.exe`
-- [ ] **32** م1 · P1 · bug · src-tauri/src/office.rs `run_soffice` · إغلاق التطبيق أثناء تحويل يترك `soffice.bin` يعمل ويقفل `libreoffice-profile` فتفشل التحويلات التالية حتى المهلة ← ضع العملية في Job Object بـ `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
-- [ ] **33** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · لا فحص لعملية soffice يتيمة من تشغيل سابق تستعمل ملفنا الشخصي ← عند أول تحويل اقتل العمليات التي سطر أوامرها يحوي `libreoffice-profile` واحذف ملف القفل (verify)
+- [x] **30** م1 · P2 · bug · src-tauri/src/office.rs `extract` · رمز msiexec 1618 (تثبيت آخر جارٍ) أو 1603 يتحول إلى `extract-failed` عام ← رموز مميزة مثل `installer-busy` مع رسالة إعادة المحاولة
+- [x] **31** م1 · P2 · security · src-tauri/src/office.rs `extract` `kill_tree` · `Command::new("msiexec")` و`"taskkill"` بالاسم، وبحث ويندوز يبدأ بمجلد التطبيق (قابل للكتابة في تثبيت لكل مستخدم) ← المسار المطلق `%SystemRoot%\System32\msiexec.exe` و`taskkill.exe`
+- [x] **32** م1 · P1 · bug · src-tauri/src/office.rs `run_soffice` · إغلاق التطبيق أثناء تحويل يترك `soffice.bin` يعمل ويقفل `libreoffice-profile` فتفشل التحويلات التالية حتى المهلة ← ضع العملية في Job Object بـ `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+- [x] **33** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · لا فحص لعملية soffice يتيمة من تشغيل سابق تستعمل ملفنا الشخصي ← عند أول تحويل اقتل العمليات التي سطر أوامرها يحوي `libreoffice-profile` واحذف ملف القفل (verify)
 - [ ] **34** م2 · P2 · ux · src-tauri/src/office.rs `TIMEOUT` · 180 ثانية ثابتة؛ مستند كبير أو أول تشغيل (إنشاء الملف الشخصي) يتجاوزها ← مهلة تتناسب مع الحجم ومهلة أطول لأول تشغيل
-- [ ] **35** م1 · P2 · quality · src-tauri/src/office.rs `run_soffice` · stdout/stderr لا يُلتقطان فـ`engine-failed` بلا أي تفاصيل للتشخيص ← التقط آخر 2KB من stderr وأرفقه بالخطأ
-- [ ] **36** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · ناتج بحجم 0 أو أكثر من ملف ناتج يُقبل، والامتداد يُقارن بحساسية لحالة الأحرف ← ارفض الملف الفارغ بـ engine-failed وقارن بلا حالة
-- [ ] **37** م1 · P2 · perf · src-tauri/src/office.rs `office_convert` · يقرأ الناتج كاملًا في الذاكرة ثم `write_new` ← انسخه مباشرة (`io::copy` إلى ملف `create_new`) بلا تحميل كامل
-- [ ] **38** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · أي خطأ في `std::fs::copy` (ملف مقفل من Word، صلاحيات، قرص ممتلئ) يصبح `file-missing` ← فرّق NotFound عن PermissionDenied/مقفل (`file-locked`)
-- [ ] **39** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · مستند Office محمي بكلمة مرور يجعل soffice يفشل أو ينتظر حتى المهلة ← اكشف التشفير (حاوية OLE `EncryptionInfo`) قبل التشغيل وأعد `protected`
-- [ ] **40** م1 · P2 · security · src-tauri/src/office.rs `run_soffice` · لا تعطيل صريح للماكرو في الملف الشخصي الخاص؛ مستند بماكرو يُفتح بإعداد LibreOffice الافتراضي ← اكتب `registrymodifications.xcu` بـ `MacroSecurityLevel=3` و`DisableMacrosExecution=true` قبل أول تشغيل
-- [ ] **41** م1 · P2 · bug · src-tauri/src/office.rs `office_status` · `version` يعيد دائمًا `LO_VERSION` حتى حين تُستعمل نسخة Program Files أو نسخة قديمة منا ← اقرأ `program/version.ini` وأعد النسخة ومصدرها
+- [x] **35** م1 · P2 · quality · src-tauri/src/office.rs `run_soffice` · stdout/stderr لا يُلتقطان فـ`engine-failed` بلا أي تفاصيل للتشخيص ← التقط آخر 2KB من stderr وأرفقه بالخطأ
+- [x] **36** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · ناتج بحجم 0 أو أكثر من ملف ناتج يُقبل، والامتداد يُقارن بحساسية لحالة الأحرف ← ارفض الملف الفارغ بـ engine-failed وقارن بلا حالة
+- [x] **37** م1 · P2 · perf · src-tauri/src/office.rs `office_convert` · يقرأ الناتج كاملًا في الذاكرة ثم `write_new` ← انسخه مباشرة (`io::copy` إلى ملف `create_new`) بلا تحميل كامل
+- [x] **38** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · أي خطأ في `std::fs::copy` (ملف مقفل من Word، صلاحيات، قرص ممتلئ) يصبح `file-missing` ← فرّق NotFound عن PermissionDenied/مقفل (`file-locked`)
+- [x] **39** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · مستند Office محمي بكلمة مرور يجعل soffice يفشل أو ينتظر حتى المهلة ← اكشف التشفير (حاوية OLE `EncryptionInfo`) قبل التشغيل وأعد `protected`
+- [x] **40** م1 · P2 · security · src-tauri/src/office.rs `run_soffice` · لا تعطيل صريح للماكرو في الملف الشخصي الخاص؛ مستند بماكرو يُفتح بإعداد LibreOffice الافتراضي ← اكتب `registrymodifications.xcu` بـ `MacroSecurityLevel=3` و`DisableMacrosExecution=true` قبل أول تشغيل
+- [x] **41** م1 · P2 · bug · src-tauri/src/office.rs `office_status` · `version` يعيد دائمًا `LO_VERSION` حتى حين تُستعمل نسخة Program Files أو نسخة قديمة منا ← اقرأ `program/version.ini` وأعد النسخة ومصدرها
 - [ ] **42** م2 · P2 · feature · src-tauri/src/office.rs `locate` · لا مسار ترقية: عند تغيير `LO_VERSION` تبقى النسخة الخاصة القديمة إلى الأبد ← قارن `version.ini` بـ `LO_VERSION` واعرض "تحديث المحرك" اختياريًا
-- [ ] **43** م1 · P2 · perf · src-tauri/src/office.rs `office_status` · أمر متزامن يعمل على الخيط الرئيسي ويمسح المجلدات حتى 3 مستويات ← اجعله `async` مع `spawn_blocking` وخزّن النتيجة
-- [ ] **44** م1 · P1 · bug · src-tauri/src/lib.rs `mod office` · أوامر office مسجلة لويندوز فقط بينما الواجهة تعامل ماك كـ"desktop"، فـ`officeStatus()` ترفض بأمر غير معروف وزر التثبيت لا يعمل ← دعم `/Applications/LibreOffice.app` على ماك أو `office_status` يعيد `supported:false` وتُخفى الواجهة
+- [x] **43** م1 · P2 · perf · src-tauri/src/office.rs `office_status` · أمر متزامن يعمل على الخيط الرئيسي ويمسح المجلدات حتى 3 مستويات ← اجعله `async` مع `spawn_blocking` وخزّن النتيجة
+- [x] **44** م1 · P1 · bug · src-tauri/src/lib.rs `mod office` · أوامر office مسجلة لويندوز فقط بينما الواجهة تعامل ماك كـ"desktop"، فـ`officeStatus()` ترفض بأمر غير معروف وزر التثبيت لا يعمل ← دعم `/Applications/LibreOffice.app` على ماك أو `office_status` يعيد `supported:false` وتُخفى الواجهة
 - [ ] **45** م2 · P2 · ux · src-tauri/src/office.rs `CANCEL_CONVERT` · الإلغاء يوقف كل التحويلات المطلوبة حتى الآن لا المهمة المقصودة وحدها ← رمز إلغاء لكل مهمة (id)
 - [ ] **46** م3 · P3 · quality · src-tauri/src/office.rs `sha256_hex` · مكررة: نسخة `#[cfg(test)]` وأخرى مضمنة في `install` ← دالة واحدة تُستعمل في الاثنين
 - [ ] **47** م2 · P3 · security · src-tauri/src/office.rs `find_soffice` · `LIBREOFFICE_PATH` يجعل التطبيق يشغّل أي exe من متغير بيئة، وهو غير موثق ← اقبله فقط إن كان اسمه `soffice.exe/com` واعرضه في الإعدادات

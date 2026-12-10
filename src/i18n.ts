@@ -155,6 +155,8 @@ const en = {
     "not-allowed": "This file can't be opened from here",
     "no-app": "No app on this device can open this file",
     permission: "Allow Waraq to install apps, then try again",
+    "installer-busy": "Another installation is running. Try again when it finishes",
+    "file-locked": "The file is open in another program. Close it and try again",
   },
   officeTitle: "Better quality with LibreOffice",
   officeBody: (mb: number) =>
@@ -168,6 +170,7 @@ const en = {
   officeInstalledAs: (v: string) => (v ? `LibreOffice ${v} is installed: Word files keep their exact layout.` : "LibreOffice is installed: Word files keep their exact layout."),
   officeNotInstalled: "Not installed: Word files are converted with the built-in engine (text and tables; the layout may differ).",
   officeGet: "Get LibreOffice",
+  officeInstallYourself: "To keep Word files' exact layout, install LibreOffice from libreoffice.org into Applications, then reopen Waraq.",
   notPdfTitle: "This file isn't a PDF",
   notPdfBody: (name: string) => `What do you want to do with “${name}”?`,
   notPdfConvert: "Convert it",
@@ -549,6 +552,8 @@ const ar: typeof en = {
     "not-allowed": "لا يمكن فتح هذا الملف من هنا",
     "no-app": "لا يوجد تطبيق على هذا الجهاز يفتح هذا الملف",
     permission: "اسمح لورق بتثبيت التطبيقات ثم حاول مرة أخرى",
+    "installer-busy": "يجري تثبيت آخر الآن. حاول مرة أخرى بعد انتهائه",
+    "file-locked": "الملف مفتوح في برنامج آخر. أغلقه وحاول مرة أخرى",
   },
   officeTitle: "جودة أفضل مع LibreOffice",
   officeBody: (mb: number) =>
@@ -561,6 +566,7 @@ const ar: typeof en = {
   officeInstalledAs: (v: string) => (v ? `LibreOffice ${v} مثبّت: تحتفظ ملفات Word بتنسيقها كما هو.` : "LibreOffice مثبّت: تحتفظ ملفات Word بتنسيقها كما هو."),
   officeNotInstalled: "غير مثبّت: تُحوَّل ملفات Word بالمحرك المدمج (النص والجداول؛ قد يختلف التنسيق).",
   officeGet: "تنزيل LibreOffice",
+  officeInstallYourself: "للحفاظ على تنسيق ملفات Word كما هو، ثبّت LibreOffice من libreoffice.org في مجلد التطبيقات ثم أعد فتح ورق.",
   officeFailed: "فشل التنزيل. تحقّق من الاتصال وحاول مرة أخرى.",
   notPdfTitle: "هذا الملف ليس PDF",
   notPdfBody: (name: string) => `ماذا تريد أن تفعل بـ«${name}»؟`,

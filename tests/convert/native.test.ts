@@ -10,7 +10,7 @@ test("native errors map by their exact code, never by a word inside OS text", ()
 });
 
 test("every code the native side sends has its own message in both languages", () => {
-  for (const c of ["busy", "download-failed", "hash-mismatch", "extract-failed", "not-allowed", "no-app", "permission"]) {
+  for (const c of ["busy", "download-failed", "hash-mismatch", "extract-failed", "not-allowed", "no-app", "permission", "installer-busy", "file-locked"]) {
     expect(toError(c).code).toBe(c);
   }
   for (const c of CODES) {

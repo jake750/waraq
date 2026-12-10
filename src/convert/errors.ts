@@ -14,7 +14,9 @@ export type ConvertErrorCode =
   | "extract-failed" // the LibreOffice installer couldn't be unpacked
   | "not-allowed" // the OS was asked to open something that isn't a document
   | "no-app" // Android: no app can open or share this file
-  | "permission"; // Android: installing updates needs the "install unknown apps" permission
+  | "permission" // Android: installing updates needs the "install unknown apps" permission
+  | "installer-busy" // Windows Installer is busy with another installation (msiexec 1618)
+  | "file-locked"; // another program (often Word) holds the file open
 
 export class ConvertError extends Error {
   constructor(

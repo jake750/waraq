@@ -6,9 +6,9 @@ import { folderOf, resolveName, type DocRef } from "../files/docRef";
 import type { Strings } from "../i18n";
 import { isAndroid } from "../platform";
 import { loadOfficeDeclined, loadPaper, loadSaveFolder, paperPage, saveOfficeDeclined, saveSaveFolder } from "../prefs";
-import { asConvertError } from "./errors";
+import { asConvertError, type ConvertErrorCode } from "./errors";
 import { engineFor, fmtOf, targetsFor, type Target } from "./formats";
-import { appDeps, officeInstall, officeStatus, type OfficeStatus } from "./native";
+import { appDeps, NO_OFFICE, officeInstall, officeStatus, type OfficeStatus } from "./native";
 import { emptyQueue, nextJob, reduce, type Input, type Job } from "./queue";
 
 export type SaveMode = { kind: "beside" } | { kind: "folder"; dir: string };
@@ -16,7 +16,7 @@ export type OfficePrompt =
   | { stage: "ask" }
   | { stage: "downloading"; bytes: number; total: number }
   | { stage: "installing" }
-  | { stage: "failed" };
+  | { stage: "failed"; code?: ConvertErrorCode };
 
 const platform = () => (isAndroid() ? "android" : "desktop");
 
@@ -51,7 +51,7 @@ export function useConvert() {
   saveRef.current = saveMode;
 
   useEffect(() => {
-    officeStatus().then(setOffice, () => setOffice({ installed: false, version: "", downloadBytes: 0 }));
+    officeStatus().then(setOffice, () => setOffice(NO_OFFICE));
   }, []);
 
   // The runner: whenever the queue changes and nothing is running, start the next job.
@@ -97,7 +97,8 @@ export function useConvert() {
     platform() === "desktop" && jobs.some((j) => j.state === "queued" && engineFor(j.fmt, j.target, "desktop", true) === "libreoffice");
 
   const start = useCallback(() => {
-    if (office && !office.installed && !declined && needsOffice(queue.jobs)) {
+    // Only offered where the app can install it (Windows); elsewhere the built-in engine just runs.
+    if (office && !office.installed && office.canInstall && !declined && needsOffice(queue.jobs)) {
       setPrompt({ stage: "ask" });
       return;
     }
@@ -121,8 +122,10 @@ export function useConvert() {
       saveOfficeDeclined(false);
       setPrompt(null);
       dispatch({ type: "run" });
-    } catch {
-      setPrompt({ stage: "failed" });
+    } catch (e) {
+      const code = asConvertError(e).code;
+      // Cancelled from the dialog: it is already closed.
+      if (code !== "cancelled") setPrompt({ stage: "failed", code });
     }
   }, [office]);
 

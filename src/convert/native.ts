@@ -14,6 +14,7 @@ import type { RunDeps } from "./run";
 export const CODES: ConvertErrorCode[] = [
   "bad-input", "unsupported", "engine-failed", "timeout", "cancelled", "office-missing", "write-failed", "protected", "too-large",
   "busy", "download-failed", "hash-mismatch", "extract-failed", "not-allowed", "no-app", "permission",
+  "installer-busy", "file-locked",
 ];
 /** Native errors are "code" or "code: detail"; anything else (OS text) is a plain engine failure. */
 export const toError = (e: unknown) => {
@@ -64,10 +65,20 @@ export async function printPdf(html: string, page: PageOpts, signal: AbortSignal
   }
 }
 
-export type OfficeStatus = { installed: boolean; version: string; downloadBytes: number };
+export type OfficeStatus = {
+  installed: boolean;
+  /** The found copy's own version ("" when unknown). */
+  version: string;
+  /** Our own per-user copy, a system install, or LIBREOFFICE_PATH. */
+  source?: "own" | "system" | "env" | null;
+  downloadBytes: number;
+  /** The app can download LibreOffice itself (Windows); on macOS the user installs LibreOffice.app. */
+  canInstall: boolean;
+};
 
-export const officeStatus = (): Promise<OfficeStatus> =>
-  isAndroid() ? Promise.resolve({ installed: false, version: "", downloadBytes: 0 }) : call<OfficeStatus>("office_status");
+export const NO_OFFICE: OfficeStatus = { installed: false, version: "", downloadBytes: 0, canInstall: false };
+
+export const officeStatus = (): Promise<OfficeStatus> => (isAndroid() ? Promise.resolve(NO_OFFICE) : call<OfficeStatus>("office_status"));
 
 export function officeInstall(onBytes: (n: number) => void): Promise<void> {
   const ch = new Channel<number>();

@@ -90,6 +90,11 @@ pub async fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
 /// Only the file-name part of `name` is used, so a name can't point outside `dir`.
 pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
+    write_new_with(dir, name, |f| f.write_all(bytes))
+}
+
+/// `write_new`, filling the new file with `fill` (e.g. copying from another file without loading it).
+pub fn write_new_with(dir: &Path, name: &str, mut fill: impl FnMut(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<PathBuf> {
     let file_name = sanitize_file_name(name);
     let (stem, ext) = match file_name.rfind('.') {
         Some(i) if i > 0 => (&file_name[..i], &file_name[i..]),
@@ -99,7 +104,7 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBu
         let candidate = if n == 1 { dir.join(&file_name) } else { dir.join(format!("{stem} ({n}){ext}")) };
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(mut f) => {
-                if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
+                if let Err(e) = fill(&mut f).and_then(|_| f.sync_all()) {
                     drop(f);
                     let _ = std::fs::remove_file(&candidate); // no half-written outputs
                     return Err(e);
