@@ -43,35 +43,36 @@
 
 ## سجل التقدم
 
-- 2026-12-09 · المراجعة كُتبت. لا شيء منجز بعد. **التالي: `م1` من المجموعة A1.**
+- 2026-12-09 · المراجعة كُتبت.
+- 2026-12-10 · A1 منجزة (م1). **التالي: `م1` من المجموعة A2.**
 
 ## A · الجانب الأصلي والبناء والإصدار والأمان (src-tauri, Android, CI, scripts, configs)
 
 
 ### A1 · حفظ الملفات وقراءتها (files.rs, docRef.ts, native.ts)
 
-- [ ] **1** م1 · P1 · bug · src/files/docRef.ts `folderOf` · ملف في جذر القرص `C:\a.pdf` يعطي المجلد `"C:"` (مسار نسبي للقرص) فيُحفظ الناتج في المجلد الحالي لذلك القرص لا في الجذر، و`/a.pdf` على ماك يعطي "" فيذهب إلى الكاش ← أبقِ الفاصل للجذور (`C:\` و`/`) مع اختبار
-- [ ] **2** م1 · P2 · bug · src/files/docRef.ts `docName` · يفك `decodeURIComponent` لمسارات سطح المكتب أيضًا فملف اسمه حرفيًا `a%20b.pdf` يظهر "a b.pdf" ويُشتق منه اسم الناتج، ويقطع الاسم عند `:` ← فك الترميز والقطع عند `:` لـ `kind:"uri"` فقط
-- [ ] **3** م1 · P1 · bug · src-tauri/src/files.rs `save_output` · `x-dir` لا يُتحقق أنه مطلق، فقيمة مثل `"C:"` أو مسار نسبي تكتب بالنسبة لمجلد عمل العملية ← ارفض `!Path::is_absolute()` بـ `write-failed: dir`
-- [ ] **4** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · `out_dir` يُفحص بـ `trim().is_empty()` فقط فيُقبل مسار نسبي أو `"C:"` ← نفس فحص `is_absolute` المشترك مع save_output
-- [ ] **5** م1 · P2 · bug · src-tauri/src/files.rs `write_new` · لا حد لطول الاسم؛ اسم عربي طويل (حد NTFS 255 وحدة UTF-16 وحد ext4/أندرويد 255 بايت) يفشل بـ write-failed غامض ← قصّ الجذع ليبقى الاسم مع " (n)" والامتداد ضمن الحد، مع اختبار
-- [ ] **6** م1 · P2 · bug · src-tauri/src/files.rs `write_new` · لا تنظيف لمحارف ويندوز الممنوعة (`<>:"|?*`) ولا للأسماء المحجوزة (CON, NUL, COM1) ولا للنقطة/المسافة في النهاية؛ `:` في اسم من عنوان PDF ينشئ Alternate Data Stream ← دالة `sanitize_file_name` مع اختبارات
-- [ ] **7** م1 · P2 · bug · src-tauri/tauri.conf.json `bundle.windows` · لا `longPathAware` في manifest التطبيق فمسارات أطول من 260 حرفًا (مجلدات عربية عميقة) تفشل في `write_new` و`read_bytes` ← أضف manifest بـ longPathAware أو بادئة `\\?\` (verify)
+- [x] **1** م1 · P1 · bug · src/files/docRef.ts `folderOf` · ملف في جذر القرص `C:\a.pdf` يعطي المجلد `"C:"` (مسار نسبي للقرص) فيُحفظ الناتج في المجلد الحالي لذلك القرص لا في الجذر، و`/a.pdf` على ماك يعطي "" فيذهب إلى الكاش ← أبقِ الفاصل للجذور (`C:\` و`/`) مع اختبار
+- [x] **2** م1 · P2 · bug · src/files/docRef.ts `docName` · يفك `decodeURIComponent` لمسارات سطح المكتب أيضًا فملف اسمه حرفيًا `a%20b.pdf` يظهر "a b.pdf" ويُشتق منه اسم الناتج، ويقطع الاسم عند `:` ← فك الترميز والقطع عند `:` لـ `kind:"uri"` فقط
+- [x] **3** م1 · P1 · bug · src-tauri/src/files.rs `save_output` · `x-dir` لا يُتحقق أنه مطلق، فقيمة مثل `"C:"` أو مسار نسبي تكتب بالنسبة لمجلد عمل العملية ← ارفض `!Path::is_absolute()` بـ `write-failed: dir`
+- [x] **4** م1 · P2 · bug · src-tauri/src/office.rs `office_convert` · `out_dir` يُفحص بـ `trim().is_empty()` فقط فيُقبل مسار نسبي أو `"C:"` ← نفس فحص `is_absolute` المشترك مع save_output
+- [x] **5** م1 · P2 · bug · src-tauri/src/files.rs `write_new` · لا حد لطول الاسم؛ اسم عربي طويل (حد NTFS 255 وحدة UTF-16 وحد ext4/أندرويد 255 بايت) يفشل بـ write-failed غامض ← قصّ الجذع ليبقى الاسم مع " (n)" والامتداد ضمن الحد، مع اختبار
+- [x] **6** م1 · P2 · bug · src-tauri/src/files.rs `write_new` · لا تنظيف لمحارف ويندوز الممنوعة (`<>:"|?*`) ولا للأسماء المحجوزة (CON, NUL, COM1) ولا للنقطة/المسافة في النهاية؛ `:` في اسم من عنوان PDF ينشئ Alternate Data Stream ← دالة `sanitize_file_name` مع اختبارات
+- [~] **7** م1 · P2 · bug · src-tauri/tauri.conf.json `bundle.windows` · لا `longPathAware` في manifest التطبيق فمسارات أطول من 260 حرفًا (مجلدات عربية عميقة) تفشل في `write_new` و`read_bytes` ← أضف manifest بـ longPathAware أو بادئة `\\?\` (verify) · ⟵ غير لازم: مكتبة Rust القياسية تضيف \\?\ تلقائيًا للمسارات المطلقة الطويلة في كل عمليات std::fs
 - [ ] **8** م3 · P3 · quality · src-tauri/src/files.rs `write_new` · سلوك الأسماء الحدية غير مختبر: `.pdf` يُعامل كجذع، و`a.` و`a..pdf` ← وثّق السلوك واختبره
-- [ ] **9** م1 · P2 · perf · src-tauri/src/files.rs `save_output` · `b.clone()` ينسخ جسم الطلب كاملًا (قد يكون مئات الميغابايت) قبل الكتابة ← اكتب من الشريحة المستعارة (`block_in_place`) أو مرّر `Arc<[u8]>` بدل النسخ (verify)
-- [ ] **10** م1 · P2 · perf · src-tauri/src/files.rs `body_bytes` · مسار JSON الاحتياطي في أندرويد يحوّل كل بايت إلى رقم JSON (ملف 50MB ≈ 200MB نص) ← سجّل متى يحدث، وإن تكرر فأرسل قطعًا base64
-- [ ] **11** م1 · P2 · bug · src-tauri/src/files.rs `body_bytes` · كائن بمفاتيح رقمية ناقصة (فجوة) يُملأ بأصفار صامتة بدل الخطأ ← تحقق أن كل فهرس من 0 إلى n-1 ظهر مرة واحدة
-- [ ] **12** م1 · P2 · bug · src-tauri/src/files.rs `read_bytes_max` · فحص الحجم ثم القراءة (TOCTOU): ملف ينمو بعد الفحص يُقرأ كله ← اقرأ بـ `File::take(max + 1)` وارفض إن تجاوز
-- [ ] **13** م1 · P2 · perf · src-tauri/src/files.rs `MAX_READ_BYTES` · حد 1GiB واحد لكل المنصات؛ WebView أندرويد ينفد قبل ذلك بكثير فيتعطل بدل رسالة too-large ← حد لكل منصة (مثلًا 300MB على أندرويد)
+- [x] **9** م1 · P2 · perf · src-tauri/src/files.rs `save_output` · `b.clone()` ينسخ جسم الطلب كاملًا (قد يكون مئات الميغابايت) قبل الكتابة ← اكتب من الشريحة المستعارة (`block_in_place`) أو مرّر `Arc<[u8]>` بدل النسخ (verify)
+- [x] **10** م1 · P2 · perf · src-tauri/src/files.rs `body_bytes` · مسار JSON الاحتياطي في أندرويد يحوّل كل بايت إلى رقم JSON (ملف 50MB ≈ 200MB نص) ← سجّل متى يحدث، وإن تكرر فأرسل قطعًا base64
+- [x] **11** م1 · P2 · bug · src-tauri/src/files.rs `body_bytes` · كائن بمفاتيح رقمية ناقصة (فجوة) يُملأ بأصفار صامتة بدل الخطأ ← تحقق أن كل فهرس من 0 إلى n-1 ظهر مرة واحدة
+- [x] **12** م1 · P2 · bug · src-tauri/src/files.rs `read_bytes_max` · فحص الحجم ثم القراءة (TOCTOU): ملف ينمو بعد الفحص يُقرأ كله ← اقرأ بـ `File::take(max + 1)` وارفض إن تجاوز
+- [x] **13** م1 · P2 · perf · src-tauri/src/files.rs `MAX_READ_BYTES` · حد 1GiB واحد لكل المنصات؛ WebView أندرويد ينفد قبل ذلك بكثير فيتعطل بدل رسالة too-large ← حد لكل منصة (مثلًا 300MB على أندرويد)
 - [ ] **14** م3 · P3 · quality · src-tauri/src/files.rs `percent_decode` · يقسم `&str` بفهارس بايت فقد يُذعر لو وصل محرف غير ASCII بعد `%` (لا يصل اليوم لأن الترويسات ASCII) ← فك على البايتات بدل شرائح النص
 - [ ] **15** م3 · P3 · quality · src-tauri/src/files.rs `write_new` · `x-name` بعد فك `%2F` يُقص بصمت إلى آخر جزء ← ارفض الاسم الذي يحوي فاصلًا بخطأ صريح
-- [ ] **16** م1 · P2 · bug · src-tauri/src/files.rs `temp_dir` · الاسم `pid-N` والعداد يبدأ من 0 كل تشغيل، و`remove_dir_all` على مجلد موجود قد يحذف عمل عملية أخرى (pid معاد استخدامه) ← أضف جزءًا عشوائيًا واستعمل `create_dir` يفشل إن وُجد
-- [ ] **17** م1 · P2 · bug · src-tauri/src/files.rs `clean_cache_dir` · يحذف `outputs` كله عند البدء؛ إن فشل `saveToDownloads` على أندرويد يكون الناتج الوحيد هناك فيُفقد ← احذف ما هو أقدم من يوم فقط
-- [ ] **18** م1 · P2 · bug · src-tauri/src/files.rs `save_output` · على سطح المكتب dir فارغ (من `folderOf` = "") يكتب إلى `cache/outputs` ويُعرض للمستخدم كمحفوظ ثم يُحذف في التشغيل التالي ← على سطح المكتب لا تجعل الكاش وجهة نهائية: Downloads أو سؤال عن مجلد
+- [x] **16** م1 · P2 · bug · src-tauri/src/files.rs `temp_dir` · الاسم `pid-N` والعداد يبدأ من 0 كل تشغيل، و`remove_dir_all` على مجلد موجود قد يحذف عمل عملية أخرى (pid معاد استخدامه) ← أضف جزءًا عشوائيًا واستعمل `create_dir` يفشل إن وُجد
+- [x] **17** م1 · P2 · bug · src-tauri/src/files.rs `clean_cache_dir` · يحذف `outputs` كله عند البدء؛ إن فشل `saveToDownloads` على أندرويد يكون الناتج الوحيد هناك فيُفقد ← احذف ما هو أقدم من يوم فقط
+- [x] **18** م1 · P2 · bug · src-tauri/src/files.rs `save_output` · على سطح المكتب dir فارغ (من `folderOf` = "") يكتب إلى `cache/outputs` ويُعرض للمستخدم كمحفوظ ثم يُحذف في التشغيل التالي ← على سطح المكتب لا تجعل الكاش وجهة نهائية: Downloads أو سؤال عن مجلد
 - [ ] **19** م2 · P3 · security · src-tauri/src/files.rs `remove_temp_dir` · رابط رمزي/junction داخل `work` يُتبع بعد canonicalize ← افحص `symlink_metadata` وارفض الروابط
 - [ ] **20** م3 · P3 · ux · src-tauri/src/files.rs `reveal_output` · يقبل مسارًا غير موجود ويعيد نص خطأ نظام خام بلغة النظام ← تحقق `exists()` وأعد `file-missing`
-- [ ] **21** م1 · P2 · quality · src-tauri/src/files.rs `FileError` · رموز الخطأ نصوص حرة متفرقة و`write-failed: {e}` يسرّب نص نظام إلى الواجهة (بقية #90) ← enum واحد يُسلسل كنص ويطابق `CODES` في native.ts
-- [ ] **22** م1 · P2 · bug · src/convert/native.ts `toError` · رموز `busy` و`download-failed` و`hash-mismatch` و`extract-failed` (office_install) و`not-allowed` و`no-app` و`permission` ليست في `CODES` فتصير كلها engine-failed ← أضفها مع رسائل عربية وإنجليزية
+- [x] **21** م1 · P2 · quality · src-tauri/src/files.rs `FileError` · رموز الخطأ نصوص حرة متفرقة و`write-failed: {e}` يسرّب نص نظام إلى الواجهة (بقية #90) ← enum واحد يُسلسل كنص ويطابق `CODES` في native.ts
+- [x] **22** م1 · P2 · bug · src/convert/native.ts `toError` · رموز `busy` و`download-failed` و`hash-mismatch` و`extract-failed` (office_install) و`not-allowed` و`no-app` و`permission` ليست في `CODES` فتصير كلها engine-failed ← أضفها مع رسائل عربية وإنجليزية
 - [ ] **23** م2 · P3 · bug · src/files/docRef.ts `toDocRef` · مسار `file://` (سحب من بعض التطبيقات) يُعامل كـ URI ويُقرأ عبر plugin-fs بلا نطاق فيفشل ← حوّل `file://` إلى `{kind:"path"}`
 - [ ] **24** م3 · P3 · quality · src/platform.ts `isAndroid` · الكشف عبر userAgent هش، و`isDesktop` يصبح true على iOS والمتصفح ← `@tauri-apps/plugin-os` أو قيمة يمررها Rust عند البدء
 

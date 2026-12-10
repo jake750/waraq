@@ -16,6 +16,8 @@ export function toDocRef(picked: string): DocRef {
 export function docName(ref: DocRef): string {
   const raw = docKey(ref);
   const last = raw.split(/[\\/]/).pop() ?? raw;
+  // A desktop path is the name itself: "a%20b.pdf" or "a:b" there are literal characters.
+  if (ref.kind === "path") return last;
   try {
     // Content URIs percent-encode the display name (and often prefix it with "primary:" etc.)
     return decodeURIComponent(last).split(/[:/]/).pop() || last;
@@ -118,7 +120,10 @@ async function lookUpName(ref: DocRef & { kind: "uri" }): Promise<string> {
 export function folderOf(ref: DocRef): string {
   if (ref.kind !== "path" || ref.path.startsWith("dev:")) return "";
   const i = Math.max(ref.path.lastIndexOf("/"), ref.path.lastIndexOf("\\"));
-  return i > 0 ? ref.path.slice(0, i) : "";
+  if (i < 0) return "";
+  const dir = ref.path.slice(0, i);
+  // A root keeps its separator: "C:" alone means "the current folder on C:", and "" is no folder at all.
+  return dir === "" || /^[a-z]:$/i.test(dir) ? ref.path.slice(0, i + 1) : dir;
 }
 
 /** "report.pdf" + "edited" → "report (edited).pdf"; editing that again stays "report (edited).pdf". */

@@ -7,7 +7,14 @@ export type ConvertErrorCode =
   | "office-missing" // LibreOffice needed but not installed
   | "write-failed"
   | "protected" // a password-protected PDF
-  | "too-large"; // bigger than the app can safely load (a huge file, or a zip that unpacks to gigabytes)
+  | "too-large" // bigger than the app can safely load (a huge file, or a zip that unpacks to gigabytes)
+  | "busy" // a LibreOffice download is already running
+  | "download-failed" // the LibreOffice download broke off
+  | "hash-mismatch" // the downloaded LibreOffice isn't the pinned file
+  | "extract-failed" // the LibreOffice installer couldn't be unpacked
+  | "not-allowed" // the OS was asked to open something that isn't a document
+  | "no-app" // Android: no app can open or share this file
+  | "permission"; // Android: installing updates needs the "install unknown apps" permission
 
 export class ConvertError extends Error {
   constructor(

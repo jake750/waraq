@@ -214,9 +214,7 @@ pub fn work_name(input: &Path) -> String {
 #[tauri::command]
 pub async fn office_convert(app: tauri::AppHandle, input: String, target: String, out_dir: String, out_name: String) -> Result<String, String> {
     use tauri::Manager;
-    if out_dir.trim().is_empty() {
-        return Err("write-failed".into()); // never a relative (working-directory) folder
-    }
+    let out_dir = crate::files::out_dir(&out_dir)?; // never a relative (working-directory) folder
     let soffice = locate(&app).ok_or("office-missing")?;
     let filter = filter_for(&target).ok_or("unsupported")?;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
@@ -241,7 +239,7 @@ pub async fn office_convert(app: tauri::AppHandle, input: String, target: String
                 .find(|p| p.extension().and_then(|e| e.to_str()) == Some(target.as_str()))
                 .ok_or("engine-failed")?;
             let bytes = std::fs::read(&produced).map_err(|e| e.to_string())?;
-            crate::files::write_new(Path::new(&out_dir), &out_name, &bytes).map_err(|_| "write-failed".to_string())
+            crate::files::write_new(&out_dir, &out_name, &bytes).map_err(|_| "write-failed".to_string())
         });
         let _ = std::fs::remove_dir_all(&work);
         result.map(|p| p.to_string_lossy().into_owned())

@@ -11,7 +11,10 @@ import type { PageOpts } from "./fromHtml";
 import type { Saved } from "./queue";
 import type { RunDeps } from "./run";
 
-const CODES: ConvertErrorCode[] = ["bad-input", "unsupported", "engine-failed", "timeout", "cancelled", "office-missing", "write-failed", "protected", "too-large"];
+export const CODES: ConvertErrorCode[] = [
+  "bad-input", "unsupported", "engine-failed", "timeout", "cancelled", "office-missing", "write-failed", "protected", "too-large",
+  "busy", "download-failed", "hash-mismatch", "extract-failed", "not-allowed", "no-app", "permission",
+];
 /** Native errors are "code" or "code: detail"; anything else (OS text) is a plain engine failure. */
 export const toError = (e: unknown) => {
   const s = String(e).trim();

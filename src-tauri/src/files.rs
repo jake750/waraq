@@ -2,15 +2,23 @@
 
 use std::path::{Path, PathBuf};
 
+/// Every file error the UI can get back. `code()` is the exact text sent over IPC; the UI matches it
+/// against `CODES` in src/convert/native.ts, so OS messages (in the OS's language) never reach the user.
 #[derive(Debug, PartialEq)]
 pub enum FileError {
     Missing,
     Unreadable,
     TooLarge,
+    WriteFailed,
+    NotAllowed,
 }
 
 /// Bigger files are refused: the whole file goes to the webview, which runs out of memory around here.
+/// Android's webview gives up far sooner than a desktop one.
+#[cfg(not(target_os = "android"))]
 pub const MAX_READ_BYTES: u64 = 1 << 30;
+#[cfg(target_os = "android")]
+pub const MAX_READ_BYTES: u64 = 300 << 20;
 
 impl FileError {
     pub fn code(&self) -> &'static str {
@@ -18,8 +26,26 @@ impl FileError {
             FileError::Missing => "file-missing",
             FileError::Unreadable => "read-failed",
             FileError::TooLarge => "too-large",
+            FileError::WriteFailed => "write-failed",
+            FileError::NotAllowed => "not-allowed",
         }
     }
+}
+
+impl From<FileError> for String {
+    fn from(e: FileError) -> String {
+        e.code().to_string()
+    }
+}
+
+/// An output folder from the UI must be absolute: "C:" or "docs" would be read against the process's
+/// current folder and the file would land somewhere the user never chose.
+pub fn out_dir(dir: &str) -> Result<PathBuf, FileError> {
+    let p = PathBuf::from(dir.trim());
+    if p.as_os_str().is_empty() || !p.is_absolute() {
+        return Err(FileError::WriteFailed);
+    }
+    Ok(p)
 }
 
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>, FileError> {
@@ -31,10 +57,22 @@ pub fn read_bytes_max(path: &Path, max: u64) -> Result<Vec<u8>, FileError> {
         std::io::ErrorKind::NotFound => FileError::Missing,
         _ => FileError::Unreadable,
     };
-    if std::fs::metadata(path).map_err(kind)?.len() > max {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(kind)?;
+    let meta = file.metadata().map_err(kind)?;
+    if meta.is_dir() {
+        return Err(FileError::Unreadable);
+    }
+    if meta.len() > max {
         return Err(FileError::TooLarge);
     }
-    std::fs::read(path).map_err(kind)
+    // The size can change between the check and the read: read at most one byte past the limit.
+    let mut out = Vec::with_capacity(meta.len() as usize);
+    file.take(max + 1).read_to_end(&mut out).map_err(kind)?;
+    if out.len() as u64 > max {
+        return Err(FileError::TooLarge);
+    }
+    Ok(out)
 }
 
 /// Returns the file's raw bytes (not a JSON array) to the UI.
@@ -52,17 +90,13 @@ pub async fn read_file(path: String) -> Result<tauri::ipc::Response, String> {
 /// Only the file-name part of `name` is used, so a name can't point outside `dir`.
 pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
-    let file_name = Path::new(name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-        .unwrap_or("output");
+    let file_name = sanitize_file_name(name);
     let (stem, ext) = match file_name.rfind('.') {
         Some(i) if i > 0 => (&file_name[..i], &file_name[i..]),
-        _ => (file_name, ""),
+        _ => (file_name.as_str(), ""),
     };
     for n in 1..10_000 {
-        let candidate = if n == 1 { dir.join(file_name) } else { dir.join(format!("{stem} ({n}){ext}")) };
+        let candidate = if n == 1 { dir.join(&file_name) } else { dir.join(format!("{stem} ({n}){ext}")) };
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
             Ok(mut f) => {
                 if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
@@ -77,6 +111,42 @@ pub fn write_new(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBu
         }
     }
     Err(std::io::Error::other("too many files with this name"))
+}
+
+/// Longest file name written, in UTF-8 bytes: ext4/Android allow 255 bytes and NTFS 255 UTF-16 units,
+/// and " (9999)" must still fit after it.
+const MAX_NAME_BYTES: usize = 240;
+
+/// A name that is safe as one file name on Windows, macOS and Android: only its last path part, no
+/// characters Windows refuses (`<>:"|?*`, control characters; ':' would even make an NTFS stream),
+/// no trailing dots or spaces, no reserved device names (CON, NUL, COM1 …), and short enough.
+pub fn sanitize_file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let mut s: String = last
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    while s.ends_with(['.', ' ']) {
+        s.pop();
+    }
+    let s = s.trim_start().to_string();
+    if s.is_empty() || s == "." || s == ".." {
+        return "output".into();
+    }
+    // An extension counts only if it looks like one; otherwise the whole name is the stem.
+    let (stem, ext) = match s.rfind('.') {
+        Some(i) if i > 0 && s.len() - i <= 16 => (&s[..i], &s[i..]),
+        _ => (s.as_str(), ""),
+    };
+    let base = stem.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let reserved = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit());
+    let mut stem = if reserved { format!("_{stem}") } else { stem.to_string() };
+    while stem.len() + ext.len() > MAX_NAME_BYTES {
+        stem.pop(); // pops whole characters, so the name stays valid UTF-8
+    }
+    let stem = stem.trim_end();
+    if stem.is_empty() { format!("output{ext}") } else { format!("{stem}{ext}") }
 }
 
 /// Decodes %XX escapes (UTF-8). Header values must be ASCII, so the UI percent-encodes names.
@@ -111,33 +181,48 @@ fn header(req: &tauri::ipc::Request<'_>, name: &str) -> Option<String> {
     req.headers().get(name).and_then(|v| v.to_str().ok()).map(percent_decode)
 }
 
-/// Saves an output (raw request body) as a new file. Headers: x-dir (folder; empty = app cache), x-name.
-/// Returns the final path.
+/// Where an output goes when the UI gives no folder. Android: the app cache, from where
+/// `android_save_to_downloads` moves it to Downloads/Waraq. Desktop: the Downloads folder, never the
+/// cache, which is swept at the next start.
+fn default_out_dir(app: &tauri::AppHandle) -> Result<PathBuf, FileError> {
+    use tauri::Manager;
+    #[cfg(target_os = "android")]
+    let d = app.path().app_cache_dir().map(|c| c.join("outputs"));
+    #[cfg(not(target_os = "android"))]
+    let d = app.path().download_dir();
+    let d = d.map_err(|_| FileError::WriteFailed)?;
+    std::fs::create_dir_all(&d).map_err(|_| FileError::WriteFailed)?;
+    Ok(d)
+}
+
+/// Saves an output (raw request body) as a new file. Headers: x-dir (absolute folder; empty = see
+/// `default_out_dir`), x-name. Returns the final path.
 #[tauri::command]
 pub async fn save_output(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
-    use tauri::Manager;
-    // Raw bytes normally; Android's message-based IPC fallback delivers them as a JSON array.
-    let bytes: Vec<u8> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(b) => b.clone(),
-        tauri::ipc::InvokeBody::Json(v) => body_bytes(v).ok_or("write-failed: body")?,
+    let name = header(&request, "x-name").ok_or(FileError::WriteFailed)?;
+    let dir = match header(&request, "x-dir").filter(|d| !d.trim().is_empty()) {
+        Some(d) => out_dir(&d)?,
+        None => default_out_dir(&app)?,
     };
-    let name = header(&request, "x-name").ok_or("write-failed: name")?;
-    let dir = match header(&request, "x-dir").filter(|d| !d.is_empty()) {
-        Some(d) => PathBuf::from(d),
-        None => {
-            let d = app.path().app_cache_dir().map_err(|_| "write-failed: cache")?.join("outputs");
-            std::fs::create_dir_all(&d).map_err(|e| format!("write-failed: {e}"))?;
-            d
+    let written = match request.body() {
+        // Written straight from the request: copying it first would double a body of hundreds of MB.
+        // One blocking write on an async worker is the smaller cost.
+        tauri::ipc::InvokeBody::Raw(b) => write_new(&dir, &name, b),
+        // Android's message-based IPC fallback delivers the bytes as JSON (about 4× the size).
+        tauri::ipc::InvokeBody::Json(v) => {
+            let bytes = body_bytes(v).ok_or(FileError::WriteFailed)?;
+            eprintln!("save_output: JSON body fallback, {} bytes", bytes.len());
+            write_new(&dir, &name, &bytes)
         }
     };
-    tauri::async_runtime::spawn_blocking(move || write_new(&dir, &name, &bytes))
-        .await
-        .map_err(|_| "write-failed".to_string())?
-        .map(|p| p.to_string_lossy().into_owned())
-        .map_err(|e| format!("write-failed: {e}"))
+    written.map(|p| p.to_string_lossy().into_owned()).map_err(|e| {
+        eprintln!("save_output: {e}");
+        FileError::WriteFailed.into()
+    })
 }
 
 /// Bytes sent as JSON: an array of numbers, or an object with numeric keys (a serialized Uint8Array).
+/// Every index 0..n must appear exactly once: a gap would otherwise become silent zero bytes.
 fn body_bytes(v: &serde_json::Value) -> Option<Vec<u8>> {
     match v {
         serde_json::Value::Array(a) => a.iter().map(|x| x.as_u64().and_then(|n| u8::try_from(n).ok())).collect(),
@@ -145,6 +230,10 @@ fn body_bytes(v: &serde_json::Value) -> Option<Vec<u8>> {
             let mut out = vec![0u8; o.len()];
             for (k, x) in o {
                 let i: usize = k.parse().ok()?;
+                // Keys are unique, so canonical keys below n cover every index; "01" next to "1" would not.
+                if k != &i.to_string() {
+                    return None;
+                }
                 *out.get_mut(i)? = u8::try_from(x.as_u64()?).ok()?;
             }
             Some(out)
@@ -159,11 +248,27 @@ pub fn temp_dir(app: tauri::AppHandle) -> Result<String, String> {
     use std::sync::atomic::{AtomicU32, Ordering};
     use tauri::Manager;
     static N: AtomicU32 = AtomicU32::new(0);
-    let base = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("work");
-    let dir = base.join(format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.to_string_lossy().into_owned())
+    let base = app.path().app_cache_dir().map_err(|_| FileError::WriteFailed)?.join("work");
+    std::fs::create_dir_all(&base).map_err(|_| FileError::WriteFailed)?;
+    // "pid-n-random": the pid prefix is what the start-up sweep keeps; the random part means a
+    // reused pid never lands on (and never deletes) another run's folder. create_dir fails if it exists.
+    for _ in 0..16 {
+        let dir = base.join(format!("{}-{}-{:08x}", std::process::id(), N.fetch_add(1, Ordering::Relaxed), random_u32()));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir.to_string_lossy().into_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => break,
+        }
+    }
+    Err(FileError::WriteFailed.into())
+}
+
+/// A random number from the std hasher's per-process random keys (no extra crate needed).
+fn random_u32() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    h.finish() as u32
 }
 
 /// Deletes a scratch folder made by `temp_dir` once its files have been read. Only folders inside
@@ -181,8 +286,12 @@ pub fn remove_temp_dir(app: tauri::AppHandle, path: String) -> Result<(), String
     std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
 }
 
+/// Temporary outputs younger than this survive the start-up sweep: if moving one to Downloads failed
+/// (Android), it is the only copy.
+const OUTPUT_KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
 /// Leftovers in the app cache from earlier runs: scratch folders of other processes (`work`,
-/// `office`) and temporary outputs already copied to Downloads (`outputs`, Android). Called at start.
+/// `office`) and temporary outputs older than a day (`outputs`, Android). Called at start.
 pub fn clean_cache_dir(cache: &Path, pid: u32) {
     let mine = format!("{pid}-");
     for e in std::fs::read_dir(cache.join("work")).into_iter().flatten().flatten() {
@@ -195,7 +304,18 @@ pub fn clean_cache_dir(cache: &Path, pid: u32) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
-    let _ = std::fs::remove_dir_all(cache.join("outputs"));
+    let now = std::time::SystemTime::now();
+    for e in std::fs::read_dir(cache.join("outputs")).into_iter().flatten().flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| now.duration_since(t).unwrap_or_default() > OUTPUT_KEEP)
+            .unwrap_or(true);
+        if old {
+            let p = e.path();
+            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        }
+    }
 }
 
 /// Opens an output file with its default app (documents/images only).
@@ -204,7 +324,7 @@ pub fn open_output(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let p = PathBuf::from(&path);
     if !is_output_ext(&p) || !p.is_file() {
-        return Err("not-allowed".into());
+        return Err(FileError::NotAllowed.into());
     }
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }
@@ -242,13 +362,18 @@ mod tests {
     fn cache_sweep_keeps_only_this_run() {
         let dir = tempfile::tempdir().unwrap();
         let c = dir.path();
-        for d in ["work/42-0", "work/42-1", "work/7-0", "office/42", "office/7", "outputs"] {
+        for d in ["work/42-0-ab", "work/42-1-cd", "work/7-0-ef", "office/42", "office/7", "outputs"] {
             std::fs::create_dir_all(c.join(d)).unwrap();
         }
-        std::fs::write(c.join("outputs/a.pdf"), b"x").unwrap();
+        std::fs::write(c.join("outputs/new.pdf"), b"x").unwrap();
+        let old = std::fs::File::create(c.join("outputs/old.pdf")).unwrap();
+        old.set_modified(std::time::SystemTime::now() - OUTPUT_KEEP - std::time::Duration::from_secs(60)).unwrap();
+        drop(old);
         clean_cache_dir(c, 42);
-        assert!(c.join("work/42-0").exists() && c.join("work/42-1").exists() && c.join("office/42").exists());
-        assert!(!c.join("work/7-0").exists() && !c.join("office/7").exists() && !c.join("outputs").exists());
+        assert!(c.join("work/42-0-ab").exists() && c.join("work/42-1-cd").exists() && c.join("office/42").exists());
+        assert!(!c.join("work/7-0-ef").exists() && !c.join("office/7").exists());
+        // A recent output may be the only copy (moving it to Downloads failed): it stays.
+        assert!(c.join("outputs/new.pdf").exists() && !c.join("outputs/old.pdf").exists());
         clean_cache_dir(&c.join("nothing-here"), 42); // no folders: nothing to do, no panic
     }
 
@@ -277,6 +402,59 @@ mod tests {
         let p = write_new(dir.path(), "../evil.pdf", b"x").unwrap();
         assert_eq!(p.parent().unwrap(), dir.path());
         assert_eq!(p.file_name().unwrap(), "evil.pdf");
+    }
+
+    #[test]
+    fn output_folders_must_be_absolute() {
+        assert_eq!(out_dir(""), Err(FileError::WriteFailed));
+        assert_eq!(out_dir("  "), Err(FileError::WriteFailed));
+        assert_eq!(out_dir("docs"), Err(FileError::WriteFailed));
+        #[cfg(windows)]
+        {
+            assert_eq!(out_dir("C:"), Err(FileError::WriteFailed)); // drive-relative
+            assert_eq!(out_dir("C:\\").unwrap(), PathBuf::from("C:\\"));
+            assert!(out_dir("D:\\مجلد").is_ok());
+        }
+        #[cfg(not(windows))]
+        assert_eq!(out_dir("/").unwrap(), PathBuf::from("/"));
+    }
+
+    #[test]
+    fn file_names_are_made_safe() {
+        assert_eq!(sanitize_file_name("a:b?.pdf"), "a_b_.pdf");
+        assert_eq!(sanitize_file_name("<x>|\"y\"*.docx"), "_x___y__.docx");
+        assert_eq!(sanitize_file_name("report. . "), "report");
+        assert_eq!(sanitize_file_name("CON.pdf"), "_CON.pdf");
+        assert_eq!(sanitize_file_name("com1.tar.gz"), "_com1.tar.gz");
+        assert_eq!(sanitize_file_name("console.pdf"), "console.pdf");
+        assert_eq!(sanitize_file_name("dir\\..\\x.pdf"), "x.pdf");
+        assert_eq!(sanitize_file_name("a\tb.pdf"), "a_b.pdf");
+        assert_eq!(sanitize_file_name(".."), "output");
+        assert_eq!(sanitize_file_name(""), "output");
+        assert_eq!(sanitize_file_name(".pdf"), ".pdf");
+    }
+
+    #[test]
+    fn long_arabic_names_are_cut_to_fit() {
+        let long = format!("{}.pdf", "تقرير".repeat(60)); // 600 bytes of Arabic
+        let s = sanitize_file_name(&long);
+        assert!(s.len() <= MAX_NAME_BYTES && s.ends_with(".pdf"));
+        let dir = tempfile::tempdir().unwrap();
+        let a = write_new(dir.path(), &long, b"1").unwrap();
+        let b = write_new(dir.path(), &long, b"2").unwrap();
+        assert!(b.file_name().unwrap().to_str().unwrap().ends_with(" (2).pdf"));
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn json_bodies_must_cover_every_index() {
+        let ok = serde_json::json!({"0": 1, "1": 2, "2": 3});
+        assert_eq!(body_bytes(&ok), Some(vec![1, 2, 3]));
+        assert_eq!(body_bytes(&serde_json::json!([4, 5])), Some(vec![4, 5]));
+        // "01" and "1" are the same index: index 2 would silently stay 0.
+        assert_eq!(body_bytes(&serde_json::json!({"0": 1, "1": 2, "01": 3})), None);
+        assert_eq!(body_bytes(&serde_json::json!({"0": 1, "5": 2})), None);
+        assert_eq!(body_bytes(&serde_json::json!([300])), None);
     }
 
     #[test]
