@@ -258,11 +258,15 @@ export default function App() {
     const openDocument = (ref: DocRef) => latest.current.openDocument(ref);
     let alive = true;
     const offs: (() => void)[] = [];
-    invoke<string | null>("startup_file")
-      .then((path) => {
-        if (alive && path) openDocument({ kind: "path", path });
-      })
-      .catch(() => {});
+    // Desktop: files from the command line, a second launch or macOS "Open" wait in a native queue
+    // until taken, so one sent before this listener existed isn't lost. The newest one is shown.
+    const takePending = () =>
+      invoke<string[]>("take_pending_files")
+        .then((paths) => {
+          const path = paths[paths.length - 1];
+          if (alive && path) openDocument({ kind: "path", path });
+        })
+        .catch(() => {});
     // Android: files from "Open with" / "Share", at launch and whenever we come back to the front.
     const takeIncoming = incomingTaker(
       () => invoke<Incoming>("android_incoming"),
@@ -285,9 +289,11 @@ export default function App() {
       });
       takeIncoming();
     }
-    listen<string>("open-file", (e) => openDocument({ kind: "path", path: e.payload })).then((off) =>
-      alive ? offs.push(off) : off(),
-    );
+    listen("open-file", takePending).then((off) => {
+      if (alive) offs.push(off);
+      else off();
+      takePending(); // anything that arrived before the listener
+    });
     getCurrentWebview()
       .onDragDropEvent((e) => {
         const p = e.payload;

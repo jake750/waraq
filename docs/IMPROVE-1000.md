@@ -44,7 +44,8 @@
 ## سجل التقدم
 
 - 2026-12-09 · المراجعة كُتبت.
-- 2026-12-10 · A1–A3 منجزة (م1)؛ الاختبار الذاتي الحقيقي (WARAQ_SELFTEST) نجح في 18/18 تحويلًا. **التالي: `م1` من المجموعة A4.**
+- 2026-12-10 · A1–A3 منجزة (م1)؛ الاختبار الذاتي الحقيقي (WARAQ_SELFTEST) نجح في 18/18 تحويلًا. A4: البنود 66–70 منجزة.
+  **التالي: البند 79 (A4، MainActivity.kt)، ثم `م1` من المجموعة A5.**
 
 ## A · الجانب الأصلي والبناء والإصدار والأمان (src-tauri, Android, CI, scripts, configs)
 
@@ -125,11 +126,11 @@
 
 ### A4 · فتح الملفات من النظام (launch.rs, single-instance, file associations, intents)
 
-- [ ] **66** م1 · P2 · bug · src-tauri/src/launch.rs `startup_file` · `std::env::args()` يُذعر إن كان أي وسيط ليس Unicode صالحًا (اسم ويندوز بـ surrogate منفرد) فيتعطل التطبيق عند الفتح ← `args_os()` مع تخطي غير الصالح
-- [ ] **67** م1 · P2 · bug · src-tauri/src/lib.rs single-instance callback · `_cwd` مُهمل فالمسار النسبي من التشغيل الثاني يُحل خطأ (بقية #95) ← اربطه بـ cwd مع اختبار cargo
-- [ ] **68** م1 · P2 · bug · src-tauri/src/launch.rs `startup_file` · المسار النسبي في التشغيل الأول من الطرفية لا يُحوّل لمطلق ← `std::path::absolute`
-- [ ] **69** م1 · P1 · bug · src-tauri/src/lib.rs `run` · على ماك النقر المزدوج على PDF يصل عبر `RunEvent::Opened { urls }` لا عبر argv وهو غير معالج، رغم إعلان ارتباط PDF ← عالج `Opened` في `.build()?.run(|app, e| …)` وأرسل `open-file` مع طابور لما يصل قبل الواجهة
-- [ ] **70** م1 · P2 · bug · src-tauri/src/lib.rs single-instance · حدث `open-file` يضيع إن وصل قبل تسجيل المستمع في App.tsx ← طابور في Rust يأخذه أمر `take_pending_files` كما في أندرويد
+- [x] **66** م1 · P2 · bug · src-tauri/src/launch.rs `startup_file` · `std::env::args()` يُذعر إن كان أي وسيط ليس Unicode صالحًا (اسم ويندوز بـ surrogate منفرد) فيتعطل التطبيق عند الفتح ← `args_os()` مع تخطي غير الصالح
+- [x] **67** م1 · P2 · bug · src-tauri/src/lib.rs single-instance callback · `_cwd` مُهمل فالمسار النسبي من التشغيل الثاني يُحل خطأ (بقية #95) ← اربطه بـ cwd مع اختبار cargo
+- [x] **68** م1 · P2 · bug · src-tauri/src/launch.rs `startup_file` · المسار النسبي في التشغيل الأول من الطرفية لا يُحوّل لمطلق ← `std::path::absolute`
+- [x] **69** م1 · P1 · bug · src-tauri/src/lib.rs `run` · على ماك النقر المزدوج على PDF يصل عبر `RunEvent::Opened { urls }` لا عبر argv وهو غير معالج، رغم إعلان ارتباط PDF ← عالج `Opened` في `.build()?.run(|app, e| …)` وأرسل `open-file` مع طابور لما يصل قبل الواجهة
+- [x] **70** م1 · P2 · bug · src-tauri/src/lib.rs single-instance · حدث `open-file` يضيع إن وصل قبل تسجيل المستمع في App.tsx ← طابور في Rust يأخذه أمر `take_pending_files` كما في أندرويد
 - [ ] **71** م2 · P2 · feature · src-tauri/src/launch.rs `pick_pdf_arg` · يأخذ أول PDF فقط ويتجاهل بقية الملفات وكل الأنواع القابلة للتحويل ← أعد قائمة بكل الملفات المدعومة ومرّرها إلى `handleFiles`
 - [ ] **72** م2 · P3 · bug · src-tauri/src/launch.rs `pick_pdf_arg` · ملف يبدأ اسمه بـ `-` يُتجاهل و`--` غير محترم ← اعتبر ما بعد `--` ملفات وافحص `Path::is_file()` بدل البادئة
 - [ ] **73** م2 · P2 · feature · src-tauri/tauri.conf.json `bundle.fileAssociations` · PDF فقط، فلا يظهر ورق في "فتح باستخدام" لـ DOCX/ODT/RTF/MD/TXT/صور التي يحوّلها ← أضف ارتباطات بدور `Viewer` و`rank: "Alternate"`

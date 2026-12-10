@@ -12,11 +12,12 @@ pub fn run() {
 
     // Desktop: a second launch (double-clicking another PDF) hands its file to the open window.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
         use tauri::{Emitter, Manager};
-        let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
-        if let Some(path) = launch::pick_pdf_arg(&refs) {
-            let _ = app.emit("open-file", path);
+        let cwd = std::path::PathBuf::from(cwd);
+        if let Some(path) = launch::pdf_from_args(argv.into_iter().map(Into::into), Some(&cwd)) {
+            launch::push_pending(path);
+            let _ = app.emit("open-file", ());
         }
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.unminimize();
@@ -38,6 +39,11 @@ pub fn run() {
         .plugin(mobile::init())
         .setup(|app| {
             use tauri::Manager;
+            // The PDF this process was launched with waits for the UI (take_pending_files).
+            #[cfg(desktop)]
+            if let Some(path) = launch::pdf_from_args(std::env::args_os(), std::env::current_dir().ok().as_deref()) {
+                launch::push_pending(path);
+            }
             // Scratch files left by earlier runs (a crash, a closed window mid-conversion).
             if let Ok(cache) = app.path().app_cache_dir() {
                 std::thread::spawn(move || files::clean_cache_dir(&cache, std::process::id()));
@@ -51,7 +57,7 @@ pub fn run() {
             files::reveal_output,
             files::temp_dir,
             files::remove_temp_dir,
-            launch::startup_file,
+            launch::take_pending_files,
             launch::selftest_dir,
             #[cfg(any(windows, target_os = "android"))]
             print::html_to_pdf,
@@ -77,6 +83,22 @@ pub fn run() {
             #[cfg(target_os = "android")]
             update::android_download_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Waraq");
+        .build(tauri::generate_context!())
+        .expect("error while building Waraq")
+        .run(|_app, _event| {
+            // macOS hands double-clicked and "Open With" files over as an event, not as arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                use tauri::Emitter;
+                for u in urls {
+                    if let Ok(p) = u.to_file_path() {
+                        let p = p.to_string_lossy().into_owned();
+                        if p.to_lowercase().ends_with(".pdf") {
+                            launch::push_pending(p);
+                        }
+                    }
+                }
+                let _ = _app.emit("open-file", ());
+            }
+        });
 }
