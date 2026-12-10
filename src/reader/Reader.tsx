@@ -16,7 +16,8 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2 } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis } from "lucide-react";
+import MoreMenu, { type MoreItem } from "./MoreMenu";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
 import { detectRtl } from "../text/arabic";
@@ -108,6 +109,7 @@ export default function Reader(p: Props) {
   );
   const toneClass = night ? (night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(false);
   const toneLabel = tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : t.toneDay;
   const [full, setFullNow] = useState(false);
   // Going full screen: the bars slide away first, then the layout changes (they come back by
@@ -508,6 +510,13 @@ export default function Reader(p: Props) {
 
   const api = { goTo, page: current, rtl, night };
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
+  const closeMoreMenu = useCallback(() => setMoreMenu(false), []);
+  // Phones fold these into the ⋯ menu; wider screens show them as buttons (.desk-only).
+  const more: MoreItem[] = [
+    { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
+    ...(p.onShare ? [{ label: t.share, icon: Share2, run: p.onShare }] : []),
+    ...(p.onConvert ? [{ label: t.convertThis, icon: FileOutput, run: p.onConvert }] : []),
+  ];
 
   return (
     <div className={full ? "reader full" : leavingBars ? "reader leaving-bars" : "reader"}>
@@ -632,7 +641,7 @@ export default function Reader(p: Props) {
             </Presence>
           </div>
           <button
-            className="icon-btn"
+            className="icon-btn desk-only"
             onClick={() => setFull(true)}
             title={`${t.fullscreen} (F11)`}
             aria-label={t.fullscreen}
@@ -640,15 +649,30 @@ export default function Reader(p: Props) {
             <Maximize size={ICON.md} />
           </button>
           {p.onShare && (
-            <button className="icon-btn" onClick={p.onShare} title={t.share} aria-label={t.share}>
+            <button className="icon-btn desk-only" onClick={p.onShare} title={t.share} aria-label={t.share}>
               <Share2 size={ICON.md} />
             </button>
           )}
           {p.onConvert && (
-            <button className="icon-btn" onClick={p.onConvert} title={t.convertThis} aria-label={t.convertThis}>
+            <button className="icon-btn desk-only" onClick={p.onConvert} title={t.convertThis} aria-label={t.convertThis}>
               <FileOutput size={ICON.md} />
             </button>
           )}
+          <div className="tone-wrap phone-only">
+            <button
+              className="icon-btn"
+              aria-haspopup="menu"
+              aria-expanded={moreMenu}
+              onClick={() => setMoreMenu((o) => !o)}
+              title={t.moreActions}
+              aria-label={t.moreActions}
+            >
+              <Ellipsis size={ICON.md} />
+            </button>
+            <Presence show={moreMenu}>
+              <MoreMenu items={more} onClose={closeMoreMenu} />
+            </Presence>
+          </div>
           {p.onEdit && (
             <button className="btn btn-ghost btn-sm reader-edit" onClick={p.onEdit} title={t.edit} aria-label={t.edit}>
               <PenLine size={ICON.sm} />

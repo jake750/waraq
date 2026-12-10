@@ -418,10 +418,18 @@ canvas.sepia-fallback {
   .reader-bar .desk-only {
     display: none;
   }
+  /* Phones: editing is the bar's main action, so it is the one filled button. */
   .reader-edit {
-    min-width: 36px;
+    min-width: 44px;
     padding-inline: 0;
     justify-content: center;
+    border-color: transparent;
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .reader-edit:hover:not(:disabled) {
+    background: var(--accent-hover);
   }
   .reader-edit span {
     display: none;
