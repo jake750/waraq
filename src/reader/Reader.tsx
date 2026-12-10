@@ -16,9 +16,11 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PageJump from "./PageJump";
+import { nextTone } from "./toneCycle";
+import { haptic } from "../ui/haptic";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
 import { detectRtl } from "../text/arabic";
@@ -70,6 +72,8 @@ type Props = {
   focus?: Match | null;
 };
 
+/** Holding the page-colour button this long opens its menu instead of switching the colour. */
+const TONE_HOLD_MS = 450;
 /** How long a double-tap zoom animates before the pages re-render at the new size. */
 const DOUBLE_TAP_ANIM_MS = 240;
 /** Scrolling this far in one direction hides or shows the phone's bottom bar. */
@@ -563,6 +567,28 @@ export default function Reader(p: Props) {
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
   const closeMoreMenu = useCallback(() => setMoreMenu(false), []);
   const closeJump = useCallback(() => setJumpOpen(false), []);
+  // The tone button switches the page colour on a tap; a long press or right click opens the menu
+  // with the finer settings (night text, sepia depth, match the app).
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(holdTimer.current), []);
+  const startHold = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    held.current = false;
+    clearTimeout(holdTimer.current);
+    holdTimer.current = setTimeout(() => {
+      held.current = true;
+      haptic();
+      setToneMenu(true);
+    }, TONE_HOLD_MS);
+  };
+  const endHold = () => clearTimeout(holdTimer.current);
+  const onToneClick = () => {
+    if (held.current) return void (held.current = false);
+    if (toneMenu) return setToneMenu(false);
+    haptic();
+    setNight({ tone: nextTone(shown) });
+  };
   // Phones fold these into the ⋯ menu; wider screens show them as buttons (.desk-only).
   const more: MoreItem[] = [
     { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
@@ -688,14 +714,34 @@ export default function Reader(p: Props) {
           <div className="tone-wrap">
             <button
               className="icon-btn"
-              aria-pressed={tone !== "day"}
               aria-haspopup="menu"
               aria-expanded={toneMenu}
-              onClick={() => setToneMenu((o) => !o)}
-              title={`${t.pageTone}: ${toneLabel} (N)`}
+              onClick={onToneClick}
+              onPointerDown={startHold}
+              onPointerUp={endHold}
+              onPointerLeave={endHold}
+              onPointerCancel={endHold}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                endHold();
+                setToneMenu(true);
+              }}
+              title={`${t.pageTone}: ${toneLabel} (N) · ${t.toneHoldHint}`}
               aria-label={`${t.pageTone}: ${toneLabel}`}
+              aria-description={t.toneHoldHint}
             >
-              {tone === "sepia" ? <Coffee size={ICON.md} /> : tone === "auto" ? <SunMoon size={ICON.md} /> : <Moon size={ICON.md} />}
+              {/* The current colour; it spins in when it changes. */}
+              <span key={tone} className="tone-swap">
+                {tone === "sepia" ? (
+                  <Coffee size={ICON.md} />
+                ) : tone === "auto" ? (
+                  <SunMoon size={ICON.md} />
+                ) : tone === "night" ? (
+                  <Moon size={ICON.md} />
+                ) : (
+                  <Sun size={ICON.md} />
+                )}
+              </span>
             </button>
             <Presence show={toneMenu}>
               <ToneMenu

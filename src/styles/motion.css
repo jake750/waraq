@@ -1496,6 +1496,17 @@ p {
 .eye-swap {
   animation: scale-in var(--t-fast) var(--ease-out);
 }
+/* The page-colour icon turns in when a tap switches the colour. */
+.tone-swap {
+  display: inline-flex;
+  animation: spin-in var(--t-med) var(--ease-spring);
+}
+@keyframes spin-in {
+  from {
+    transform: rotate(-90deg) scale(0.6);
+    opacity: 0;
+  }
+}
 :root .tool-open {
   animation: slide-in var(--t-med) var(--ease-emph);
 }
