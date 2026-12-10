@@ -18,6 +18,7 @@ import {
   ZoomIn,
   ZoomOut, FileOutput, Share2, Ellipsis } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
+import PageJump from "./PageJump";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
 import { detectRtl } from "../text/arabic";
@@ -110,6 +111,7 @@ export default function Reader(p: Props) {
   const toneClass = night ? (night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
+  const [jumpOpen, setJumpOpen] = useState(false);
   const toneLabel = tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : t.toneDay;
   const [full, setFullNow] = useState(false);
   // Going full screen: the bars slide away first, then the layout changes (they come back by
@@ -511,6 +513,7 @@ export default function Reader(p: Props) {
   const api = { goTo, page: current, rtl, night };
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
   const closeMoreMenu = useCallback(() => setMoreMenu(false), []);
+  const closeJump = useCallback(() => setJumpOpen(false), []);
   // Phones fold these into the ⋯ menu; wider screens show them as buttons (.desk-only).
   const more: MoreItem[] = [
     { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
@@ -531,24 +534,43 @@ export default function Reader(p: Props) {
       <header className="reader-bar" ref={bar}>
         {/* How far through the document you are: a hairline along the bar. */}
         {n > 1 && <span className="reader-progress" style={{ "--progress": current / n } as CSSProperties} aria-hidden />}
-        <button className="icon-btn" onClick={p.onClose} title={t.close} aria-label={t.close}>
-          <X size={ICON.md} />
-        </button>
-        {p.panel && (
-          <button
-            className="icon-btn"
-            onClick={p.onPanelToggle}
-            aria-pressed={!!p.panelOpen}
-            title={t.panel}
-            aria-label={t.panel}
-          >
-            <PanelLeft size={ICON.md} className="flip-rtl" />
+        {/* A group only on phones, where the bar is three columns: these, the page chip, the tools. */}
+        <div className="reader-start">
+          <button className="icon-btn" onClick={p.onClose} title={t.close} aria-label={t.close}>
+            <X size={ICON.md} />
           </button>
-        )}
+          {p.panel && (
+            <button
+              className="icon-btn"
+              onClick={p.onPanelToggle}
+              aria-pressed={!!p.panelOpen}
+              title={t.panel}
+              aria-label={t.panel}
+            >
+              <PanelLeft size={ICON.md} className="flip-rtl" />
+            </button>
+          )}
+        </div>
         <span className="reader-name" title={p.name}>
           {p.name}
         </span>
-        <div className="reader-page">
+        <div className="tone-wrap page-chip-wrap phone-only">
+          <button
+            className="page-chip"
+            aria-haspopup="dialog"
+            aria-expanded={jumpOpen}
+            onClick={() => setJumpOpen((o) => !o)}
+            aria-label={`${t.goToPage}: ${current} ${t.pageOf(n)}`}
+          >
+            <span dir="ltr">
+              <b>{current}</b> / {n}
+            </span>
+          </button>
+          <Presence show={jumpOpen}>
+            <PageJump current={current} total={n} onGo={goTo} onClose={closeJump} />
+          </Presence>
+        </div>
+        <div className="reader-page desk-only">
           <input
             value={pageInput}
             inputMode="numeric"

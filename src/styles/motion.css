@@ -1010,29 +1010,71 @@ select:focus-visible {
   box-shadow: var(--elev-2);
 }
 @media (max-width: 719px) {
-  .reader-bar.scrolled {
-    box-shadow: none;
-  }
-  /* Phones: the bottom bar floats over the pages, so it can slide away while reading (Reader.tsx
+  /* Phones: the bar is a floating capsule over the pages, in three columns (close and panel, the
+     page chip in the true middle, the tools), so it can slide away while reading (Reader.tsx
      toggles .bar-hidden on scroll and tap). The pages keep room below them for the last lines. */
   .reader {
     position: relative;
   }
-  .reader-bar {
+  :root .reader-bar {
     position: absolute;
-    inset-inline: 0;
-    bottom: 0;
+    inset-inline: var(--sp-3);
+    bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
     z-index: var(--z-bar);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    min-height: 56px;
+    padding: var(--sp-1);
+    border: var(--hairline);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    box-shadow: var(--elev-3);
     transition:
       transform var(--t-med) var(--ease-out),
       box-shadow var(--t-med) var(--ease-out);
   }
+  /* Frosted where supported. On a pseudo-element: a backdrop-filter on the bar itself would trap
+     its fixed menus and their scrims inside it. */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root .reader-bar {
+      background: color-mix(in srgb, var(--surface) 78%, transparent);
+    }
+    .reader-bar::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      -webkit-backdrop-filter: blur(16px) saturate(1.4);
+      backdrop-filter: blur(16px) saturate(1.4);
+    }
+  }
+  .reader-bar > .reader-start {
+    display: flex;
+    justify-self: start;
+  }
+  .reader-bar > .page-chip-wrap {
+    justify-self: center;
+  }
+  .reader-bar > .reader-tools {
+    justify-self: end;
+    gap: 0;
+  }
   .reader-bar.bar-hidden:not(:focus-within) {
-    transform: translateY(100%);
+    transform: translateY(calc(100% + var(--sp-3) + var(--sp-2) + env(safe-area-inset-bottom)));
     transition-timing-function: var(--ease-in);
   }
   .reader .pages {
-    margin-bottom: calc(56px + env(safe-area-inset-bottom));
+    margin-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .page-chip {
+    transition:
+      transform var(--t-instant) var(--ease-out),
+      background-color var(--t-fast) var(--ease-out);
+  }
+  .page-chip:active {
+    transform: scale(0.94);
   }
 }
 .reader-name {

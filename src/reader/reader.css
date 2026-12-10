@@ -63,6 +63,81 @@
   outline: none;
 }
 
+/* Close and side panel: a group of their own only in the phone bar (motion.css). */
+.reader-start {
+  display: contents;
+}
+
+/* Phones: "9 / 12" in the middle of the bar; it opens the page slider (PageJump). */
+.page-chip {
+  min-width: 64px;
+  min-height: 40px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-base-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.page-chip b {
+  color: var(--text);
+  font-weight: 700;
+}
+.page-chip[aria-expanded="true"] {
+  background: var(--accent-soft);
+}
+.page-jump {
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+.page-jump-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.page-jump-head output {
+  color: var(--text-2);
+  font-size: var(--fs-base-sm);
+  font-variant-numeric: tabular-nums;
+}
+.page-jump-head b {
+  color: var(--text);
+  font-size: var(--fs-lg);
+}
+.page-jump input[type="range"] {
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.page-jump-type {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-base-sm);
+}
+.page-jump-type input {
+  width: 7ch;
+  height: 36px;
+  padding: 0 var(--sp-2);
+  text-align: center;
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-variant-numeric: tabular-nums;
+}
+.page-jump-type input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
 .reader-tools {
   display: flex;
   align-items: center;
@@ -295,8 +370,9 @@ canvas.sepia-fallback {
   .tone-menu {
     position: fixed;
     top: auto;
-    bottom: calc(64px + env(safe-area-inset-bottom));
-    inset-inline: var(--sp-2);
+    /* Above the floating bar (56px, 12px off the bottom edge). */
+    bottom: calc(80px + env(safe-area-inset-bottom));
+    inset-inline: var(--sp-3);
     width: auto;
     transform-origin: bottom;
   }
