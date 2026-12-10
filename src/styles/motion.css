@@ -1013,6 +1013,27 @@ select:focus-visible {
   .reader-bar.scrolled {
     box-shadow: none;
   }
+  /* Phones: the bottom bar floats over the pages, so it can slide away while reading (Reader.tsx
+     toggles .bar-hidden on scroll and tap). The pages keep room below them for the last lines. */
+  .reader {
+    position: relative;
+  }
+  .reader-bar {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: var(--z-bar);
+    transition:
+      transform var(--t-med) var(--ease-out),
+      box-shadow var(--t-med) var(--ease-out);
+  }
+  .reader-bar.bar-hidden:not(:focus-within) {
+    transform: translateY(100%);
+    transition-timing-function: var(--ease-in);
+  }
+  .reader .pages {
+    margin-bottom: calc(56px + env(safe-area-inset-bottom));
+  }
 }
 .reader-name {
   text-overflow: clip;

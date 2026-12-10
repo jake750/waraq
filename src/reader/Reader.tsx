@@ -68,6 +68,9 @@ type Props = {
   focus?: Match | null;
 };
 
+/** Scrolling this far in one direction hides or shows the phone's bottom bar. */
+const BAR_TRAVEL = 24;
+
 export default function Reader(p: Props) {
   const t = useT();
   const { doc } = p;
@@ -252,6 +255,7 @@ export default function Reader(p: Props) {
     const el = scroller.current!;
     // The bar casts a shadow once the pages slide under it.
     bar.current?.classList.toggle("scrolled", el.scrollTop > 4);
+    autoHideBar(el);
     const top = Math.max(0, el.scrollTop - PAD);
     // Also re-render when a row enters or leaves the view itself, so it can jump the render queue.
     const key = `${visiblePages(top, box.h, rowHeights, GAP, 2, tops).join()}|${visiblePages(top, box.h, rowHeights, GAP, 0, tops).join()}`;
@@ -428,7 +432,26 @@ export default function Reader(p: Props) {
     const [a, b] = [...pointers.current.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
+  // Phones: the bottom bar slides away while reading down and comes back on the way up, at either
+  // end of the document, or on a tap on the page. (The class only moves the bar on phones, see CSS.)
+  const lastY = useRef(0);
+  const travel = useRef(0);
+  const setBarHidden = (hidden: boolean) => bar.current?.classList.toggle("bar-hidden", hidden);
+  const autoHideBar = (el: HTMLElement) => {
+    const y = el.scrollTop;
+    const dy = y - lastY.current;
+    lastY.current = y;
+    if (y < BAR_TRAVEL || y + el.clientHeight >= el.scrollHeight - BAR_TRAVEL) return setBarHidden(false);
+    // Zooms and page jumps move the view too, but they aren't the reader scrolling.
+    if (pinch.current || live.current || Math.abs(dy) > 400) return (travel.current = 0);
+    travel.current = Math.sign(dy) === Math.sign(travel.current) ? travel.current + dy : dy;
+    if (travel.current > BAR_TRAVEL) setBarHidden(true);
+    else if (travel.current < -BAR_TRAVEL) setBarHidden(false);
+  };
+  const tap = useRef<{ x: number; y: number; t: number } | null>(null);
+
   const onPointerDown = (e: React.PointerEvent) => {
+    tap.current = e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
     if (e.pointerType !== "touch") return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2) pinch.current = { last: dist() };
@@ -446,6 +469,12 @@ export default function Reader(p: Props) {
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
+    const start = tap.current;
+    tap.current = null;
+    const still = start && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 10 && e.timeStamp - start.t < 350;
+    if (e.type === "pointerup" && still && pointers.current.size <= 1 && !(e.target as Element).closest?.("a")) {
+      if (window.getSelection()?.isCollapsed !== false) bar.current?.classList.toggle("bar-hidden");
+    }
     pointers.current.delete(e.pointerId);
     if (pinch.current && pointers.current.size < 2) {
       pinch.current = null;
