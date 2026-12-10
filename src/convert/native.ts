@@ -5,7 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { readDocument } from "../files/docRef";
 import { openPdf } from "../pdf/openPdf";
-import { isAndroid } from "../platform";
+import { isAndroid, isMac } from "../platform";
 import { ConvertError, type ConvertErrorCode } from "./errors";
 import type { PageOpts } from "./fromHtml";
 import type { Saved } from "./queue";
@@ -50,6 +50,9 @@ export async function saveOutput(bytes: Uint8Array, name: string, dir: string, m
 
 /** HTML → PDF with the system browser engine (WebView2 / Android WebView). */
 export async function printPdf(html: string, page: PageOpts, signal: AbortSignal): Promise<Uint8Array> {
+  // No print engine on macOS yet: say so plainly instead of failing on a missing command. Office
+  // files still convert there through an installed LibreOffice.app.
+  if (isMac()) throw new ConvertError("unsupported");
   const dir = await call<string>("temp_dir");
   try {
     const htmlPath = await writeNew(new TextEncoder().encode(html), dir, "page.html");

@@ -1,6 +1,7 @@
 //! HTML → PDF with the platform browser engine, so Arabic is shaped exactly as the browser shows it
 //! and the PDF keeps real, selectable text. Windows: WebView2 `PrintToPdf` in a hidden window.
 //! Android: the Kotlin plugin (`WaraqPlugin.htmlToPdf`), reached through `mobile.rs`.
+//! macOS has no print path yet: the UI reports those conversions as unsupported (see native.ts).
 
 use serde::Deserialize;
 
@@ -25,54 +26,164 @@ pub fn paper_inches(size: PaperSize) -> (f64, f64) {
     }
 }
 
+/// The print paths must be the app's own scratch files: `html` an existing file and `out` a new
+/// `.pdf`, both inside `work` (the cache's `work` folder made by `temp_dir`). PrintToPdf would write
+/// over any existing file, and the rule is that nothing the user owns is ever overwritten.
+pub fn check_print_paths(work: &std::path::Path, html: &str, out: &str) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    use std::path::Path;
+    let base = work.canonicalize().map_err(|_| "bad-input")?;
+    let html = Path::new(html).canonicalize().map_err(|_| "bad-input")?;
+    let out = Path::new(out);
+    let out_dir = out.parent().and_then(|d| d.canonicalize().ok()).ok_or("bad-input")?;
+    let out_name = out.file_name().ok_or("bad-input")?;
+    if !html.starts_with(&base) || !out_dir.starts_with(&base) || !html.is_file() {
+        return Err("not-allowed".into());
+    }
+    let out = out_dir.join(out_name);
+    if out.exists() || out.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()) != Some("pdf".into()) {
+        return Err("not-allowed".into());
+    }
+    Ok((html, out))
+}
+
 #[cfg(windows)]
 #[tauri::command]
 pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: String, opts: PrintOpts) -> Result<(), String> {
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::mpsc;
     use std::time::Duration;
     use tauri::webview::PageLoadEvent;
-    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+    let work = app.path().app_cache_dir().map_err(|_| "write-failed")?.join("work");
+    let (html, out) = check_print_paths(&work, &html_path, &out_path)?;
+    // Printed under a temporary name and renamed only on success: a failed or timed-out print (which
+    // may still be writing after the window is gone) never leaves a half-written PDF under `out`.
+    let part = out.with_extension("pdf.part");
+    let _ = std::fs::remove_file(&part);
 
     static N: AtomicU32 = AtomicU32::new(0);
     let label = format!("print-{}", N.fetch_add(1, Ordering::Relaxed));
-    let url = tauri::Url::from_file_path(&html_path).map_err(|_| "bad-input".to_string())?;
+    let url = tauri::Url::from_file_path(&html).map_err(|_| "bad-input".to_string())?;
+    let blank = tauri::Url::parse("about:blank").map_err(|e| e.to_string())?;
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
-    let out = out_path.clone();
+    let started = Arc::new(AtomicBool::new(false));
+    let part_for_load = part.clone();
 
-    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
+    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(blank))
         .visible(false)
         .focused(false)
         .skip_taskbar(true)
+        // The page is local and self-contained: it may not navigate anywhere else.
+        .on_navigation(|u| matches!(u.scheme(), "file" | "about" | "data"))
         .on_page_load(move |win, payload| {
-            if payload.event() != PageLoadEvent::Finished {
+            // Finished can come again (about:blank first, a reload): print the page once.
+            if payload.event() != PageLoadEvent::Finished || payload.url().scheme() != "file" || started.swap(true, Ordering::SeqCst) {
                 return;
             }
-            let tx_err = tx.clone();
-            let tx = tx.clone();
-            let out = out.clone();
-            let res = win.with_webview(move |wv| {
-                if let Err(e) = start_print(wv, &out, opts, tx.clone()) {
-                    let _ = tx.send(Err(e));
+            let (win, tx, part) = (win.clone(), tx.clone(), part_for_load.clone());
+            // Off the main thread: it waits for the page's fonts and images, then prints.
+            std::thread::spawn(move || {
+                wait_until_ready(&win);
+                let tx_err = tx.clone();
+                let res = win.with_webview(move |wv| {
+                    if let Err(e) = start_print(wv, &part, opts, tx.clone()) {
+                        let _ = tx.send(Err(e));
+                    }
+                });
+                if let Err(e) = res {
+                    let _ = tx_err.send(Err(e.to_string()));
                 }
             });
-            if let Err(e) = res {
-                let _ = tx_err.send(Err(e.to_string()));
-            }
         })
         .build()
         .map_err(|e| e.to_string())?;
+
+    // Requests other than local files are refused before the page loads (defence in depth: the
+    // page's CSP already blocks them).
+    let page = url.to_string();
+    let _ = window.with_webview(move |wv| unsafe {
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            block_network(&core, &wv.environment());
+            let _ = core.Navigate(&windows_core::HSTRING::from(page.as_str()));
+        }
+    });
 
     // The page load and the print callback run on the main thread; wait for them off it.
     let result = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(90)))
         .await
         .map_err(|e| e.to_string())?;
     let _ = window.destroy();
-    match result {
+    let result = match result {
         Ok(r) => r,
-        Err(_) => {
-            let _ = std::fs::remove_file(&out_path);
-            Err("timeout".into())
+        Err(_) => Err("timeout".into()),
+    };
+    match result {
+        Ok(()) => std::fs::rename(&part, &out).map_err(|_| {
+            let _ = std::fs::remove_file(&part);
+            "write-failed".to_string()
+        }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// Answers every request that isn't a local file (or inline data) with a 403.
+#[cfg(windows)]
+unsafe fn block_network(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    env: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::{CoTaskMemPWSTR, WebResourceRequestedEventHandler};
+    use windows_core::{PWSTR, w};
+    unsafe {
+        let _ = core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        let env = env.clone();
+        let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            args.Request()?.Uri(&mut uri)?;
+            let uri = CoTaskMemPWSTR::from(uri).to_string();
+            let local = ["file:", "data:", "about:"].iter().any(|s| uri.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
+            if !local {
+                let resp = env.CreateWebResourceResponse(None::<&windows::Win32::System::Com::IStream>, 403, w!("Blocked"), w!(""))?;
+                args.SetResponse(&resp)?;
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = core.add_WebResourceRequested(&handler, &mut token);
+    }
+}
+
+/// Waits (at most about 3 s) until the page's fonts are loaded and its images decoded, so the PDF
+/// never comes out with a fallback font for Arabic. If the page can't be asked, it prints anyway.
+#[cfg(windows)]
+fn wait_until_ready(win: &tauri::WebviewWindow) {
+    use std::time::Duration;
+    const SCRIPT: &str = r#"(document.fonts.status === "loaded" && Array.from(document.images).every((i) => i.complete)) ? "ready" : "wait""#;
+    for _ in 0..30 {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let asked = win.with_webview(move |wv| unsafe {
+            use webview2_com::ExecuteScriptCompletedHandler;
+            let Ok(core) = wv.controller().CoreWebView2() else { return };
+            let handler = ExecuteScriptCompletedHandler::create(Box::new(move |_, result| {
+                let _ = tx.send(result);
+                Ok(())
+            }));
+            let _ = core.ExecuteScript(&windows_core::HSTRING::from(SCRIPT), &handler);
+        });
+        if asked.is_err() {
+            return;
+        }
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(r) if r == "\"ready\"" => return,
+            Ok(_) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => return,
         }
     }
 }
@@ -80,7 +191,7 @@ pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: Str
 #[cfg(windows)]
 fn start_print(
     wv: tauri::webview::PlatformWebview,
-    out: &str,
+    out: &std::path::Path,
     opts: PrintOpts,
     tx: std::sync::mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
@@ -114,12 +225,12 @@ fn start_print(
         let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
             let _ = tx.send(match (hr, ok) {
                 (Ok(()), true) => Ok(()),
-                (Err(e), _) => Err(e.message().to_string()),
+                (Err(e), _) => Err(format!("engine-failed: {}", e.message())),
                 _ => Err("engine-failed".into()),
             });
             Ok(())
         }));
-        core7.PrintToPdf(&HSTRING::from(out), &settings, &handler).map_err(err)?;
+        core7.PrintToPdf(&HSTRING::from(out.as_os_str()), &settings, &handler).map_err(err)?;
     }
     Ok(())
 }
@@ -127,7 +238,10 @@ fn start_print(
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: String, opts: PrintOpts) -> Result<(), String> {
-    crate::mobile::html_to_pdf(&app, html_path, out_path, opts).await
+    use tauri::Manager;
+    let work = app.path().app_cache_dir().map_err(|_| "write-failed")?.join("work");
+    let (html, out) = check_print_paths(&work, &html_path, &out_path)?;
+    crate::mobile::html_to_pdf(&app, html.to_string_lossy().into_owned(), out.to_string_lossy().into_owned(), opts).await
 }
 
 #[cfg(test)]
@@ -138,6 +252,27 @@ mod tests {
     fn paper_sizes() {
         assert_eq!(paper_inches(PaperSize::A4), (8.27, 11.69));
         assert_eq!(paper_inches(PaperSize::Letter), (8.5, 11.0));
+    }
+
+    #[test]
+    fn print_paths_stay_in_the_scratch_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let work = t.path().join("work");
+        let job = work.join("1-0-ab");
+        std::fs::create_dir_all(&job).unwrap();
+        let html = job.join("page.html");
+        std::fs::write(&html, "<p>x</p>").unwrap();
+        let out = job.join("page.pdf");
+        let (h, o) = check_print_paths(&work, html.to_str().unwrap(), out.to_str().unwrap()).unwrap();
+        assert!(h.ends_with("page.html") && o.ends_with("page.pdf"));
+        // An existing file is never printed over, and nothing outside `work` is touched.
+        std::fs::write(&out, b"%PDF").unwrap();
+        assert!(check_print_paths(&work, html.to_str().unwrap(), out.to_str().unwrap()).is_err());
+        let outside = t.path().join("elsewhere.pdf");
+        assert!(check_print_paths(&work, html.to_str().unwrap(), outside.to_str().unwrap()).is_err());
+        let not_pdf = job.join("page.exe");
+        assert!(check_print_paths(&work, html.to_str().unwrap(), not_pdf.to_str().unwrap()).is_err());
+        assert!(check_print_paths(&work, job.join("missing.html").to_str().unwrap(), job.join("n.pdf").to_str().unwrap()).is_err());
     }
 
     #[test]

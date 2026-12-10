@@ -123,6 +123,8 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
       .joinToString("") { "%02x".format(it) }.take(32)
 
   private companion object {
+    /** Same limit as the Windows print path (print.rs). */
+    const val PRINT_TIMEOUT_MS = 90_000L
     const val RECENT_COPIES = 20 // as many as Recent lists (RECENT_MAX)
     const val MAX_COPY_BYTES = 200L * 1024 * 1024
   }
@@ -269,20 +271,50 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun htmlToPdf(invoke: Invoke) {
     val args = invoke.getArgs()
-    val htmlPath = args.getString("htmlPath") ?: return invoke.reject("missing htmlPath")
-    val outPath = args.getString("outPath") ?: return invoke.reject("missing outPath")
+    val htmlPath = args.getString("htmlPath") ?: return invoke.reject("bad-input")
+    val outPath = args.getString("outPath") ?: return invoke.reject("bad-input")
     val letter = args.getString("size") == "Letter"
     val landscape = args.getBoolean("landscape", false)
-    val html = File(htmlPath).readText()
-    activity.runOnUiThread {
-      val wv = WebView(activity)
-      wv.settings.javaScriptEnabled = false
-      wv.settings.allowFileAccess = false
-      wv.webViewClient = object : WebViewClient() {
-        private var started = false
-        override fun onPageFinished(view: WebView, url: String?) {
-          if (started) return
-          started = true
+    // The page is read off the calling thread; a missing or unreadable file is bad input, not a crash.
+    Thread {
+      val html = try {
+        File(htmlPath).readText()
+      } catch (e: Exception) {
+        return@Thread invoke.reject("bad-input")
+      }
+      activity.runOnUiThread { printHtml(invoke, html, File(outPath), letter, landscape) }
+    }.start()
+  }
+
+  /** Lays the page out in an offscreen WebView and prints it to `out`. Settles `invoke` exactly once. */
+  private fun printHtml(invoke: Invoke, html: String, out: File, letter: Boolean, landscape: Boolean) {
+    val wv = WebView(activity)
+    val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+    val cancel = android.os.CancellationSignal()
+    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    fun settle(ok: Boolean, err: String?) {
+      if (!settled.compareAndSet(false, true)) return
+      handler.removeCallbacksAndMessages(null)
+      activity.runOnUiThread { wv.destroy() }
+      if (ok) invoke.resolve() else invoke.reject(err ?: "engine-failed")
+    }
+    // A page that never finishes loading, or a print adapter that never calls back, ends here.
+    handler.postDelayed({
+      cancel.cancel()
+      out.delete()
+      settle(false, "timeout")
+    }, PRINT_TIMEOUT_MS)
+    // No network and no other content: the converted HTML is self-contained (see sanitize.ts).
+    wv.settings.javaScriptEnabled = false
+    wv.settings.allowFileAccess = false
+    wv.settings.allowContentAccess = false
+    wv.settings.blockNetworkLoads = true
+    wv.webViewClient = object : WebViewClient() {
+      private var started = false
+      override fun onPageFinished(view: WebView, url: String?) {
+        if (started) return
+        started = true
+        try {
           var media = if (letter) PrintAttributes.MediaSize.NA_LETTER else PrintAttributes.MediaSize.ISO_A4
           if (landscape) media = media.asLandscape()
           val attrs = PrintAttributes.Builder()
@@ -291,13 +323,14 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
             .setMinMargins(PrintAttributes.Margins.NO_MARGINS) // margins come from the page's @page CSS
             .build()
           val adapter = view.createPrintDocumentAdapter("waraq")
-          PdfPrinter(attrs).print(adapter, File(outPath)) { ok, err ->
-            activity.runOnUiThread { view.destroy() }
-            if (ok) invoke.resolve() else invoke.reject(err ?: "engine-failed")
-          }
+          PdfPrinter(attrs).print(adapter, out, cancel) { ok, err -> settle(ok, err) }
+        } catch (e: Exception) {
+          out.delete()
+          settle(false, "engine-failed")
         }
       }
-      wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
+    wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
   }
+
 }

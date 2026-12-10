@@ -44,7 +44,7 @@
 ## سجل التقدم
 
 - 2026-12-09 · المراجعة كُتبت.
-- 2026-12-10 · A1 وA2 منجزتان (م1). **التالي: `م1` من المجموعة A3.**
+- 2026-12-10 · A1–A3 منجزة (م1)؛ الاختبار الذاتي الحقيقي (WARAQ_SELFTEST) نجح في 18/18 تحويلًا. **التالي: `م1` من المجموعة A4.**
 
 ## A · الجانب الأصلي والبناء والإصدار والأمان (src-tauri, Android, CI, scripts, configs)
 
@@ -104,23 +104,23 @@
 
 ### A3 · الطباعة إلى PDF (print.rs, WaraqPlugin.htmlToPdf, PdfPrinter.kt)
 
-- [ ] **48** م1 · P1 · bug · src-tauri/src/print.rs `html_to_pdf` · `on_page_load` Finished قد يتكرر (إعادة تحميل/تنقل) فيبدأ `PrintToPdf` مرتين على نفس الملف ← حارس `AtomicBool` لمرة واحدة
-- [ ] **49** م1 · P2 · bug · src-tauri/src/print.rs `html_to_pdf` · الطباعة تبدأ عند Finished قبل تحميل الخطوط والصور فقد يخرج PDF بخط بديل للعربية ← انتظر `document.fonts.ready` و`img.decode()` عبر `eval` ثم اطبع
-- [ ] **50** م1 · P2 · bug · src-tauri/src/print.rs `html_to_pdf` · خطأ `PrintToPdf` (غير المهلة) يترك PDF جزئيًا (بقية #96) ← احذف `out_path` في كل `Err`
-- [ ] **51** م1 · P2 · bug · src-tauri/src/print.rs `html_to_pdf` · بعد المهلة تُدمر النافذة والطباعة ربما ما زالت تكتب، و`remove_file` قد يسبق الكتابة ← اكتب إلى اسم مؤقت وأعد التسمية عند النجاح فقط
+- [x] **48** م1 · P1 · bug · src-tauri/src/print.rs `html_to_pdf` · `on_page_load` Finished قد يتكرر (إعادة تحميل/تنقل) فيبدأ `PrintToPdf` مرتين على نفس الملف ← حارس `AtomicBool` لمرة واحدة
+- [x] **49** م1 · P2 · bug · src-tauri/src/print.rs `html_to_pdf` · الطباعة تبدأ عند Finished قبل تحميل الخطوط والصور فقد يخرج PDF بخط بديل للعربية ← انتظر `document.fonts.ready` و`img.decode()` عبر `eval` ثم اطبع
+- [x] **50** م1 · P2 · bug · src-tauri/src/print.rs `html_to_pdf` · خطأ `PrintToPdf` (غير المهلة) يترك PDF جزئيًا (بقية #96) ← احذف `out_path` في كل `Err`
+- [x] **51** م1 · P2 · bug · src-tauri/src/print.rs `html_to_pdf` · بعد المهلة تُدمر النافذة والطباعة ربما ما زالت تكتب، و`remove_file` قد يسبق الكتابة ← اكتب إلى اسم مؤقت وأعد التسمية عند النجاح فقط
 - [ ] **52** م2 · P2 · ux · src-tauri/src/print.rs `html_to_pdf` · لا إلغاء؛ `signal` في `printPdf` يُفحص قبل الاستدعاء فقط ← أمر `print_cancel` يدمر نافذة `print-N` ويعيد `cancelled`
 - [ ] **53** م3 · P3 · ux · src-tauri/src/print.rs `html_to_pdf` · مهلة 90 ثانية ثابتة لمستند HTML/Markdown ضخم ← مهلة تتناسب مع حجم HTML
-- [ ] **54** م1 · P2 · security · src-tauri/src/print.rs `html_to_pdf` · `out_path` و`html_path` أي مسار، و`PrintToPdf` يكتب فوق ملف موجود (يخالف قاعدة عدم الكتابة فوق ملف) ← اقبل فقط مسارات داخل `cache/work/` وارفض `out_path` الموجود
-- [ ] **55** م1 · P2 · security · src-tauri/src/print.rs `html_to_pdf` · نافذة الطباعة لا تمنع الطلبات الخارجية إن تسرّب `<img src=http>` من المعقّم ← `on_navigation`/`on_web_resource_request` يرفض كل مخطط غير `file:`/`data:`
-- [ ] **56** م1 · P1 · bug · src-tauri/src/lib.rs `print::html_to_pdf` · مسجل لويندوز وأندرويد فقط، فعلى ماك محرك "html" (TXT/MD/HTML/EPUB/DOCX بلا LO → PDF) يفشل بأمر غير موجود ← نسخة ماك عبر WKWebView `createPDF` أو إخفاء هذه الأهداف على ماك
+- [x] **54** م1 · P2 · security · src-tauri/src/print.rs `html_to_pdf` · `out_path` و`html_path` أي مسار، و`PrintToPdf` يكتب فوق ملف موجود (يخالف قاعدة عدم الكتابة فوق ملف) ← اقبل فقط مسارات داخل `cache/work/` وارفض `out_path` الموجود
+- [x] **55** م1 · P2 · security · src-tauri/src/print.rs `html_to_pdf` · نافذة الطباعة لا تمنع الطلبات الخارجية إن تسرّب `<img src=http>` من المعقّم ← `on_navigation`/`on_web_resource_request` يرفض كل مخطط غير `file:`/`data:`
+- [x] **56** م1 · P1 · bug · src-tauri/src/lib.rs `print::html_to_pdf` · مسجل لويندوز وأندرويد فقط، فعلى ماك محرك "html" (TXT/MD/HTML/EPUB/DOCX بلا LO → PDF) يفشل بأمر غير موجود ← نسخة ماك عبر WKWebView `createPDF` أو إخفاء هذه الأهداف على ماك · ⟵ أُنجز بالخيار الثاني: على ماك تُبلَّغ هذه التحويلات «غير متاحة» بدل خطأ أمر مفقود، وملفات Office تتحول عبر LibreOffice.app؛ طباعة WKWebView الحقيقية تحتاج جهاز ماك للاختبار
 - [ ] **57** م2 · P2 · feature · src-tauri/src/print.rs `PaperSize` · A4 وLetter فقط ← أضف A3 وA5 وLegal في Rust وKotlin والواجهة
 - [ ] **58** م3 · P3 · quality · src-tauri/src/print.rs `start_print` · كتلة `unsafe` تشمل كودًا آمنًا ← قلّصها إلى استدعاءات COM مع تعليق SAFETY
-- [ ] **59** م1 · P1 · bug · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · لا مهلة: إن لم يأتِ `onPageFinished` أو استدعاء `PdfPrinter` يبقى `invoke` معلقًا والتحويل لا ينتهي ← `Handler.postDelayed` بمهلة ترفض `timeout` وتدمر WebView
-- [ ] **60** م1 · P2 · bug · src-tauri/gen/android/.../PdfPrinter.kt `print` · `onLayoutCancelled` غير مُعاد تعريفه فلا تُستدعى `done` أبدًا ← أضفه مع `done(false,"cancelled")`
-- [ ] **61** م1 · P2 · bug · src-tauri/gen/android/.../PdfPrinter.kt `print` · `onLayoutFailed` لا يحذف `out`، و`pfd.close()` قد يرمي فلا تُستدعى `done` ← `try/finally` يضمن `done` مرة واحدة وحذف الجزئي
-- [ ] **62** م1 · P2 · security · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · WebView الطباعة لا يضبط `blockNetworkLoads = true` و`allowContentAccess = false` رغم صلاحية INTERNET ← اضبطهما (سياسة الشبكة)
-- [ ] **63** م1 · P2 · bug · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · استثناء `File(htmlPath).readText()` (ملف مفقود) أو `outPath` غير قابل للكتابة غير ملتقط ← `try/catch` يرفض `bad-input`
-- [ ] **64** م1 · P2 · perf · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · قراءة HTML كامل كنص على خيط الاستدعاء ثم `loadDataWithBaseURL` ← اقرأ في خيط خلفي (verify الخيط) أو حمّل الملف مباشرة
+- [x] **59** م1 · P1 · bug · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · لا مهلة: إن لم يأتِ `onPageFinished` أو استدعاء `PdfPrinter` يبقى `invoke` معلقًا والتحويل لا ينتهي ← `Handler.postDelayed` بمهلة ترفض `timeout` وتدمر WebView
+- [x] **60** م1 · P2 · bug · src-tauri/gen/android/.../PdfPrinter.kt `print` · `onLayoutCancelled` غير مُعاد تعريفه فلا تُستدعى `done` أبدًا ← أضفه مع `done(false,"cancelled")`
+- [x] **61** م1 · P2 · bug · src-tauri/gen/android/.../PdfPrinter.kt `print` · `onLayoutFailed` لا يحذف `out`، و`pfd.close()` قد يرمي فلا تُستدعى `done` ← `try/finally` يضمن `done` مرة واحدة وحذف الجزئي
+- [x] **62** م1 · P2 · security · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · WebView الطباعة لا يضبط `blockNetworkLoads = true` و`allowContentAccess = false` رغم صلاحية INTERNET ← اضبطهما (سياسة الشبكة)
+- [x] **63** م1 · P2 · bug · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · استثناء `File(htmlPath).readText()` (ملف مفقود) أو `outPath` غير قابل للكتابة غير ملتقط ← `try/catch` يرفض `bad-input`
+- [x] **64** م1 · P2 · perf · src-tauri/gen/android/.../WaraqPlugin.kt `htmlToPdf` · قراءة HTML كامل كنص على خيط الاستدعاء ثم `loadDataWithBaseURL` ← اقرأ في خيط خلفي (verify الخيط) أو حمّل الملف مباشرة
 - [ ] **65** م2 · P3 · perf · src/convert/native.ts `printPdf` · الـ PDF يعبر IPC مرتين (Rust→JS بـ read_file ثم JS→Rust بـ save_output) ← خيار يطبع مباشرة إلى المجلد النهائي عبر `write_new` حين لا تلزم معالجة لاحقة
 
 ### A4 · فتح الملفات من النظام (launch.rs, single-instance, file associations, intents)
