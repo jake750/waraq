@@ -18,6 +18,9 @@ import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
@@ -291,6 +294,78 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject("engine-failed")
       }
     }
+  }
+
+  // ---- Read aloud: the system's TextToSpeech (Android's WebView has no speechSynthesis). ----
+
+  private var tts: TextToSpeech? = null
+  private var ttsReady = false
+  /** Calls waiting for the engine to start. */
+  private val ttsWaiting = mutableListOf<() -> Unit>()
+  /** The piece being spoken, answered when it has been said or stopped. */
+  private var speaking: Pair<String, Invoke>? = null
+
+  private fun withTts(then: () -> Unit) {
+    if (ttsReady) return then()
+    ttsWaiting.add(then)
+    if (tts != null) return
+    tts = TextToSpeech(activity) { status ->
+      ttsReady = status == TextToSpeech.SUCCESS
+      tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+        override fun onStart(id: String?) {}
+        override fun onDone(id: String?) = finishPiece(id, null)
+        @Deprecated("Deprecated in Java")
+        override fun onError(id: String?) = finishPiece(id, "engine-failed")
+        override fun onError(id: String?, code: Int) = finishPiece(id, "engine-failed")
+        override fun onStop(id: String?, interrupted: Boolean) = finishPiece(id, "cancelled")
+      })
+      val waiting = ttsWaiting.toList()
+      ttsWaiting.clear()
+      waiting.forEach { it() }
+    }
+  }
+
+  private fun finishPiece(id: String?, error: String?) {
+    val cur = speaking ?: return
+    if (cur.first != id) return
+    speaking = null
+    if (error == null) cur.second.resolve() else cur.second.reject(error)
+  }
+
+  private fun locale(lang: String) = if (lang == "ar") Locale("ar") else Locale.ENGLISH
+
+  @Command
+  fun ttsHas(invoke: Invoke) {
+    val lang = invoke.getArgs().getString("lang") ?: "ar"
+    withTts {
+      val ok = ttsReady && (tts?.isLanguageAvailable(locale(lang)) ?: -2) >= TextToSpeech.LANG_AVAILABLE
+      invoke.resolve(JSObject().put("ok", ok))
+    }
+  }
+
+  @Command
+  fun ttsSpeak(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val text = args.getString("text") ?: return invoke.reject("bad-input")
+    val lang = args.getString("lang") ?: "ar"
+    withTts {
+      val engine = tts
+      if (!ttsReady || engine == null) return@withTts invoke.reject("engine-failed")
+      speaking?.second?.reject("cancelled")
+      val id = "w" + System.nanoTime()
+      speaking = id to invoke
+      engine.language = locale(lang)
+      if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) finishPiece(id, "engine-failed")
+    }
+  }
+
+  @Command
+  fun ttsStop(invoke: Invoke) {
+    val cur = speaking
+    speaking = null
+    tts?.stop()
+    cur?.second?.reject("cancelled")
+    invoke.resolve()
   }
 
   /** Hands the print service the PDF's own bytes: the printer gets the file exactly as it is. */

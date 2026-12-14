@@ -15,7 +15,8 @@ import { ICON } from "../shell/icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
-import { Bookmark as BookmarkIcon, X } from "lucide-react";
+import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle } from "lucide-react";
+import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
 import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadBookmarks, saveBookmarks } from "../prefs";
 import { pageText } from "../text/search";
@@ -54,6 +55,27 @@ export default function ReaderScreen(p: Props) {
   const [ratio, setRatio] = useState(1.414);
   const [focusToken, setFocusToken] = useState(0);
   const layouts = useRef(new Map<number, PageLayout>());
+  // Read aloud: one narrator per document; it turns the pages as it reads.
+  const [speech, setSpeech] = useState<{ status: NarratorStatus; page: number; error?: "no-voice" | "engine-failed" }>({ status: "idle", page: 1 });
+  const voice = useMemo(
+    () =>
+      canSpeak()
+        ? narrator({
+            pageCount: doc.numPages,
+            text: (page) => pageText(doc, page - 1),
+            voice: deviceVoice(),
+            onPage: (page) => {
+              setSpeech((s) => ({ ...s, page }));
+              if (pageRef.current !== page) goRef.current?.(page);
+            },
+            onStatus: (status) => setSpeech((s) => ({ ...s, status, error: status === "loading" ? undefined : s.error })),
+            onError: (error) => setSpeech((s) => ({ ...s, error })),
+          })
+        : null,
+    [doc],
+  );
+  useEffect(() => () => voice?.stop(), [voice]);
+  const readAloud = useCallback((page: number) => voice?.start(page), [voice]);
   // The user's bookmarks in this document (kept on this device).
   const [marks, setMarks] = useState<Bookmark[]>(() => loadBookmarks(p.docKey));
   const markedPages = useMemo(() => new Set(marks.map((b) => b.page)), [marks]);
@@ -196,6 +218,7 @@ export default function ReaderScreen(p: Props) {
         onPrint={p.onPrint}
         bookmarks={markedPages}
         onBookmark={toggleMark}
+        onReadAloud={voice ? readAloud : undefined}
         highlights={highlights}
         focus={focus}
         panel={(a) => {
@@ -256,6 +279,40 @@ export default function ReaderScreen(p: Props) {
       />
       <Presence show={panelOpen}>
         <div className="scrim phone-only" onClick={() => setPanelOpen(false)} />
+      </Presence>
+      <Presence show={speech.status !== "idle" || !!speech.error}>
+        {(speech.status !== "idle" || speech.error) && (
+          <div className="speech-bar" role="group" aria-label={t.readAloud}>
+            {speech.error ? (
+              <span className="speech-msg" role="alert">{speech.error === "no-voice" ? t.speechNoVoice : t.speechFailed}</span>
+            ) : (
+              <>
+                <Volume2 size={ICON.sm} aria-hidden />
+                <span className="speech-msg">{t.speechReading(speech.page)}</span>
+                <button
+                  className="icon-btn"
+                  aria-label={speech.status === "paused" ? t.speechResume : t.speechPause}
+                  title={speech.status === "paused" ? t.speechResume : t.speechPause}
+                  disabled={speech.status === "loading"}
+                  onClick={() => (speech.status === "paused" ? voice?.resume() : voice?.pause())}
+                >
+                  {speech.status === "loading" ? <LoaderCircle size={ICON.sm} className="spin" /> : speech.status === "paused" ? <Play size={ICON.sm} /> : <Pause size={ICON.sm} />}
+                </button>
+              </>
+            )}
+            <button
+              className="icon-btn"
+              aria-label={t.speechStop}
+              title={t.speechStop}
+              onClick={() => {
+                voice?.stop();
+                setSpeech((s) => ({ ...s, status: "idle", error: undefined }));
+              }}
+            >
+              <X size={ICON.sm} />
+            </button>
+          </div>
+        )}
       </Presence>
       <Presence show={backTo !== null}>
       {backTo !== null && (

@@ -16,7 +16,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2 } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
@@ -74,6 +74,8 @@ type Props = {
   /** Pages the user bookmarked, and marking or unmarking one. */
   bookmarks?: ReadonlySet<number>;
   onBookmark?(page: number): void;
+  /** Starts reading aloud from `page`. */
+  onReadAloud?(page: number): void;
   /** Highlight rectangles per 1-based page. */
   highlights?: Map<number, HighlightRect[]>;
   /** Page to jump to when it changes (e.g. current search match). */
@@ -686,6 +688,7 @@ export default function Reader(p: Props) {
   const marked = !!p.bookmarks?.has(current);
   const more: MoreItem[] = [
     ...(onBookmark ? [{ label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current) }] : []),
+    ...(p.onReadAloud ? [{ label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
     ...(p.onPrint ? [{ label: t.print, icon: Printer, run: p.onPrint }] : []),
     ...(folded
       ? [

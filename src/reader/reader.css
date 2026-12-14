@@ -1228,3 +1228,39 @@ kbd {
   font-size: var(--fs-sm);
   text-align: center;
 }
+
+/* Read aloud: a small bar at the bottom while the document is being read. */
+.speech-bar {
+  position: fixed;
+  inset-inline: var(--sp-3);
+  bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
+  z-index: var(--z-scrim);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-inline-size: 420px;
+  min-block-size: 48px;
+  margin-inline: auto;
+  padding-block: var(--sp-1);
+  padding-inline: var(--sp-4) var(--sp-1);
+  color: var(--toast-fg);
+  background: var(--toast-bg);
+  border: 1px solid var(--toast-stroke);
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow);
+}
+.speech-bar .icon-btn {
+  color: inherit;
+}
+.speech-msg {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+/* Phones: the reader's bar is at the bottom, so the speech bar sits just above it. */
+@media (max-width: 719px) {
+  .speech-bar {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}

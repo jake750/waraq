@@ -1,0 +1,204 @@
+// Read aloud: the page's text, in reading order, spoken a sentence or so at a time by the
+// system's voices: the webview's speechSynthesis on desktop, Android's TextToSpeech through the
+// Kotlin plugin (Android's WebView has no speech). Pausing stops the current piece and starts it
+// again on resume, the same everywhere (speechSynthesis.pause() is unreliable in Chromium).
+
+import { invoke } from "@tauri-apps/api/core";
+import { isAndroid } from "../platform";
+
+/** Longest piece spoken at once: long utterances get cut off by some engines. */
+export const MAX_PIECE = 220;
+
+/** `text` cut into pieces at sentence ends (then commas, then spaces), each at most `max` long. */
+export function pieces(text: string, max = MAX_PIECE): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const sentences = clean.match(/[^.!?؟۔…]+[.!?؟۔…]*\s*/g) ?? [clean];
+  const out: string[] = [];
+  const push = (s: string) => {
+    const v = s.trim();
+    if (v) out.push(v);
+  };
+  for (const s of sentences) {
+    if (s.length <= max) {
+      push(s);
+      continue;
+    }
+    // A long sentence: cut at commas, then at spaces.
+    let cur = "";
+    for (const part of s.split(/(?<=[,،؛;:])\s+|\s+/)) {
+      if (cur && cur.length + part.length + 1 > max) {
+        push(cur);
+        cur = "";
+      }
+      cur = cur ? `${cur} ${part}` : part;
+      while (cur.length > max) {
+        push(cur.slice(0, max));
+        cur = cur.slice(max);
+      }
+    }
+    push(cur);
+  }
+  return out;
+}
+
+/** "ar" when most letters are Arabic, otherwise "en". */
+export function langOf(text: string): "ar" | "en" {
+  const ar = (text.match(/[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/g) ?? []).length;
+  const lat = (text.match(/[A-Za-z]/g) ?? []).length;
+  return ar >= lat ? "ar" : "en";
+}
+
+export type Voice = {
+  /** Speaks `text`; resolves when it has been said, rejects with "cancelled" when stopped. */
+  speak(text: string, lang: "ar" | "en"): Promise<void>;
+  stop(): void;
+  /** Whether this device can speak `lang` at all. */
+  has(lang: "ar" | "en"): Promise<boolean>;
+};
+
+function webVoice(): Voice {
+  const synth = window.speechSynthesis;
+  let cancel: (() => void) | null = null;
+  const voices = () =>
+    new Promise<SpeechSynthesisVoice[]>((res) => {
+      const v = synth.getVoices();
+      if (v.length) return res(v);
+      // Some engines list their voices a moment after start.
+      const done = () => res(synth.getVoices());
+      synth.addEventListener("voiceschanged", done, { once: true });
+      setTimeout(done, 1500);
+    });
+  const pick = async (lang: string) => {
+    const all = await voices();
+    const mine = all.filter((v) => v.lang.toLowerCase().startsWith(lang));
+    return mine.find((v) => v.localService) ?? mine[0] ?? null;
+  };
+  return {
+    async has(lang) {
+      return !!synth && !!(await pick(lang));
+    },
+    async speak(text, lang) {
+      const voice = await pick(lang);
+      return new Promise<void>((res, rej) => {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = voice?.lang ?? (lang === "ar" ? "ar-SA" : "en-US");
+        try {
+          if (voice) u.voice = voice;
+        } catch {
+          /* not a voice this engine takes: its own pick for the language */
+        }
+        cancel = () => rej(new Error("cancelled"));
+        u.onend = () => res();
+        u.onerror = (e) => rej(new Error(e.error === "interrupted" || e.error === "canceled" ? "cancelled" : "engine-failed"));
+        synth.speak(u);
+      });
+    },
+    stop() {
+      cancel?.();
+      cancel = null;
+      synth.cancel();
+    },
+  };
+}
+
+function androidVoice(): Voice {
+  return {
+    async has(lang) {
+      return invoke<boolean>("android_tts_has", { lang }).catch(() => false);
+    },
+    async speak(text, lang) {
+      await invoke("android_tts_speak", { text, lang });
+    },
+    stop() {
+      invoke("android_tts_stop").catch(() => {});
+    },
+  };
+}
+
+let voice: Voice | null = null;
+/** The device's voice (made once). */
+export const deviceVoice = (): Voice => (voice ??= isAndroid() ? androidVoice() : webVoice());
+/** Whether reading aloud can work here at all. */
+export const canSpeak = () => isAndroid() || (typeof window !== "undefined" && "speechSynthesis" in window);
+
+export type NarratorStatus = "idle" | "loading" | "playing" | "paused";
+export type NarratorDeps = {
+  pageCount: number;
+  /** The text of page `page` (1-based), in reading order. */
+  text(page: number): Promise<string>;
+  voice: Voice;
+  /** Reading has moved on to `page`. */
+  onPage(page: number): void;
+  onStatus(s: NarratorStatus): void;
+  /** "no-voice" (the device can't speak the document's language) or "engine-failed". */
+  onError(code: "no-voice" | "engine-failed"): void;
+};
+
+/** Reads pages aloud one piece at a time, from a page to the end; pausing keeps the place. */
+export function narrator(d: NarratorDeps) {
+  let run = 0;
+  let at = { page: 1, piece: 0 };
+  let status: NarratorStatus = "idle";
+  const set = (s: NarratorStatus) => d.onStatus((status = s));
+
+  async function play(token: number) {
+    set("loading");
+    for (let page = at.page; page <= d.pageCount; page++) {
+      const ps = pieces(await d.text(page).catch(() => ""));
+      if (token !== run) return;
+      if (page !== at.page) at = { page, piece: 0 };
+      d.onPage(page);
+      if (!ps.length) continue;
+      const lang = langOf(ps.join(" "));
+      if (!(await d.voice.has(lang))) {
+        if (token !== run) return;
+        set("idle");
+        return d.onError("no-voice");
+      }
+      for (let i = at.piece; i < ps.length; i++) {
+        if (token !== run) return;
+        at = { page, piece: i };
+        if (status !== "playing") set("playing");
+        try {
+          await d.voice.speak(ps[i], lang);
+        } catch (e) {
+          if (token !== run || (e as Error).message === "cancelled") return;
+          set("idle");
+          return d.onError("engine-failed");
+        }
+      }
+    }
+    if (token === run) {
+      at = { page: 1, piece: 0 };
+      set("idle");
+    }
+  }
+
+  return {
+    /** Starts reading at the top of `page`. */
+    start(page: number) {
+      d.voice.stop();
+      at = { page, piece: 0 };
+      void play(++run);
+    },
+    pause() {
+      if (status === "idle") return;
+      run++;
+      d.voice.stop();
+      set("paused");
+    },
+    resume() {
+      if (status !== "paused") return;
+      void play(++run);
+    },
+    stop() {
+      run++;
+      d.voice.stop();
+      set("idle");
+    },
+    get status() {
+      return status;
+    },
+  };
+}

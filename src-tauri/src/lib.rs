@@ -78,6 +78,9 @@ pub fn run() {
             mobile::android_recent_copy,
             mobile::android_immersive,
             mobile::android_print,
+            mobile::android_tts_has,
+            mobile::android_tts_speak,
+            mobile::android_tts_stop,
             #[cfg(target_os = "macos")]
             print::print_window,
             mobile::android_install_apk,

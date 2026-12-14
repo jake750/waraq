@@ -64,6 +64,32 @@ pub async fn android_print(app: tauri::AppHandle, uri: String, name: String) -> 
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct Flag {
+    ok: bool,
+}
+
+/// Whether the system's text-to-speech can speak `lang` ("ar" or "en").
+#[tauri::command]
+pub async fn android_tts_has(app: tauri::AppHandle, lang: String) -> Result<bool, String> {
+    let r: Flag = call(&app, "ttsHas", serde_json::json!({ "lang": lang })).await?;
+    Ok(r.ok)
+}
+
+/// Speaks `text`; returns once it has been said, fails with "cancelled" when stopped.
+#[tauri::command]
+pub async fn android_tts_speak(app: tauri::AppHandle, text: String, lang: String) -> Result<(), String> {
+    let _: Value = call(&app, "ttsSpeak", serde_json::json!({ "text": text, "lang": lang })).await?;
+    Ok(())
+}
+
+/// Stops speaking.
+#[tauri::command]
+pub async fn android_tts_stop(app: tauri::AppHandle) -> Result<(), String> {
+    let _: Value = call(&app, "ttsStop", serde_json::json!({})).await?;
+    Ok(())
+}
+
 /// Moves a finished file from the app cache into Downloads/Waraq.
 #[tauri::command]
 pub async fn android_save_to_downloads(app: tauri::AppHandle, path: String, name: String, mime: String) -> Result<Saved, String> {
