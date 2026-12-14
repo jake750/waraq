@@ -82,9 +82,16 @@ impl Drop for Cleanup {
     }
 }
 
-/// LibreOffice export filter for a target format.
-pub fn filter_for(target: &str) -> Option<&'static str> {
+/// LibreOffice export filter for a target format, from an input with extension `ext`: spreadsheets
+/// and presentations go only to PDF, through their own export filters.
+pub fn filter_for(target: &str, ext: &str) -> Option<&'static str> {
+    let ext = ext.to_ascii_lowercase();
+    let sheet = matches!(ext.as_str(), "xlsx" | "xls" | "ods");
+    let slides = matches!(ext.as_str(), "pptx" | "ppt" | "odp");
     match target {
+        "pdf" if sheet => Some("pdf:calc_pdf_Export"),
+        "pdf" if slides => Some("pdf:impress_pdf_Export"),
+        _ if sheet || slides => None,
         "pdf" => Some("pdf:writer_pdf_Export"),
         "docx" => Some("docx:MS Word 2007 XML"),
         "txt" => Some("txt:Text (encoded):UTF8"),
@@ -515,7 +522,8 @@ pub async fn office_convert(app: tauri::AppHandle, input: String, target: String
     use tauri::Manager;
     let out_dir = crate::files::out_dir(&out_dir)?; // never a relative (working-directory) folder
     let (soffice, _) = locate(&app).ok_or("office-missing")?;
-    let filter = filter_for(&target).ok_or("unsupported")?;
+    let ext = Path::new(&input).extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
+    let filter = filter_for(&target, &ext).ok_or("unsupported")?;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
     let profile = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("libreoffice-profile");
     let own = own_dir(&app)?;
@@ -759,10 +767,13 @@ mod tests {
 
     #[test]
     fn filters() {
-        assert_eq!(filter_for("pdf"), Some("pdf:writer_pdf_Export"));
-        assert_eq!(filter_for("docx"), Some("docx:MS Word 2007 XML"));
-        assert_eq!(filter_for("txt"), Some("txt:Text (encoded):UTF8"));
-        assert_eq!(filter_for("exe"), None);
+        assert_eq!(filter_for("pdf", "docx"), Some("pdf:writer_pdf_Export"));
+        assert_eq!(filter_for("docx", "odt"), Some("docx:MS Word 2007 XML"));
+        assert_eq!(filter_for("txt", "doc"), Some("txt:Text (encoded):UTF8"));
+        assert_eq!(filter_for("exe", "docx"), None);
+        assert_eq!(filter_for("pdf", "XLSX"), Some("pdf:calc_pdf_Export"));
+        assert_eq!(filter_for("pdf", "pptx"), Some("pdf:impress_pdf_Export"));
+        assert_eq!(filter_for("docx", "ods"), None);
     }
 
     #[cfg(windows)]

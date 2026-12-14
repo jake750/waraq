@@ -1,6 +1,9 @@
 // What can be converted into what, on which platform, and by which engine (spec §6.1).
 
-export type Fmt = "pdf" | "docx" | "doc" | "odt" | "rtf" | "txt" | "md" | "html" | "epub" | "png" | "jpg" | "webp";
+export type Fmt =
+  | "pdf" | "docx" | "doc" | "odt" | "rtf" | "txt" | "md" | "html" | "epub" | "png" | "jpg" | "webp"
+  // Spreadsheets and presentations: to PDF through LibreOffice, on the PC only.
+  | "xlsx" | "xls" | "ods" | "pptx" | "ppt" | "odp";
 export type Target = "pdf" | "docx" | "txt" | "md" | "html" | "png" | "jpg";
 export type Platform = "desktop" | "android";
 export type Engine = "libreoffice" | "html" | "pdf" | "images";
@@ -23,6 +26,12 @@ const EXT: Record<string, Fmt> = {
   jpg: "jpg",
   jpeg: "jpg",
   webp: "webp",
+  xlsx: "xlsx",
+  xls: "xls",
+  ods: "ods",
+  pptx: "pptx",
+  ppt: "ppt",
+  odp: "odp",
 };
 
 /** Every file extension Waraq can open or convert (one list for the file picker and the type check). */
@@ -49,6 +58,12 @@ const MIME: Record<string, Fmt> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.oasis.opendocument.spreadsheet": "ods",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/vnd.oasis.opendocument.presentation": "odp",
 };
 
 /** Android names can lack an extension ("report" from Drive/WhatsApp): add one from the MIME type. */
@@ -85,10 +100,13 @@ export function sniffFmt(b: Uint8Array): Fmt | null {
     const head = ascii(b, 30, 100);
     if (head.startsWith("mimetypeapplication/vnd.oasis.opendocument.text")) return "odt";
     if (head.startsWith("mimetypeapplication/epub+zip")) return "epub";
+    if (head.startsWith("mimetypeapplication/vnd.oasis.opendocument.spreadsheet")) return "ods";
+    if (head.startsWith("mimetypeapplication/vnd.oasis.opendocument.presentation")) return "odp";
     // The part is named in its local header (near the start) and in the central directory (at the end):
     // look only there, never at the whole file.
     const WIN = 64 * 1024;
-    return hasBytes(b, "word/document.xml", 0, WIN) || hasBytes(b, "word/document.xml", b.length - WIN, b.length) ? "docx" : null;
+    const has = (part: string) => hasBytes(b, part, 0, WIN) || hasBytes(b, part, b.length - WIN, b.length);
+    return has("word/document.xml") ? "docx" : has("xl/workbook.xml") ? "xlsx" : has("ppt/presentation.xml") ? "pptx" : null;
   }
   return null;
 }
@@ -106,6 +124,12 @@ const BOTH: Record<Fmt, Target[]> = {
   png: ["pdf"],
   jpg: ["pdf"],
   webp: ["pdf"],
+  xlsx: [],
+  xls: [],
+  ods: [],
+  pptx: [],
+  ppt: [],
+  odp: [],
 };
 
 // Needs LibreOffice: only on the PC.
@@ -113,7 +137,16 @@ const PC_ONLY: Partial<Record<Fmt, Target[]>> = {
   doc: ["docx"],
   odt: ["docx"],
   rtf: ["docx"],
+  xlsx: ["pdf"],
+  xls: ["pdf"],
+  ods: ["pdf"],
+  pptx: ["pdf"],
+  ppt: ["pdf"],
+  odp: ["pdf"],
 };
+
+/** Spreadsheets and presentations: LibreOffice is their only engine. */
+export const SHEETS_SLIDES: Fmt[] = ["xlsx", "xls", "ods", "pptx", "ppt", "odp"];
 
 export function targetsFor(f: Fmt, platform: Platform): Target[] {
   return platform === "desktop" ? [...BOTH[f], ...(PC_ONLY[f] ?? [])] : [...BOTH[f]];
@@ -136,6 +169,7 @@ const OFFICE: Fmt[] = ["docx", "doc", "odt", "rtf"];
 export function engineFor(f: Fmt, t: Target, platform: Platform, loAvailable: boolean): Engine {
   if (f === "pdf") return "pdf";
   if (f === "png" || f === "jpg" || f === "webp") return "images";
+  if (SHEETS_SLIDES.includes(f)) return "libreoffice";
   if (OFFICE.includes(f) && platform === "desktop" && loAvailable && (t === "pdf" || t === "docx")) return "libreoffice";
   if (OFFICE.includes(f) && t === "docx") return "libreoffice"; // DOC/ODT/RTF → DOCX is PC-only and needs it
   if (f === "doc" && platform === "desktop" && loAvailable) return "libreoffice"; // better than text-only

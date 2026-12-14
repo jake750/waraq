@@ -99,3 +99,22 @@ test("docx is found from the zip's ends, not by scanning the whole file", () => 
   middle.set(enc("word/document.xml"), 150 * 1024);
   expect(sniffFmt(middle)).toBe(null);
 });
+
+test("spreadsheets and presentations go to PDF through LibreOffice, on the PC only", async () => {
+  const { fmtOf, targetsFor, engineFor, sniffFmt } = await import("../../src/convert/formats");
+  for (const name of ["a.xlsx", "b.XLS", "c.ods", "d.pptx", "e.ppt", "f.odp"]) {
+    const f = fmtOf(name)!;
+    expect(targetsFor(f, "desktop")).toEqual(["pdf"]);
+    expect(targetsFor(f, "android")).toEqual([]);
+    expect(engineFor(f, "pdf", "desktop", true)).toBe("libreoffice");
+  }
+  const zip = (part: string) => {
+    const b = new Uint8Array(200);
+    b.set([0x50, 0x4b, 0x03, 0x04]);
+    b.set(Array.from(part, (c) => c.charCodeAt(0)), 30);
+    return b;
+  };
+  expect(sniffFmt(zip("xl/workbook.xml"))).toBe("xlsx");
+  expect(sniffFmt(zip("ppt/presentation.xml"))).toBe("pptx");
+  expect(sniffFmt(zip("mimetypeapplication/vnd.oasis.opendocument.spreadsheet"))).toBe("ods");
+});
