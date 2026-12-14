@@ -6,8 +6,9 @@
 /**
  * How the page looks. Night: text brightness (0 dim, 1 normal, 2 bright) and an optional warm tint.
  * Sepia (`sepia: true`): `level` is the warmth (0 light, 1 medium, 2 deep); `warm` is ignored.
+ * Secret ink (`sepia` and `secret`): the hidden tone, cream paper and burnt-brown ink (secretInk.ts).
  */
-export type NightOptions = { level: 0 | 1 | 2; warm: boolean; sepia?: boolean };
+export type NightOptions = { level: 0 | 1 | 2; warm: boolean; sepia?: boolean; secret?: boolean };
 export const DEFAULT_NIGHT: NightOptions = { level: 1, warm: false };
 
 /** Sepia paper and ink per warmth level (cream on soft brown, never pure black on white). */
@@ -21,6 +22,12 @@ const SEPIA_INK = [
   [48, 37, 26],
   [56, 41, 28],
 ];
+/** Secret ink: lemon-juice writing brought out by heat, burnt brown on cream. */
+const SECRET_PAPER = [247, 234, 204];
+const SECRET_INK = [104, 50, 16];
+/** Paper and ink of a sepia-family tone (sepia at its warmth, or the secret ink). */
+const sepiaPair = (o: NightOptions): [number[], number[]] =>
+  o.secret ? [SECRET_PAPER, SECRET_INK] : [SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1], SEPIA_INK[o.level] ?? SEPIA_INK[1]];
 /** How strongly photos take the sepia paper colour (multiplied), so they sit in the page. */
 const PHOTO_WARM = [0.35, 0.5, 0.65];
 
@@ -40,7 +47,10 @@ const PHOTO_DIM = [0.3, 0.14, 0];
 export function toneColours(o: NightOptions | false): { paper: string; ink: string } {
   const rgb = (c: number[]) => `rgb(${c.map((v) => Math.round(v)).join(", ")})`;
   if (!o) return { paper: rgb([255, 255, 255]), ink: rgb([20, 22, 29]) };
-  if (o.sepia) return { paper: rgb(SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1]), ink: rgb(SEPIA_INK[o.level] ?? SEPIA_INK[1]) };
+  if (o.sepia) {
+    const [paper, ink] = sepiaPair(o);
+    return { paper: rgb(paper), ink: rgb(ink) };
+  }
   const tint = (v: number) => [0, 1, 2].map((c) => v * (o.warm ? WARM[c] : 1));
   return { paper: rgb(tint(PAPER)), ink: rgb(tint(INK[o.level] ?? INK[1])) };
 }
@@ -48,12 +58,11 @@ export function toneColours(o: NightOptions | false): { paper: string; ink: stri
 const luts = new Map<string, Uint8ClampedArray[]>();
 /** Per-channel tables: a flipped channel value (0..255) → the final value, squeezed into PAPER..INK. */
 export function nightLut(o: NightOptions = DEFAULT_NIGHT): Uint8ClampedArray[] {
-  const key = o.sepia ? `s${o.level}` : `${o.level}${o.warm ? "w" : ""}`;
+  const key = o.secret ? "x" : o.sepia ? `s${o.level}` : `${o.level}${o.warm ? "w" : ""}`;
   let lut = luts.get(key);
   if (!lut) {
     if (o.sepia) {
-      const paper = SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1];
-      const ink = SEPIA_INK[o.level] ?? SEPIA_INK[1];
+      const [paper, ink] = sepiaPair(o);
       lut = [0, 1, 2].map((c) => Uint8ClampedArray.from({ length: 256 }, (_, v) => Math.round(ink[c] + (v * (paper[c] - ink[c])) / 255)));
     } else {
       const ink = INK[o.level] ?? INK[1];
@@ -675,7 +684,7 @@ async function recolour(
   ctx.putImageData(new ImageData(data, w, h), 0, 0);
   if (!original || !box) return true;
   const dim = o.sepia ? (PHOTO_WARM[o.level] ?? 0) : (PHOTO_DIM[o.level] ?? 0);
-  const paper = SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1];
+  const [paper] = sepiaPair(o);
   for (const q of quads) {
     ctx.save();
     ctx.beginPath();

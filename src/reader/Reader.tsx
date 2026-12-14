@@ -16,7 +16,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
@@ -28,6 +28,8 @@ import { pageText, type Match } from "../text/search";
 import { loadDocView, loadNightPrefs, saveDocView, saveNightPrefs, type PageTone } from "../prefs";
 import type { NightOptions } from "./night";
 import ToneMenu from "./ToneMenu";
+import SecretReveal from "./SecretReveal";
+import { secretSession, secretTap, type TapStreak } from "./secretInk";
 import ShortcutsDialog from "./ShortcutsDialog";
 import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { readingOrderSelection, type HighlightRect } from "./PageView";
@@ -110,16 +112,37 @@ export default function Reader(p: Props) {
   useEffect(() => saveNightPrefs(nightPrefs), [nightPrefs]);
   const appDark = useAppDark();
   const shown: Exclude<PageTone, "auto"> = tone === "auto" ? (appDark ? "night" : "day") : tone;
+  // The secret ink (secretInk.ts) sits over the chosen tone for this run of the app only.
+  const [secret, setSecretNow] = useState(secretSession.on);
+  const setSecret = useCallback((on: boolean) => {
+    secretSession.on = on;
+    setSecretNow(on);
+  }, []);
+  /** Any colour chosen on purpose puts the secret ink away. */
+  const pickNight = useCallback(
+    (change: Partial<typeof nightPrefs>) => {
+      setSecret(false);
+      setNight(change);
+    },
+    [setSecret, setNight],
+  );
   // Night and sepia are both drawn into the canvas (night.ts); `night` carries whichever is shown.
   const night = useMemo<NightOptions | false>(
-    () => (shown === "night" ? { level, warm } : shown === "sepia" ? { level: sepiaLevel, warm: false, sepia: true } : false),
-    [shown, level, warm, sepiaLevel],
+    () =>
+      secret
+        ? { level: 1, warm: false, sepia: true, secret: true }
+        : shown === "night"
+          ? { level, warm }
+          : shown === "sepia"
+            ? { level: sepiaLevel, warm: false, sepia: true }
+            : false,
+    [secret, shown, level, warm, sepiaLevel],
   );
-  const toneClass = night ? (night.sepia ? " sepia" : " night") : "";
+  const toneClass = night ? (night.secret ? " sepia secret" : night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
-  const toneLabel = tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : t.toneDay;
+  const toneLabel = secret ? t.secretInk : tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : t.toneDay;
   const [full, setFullNow] = useState(false);
   // Going full screen: the bars slide away first, then the layout changes (they come back by
   // themselves: motion.css animates a bar that reappears).
@@ -433,7 +456,7 @@ export default function Reader(p: Props) {
       else if (view === "single" && e.key === "PageUp") step(-1);
       else if (e.key === "F11") setFull((f) => !f);
       // N (by key position, so it works on an Arabic layout too): night pages on and off.
-      else if (!mod && !e.altKey && e.code === "KeyN") setNight({ tone: shown === "night" ? "day" : "night" });
+      else if (!mod && !e.altKey && e.code === "KeyN") pickNight({ tone: shown === "night" && !secret ? "day" : "night" });
       else if (e.key === "Escape") {
         if (full) setFull(false);
         else onClose();
@@ -443,7 +466,7 @@ export default function Reader(p: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, full, keysHelp, shown, setNight, setFull]);
+  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, full, keysHelp, shown, secret, pickNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -619,12 +642,37 @@ export default function Reader(p: Props) {
     }, TONE_HOLD_MS);
   };
   const endHold = () => clearTimeout(holdTimer.current);
-  const onToneClick = () => {
+  // Ten taps in a row bring out the secret ink (secretInk.ts).
+  const streak = useRef<TapStreak>({ n: 0, at: 0 });
+  const [reveal, setReveal] = useState<{ x: number; y: number } | null>(null);
+  const onToneClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (held.current) return void (held.current = false);
     if (toneMenu) return setToneMenu(false);
+    const tap = secretTap(streak.current, e.timeStamp || performance.now());
+    streak.current = tap.s;
+    const btn = e.currentTarget;
+    if (tap.action === "wait") return;
+    if (tap.action === "hint") {
+      // Restart the wobble on every tap.
+      btn.classList.remove("tone-nudge");
+      void btn.offsetWidth;
+      btn.classList.add("tone-nudge");
+      return;
+    }
+    if (tap.action === "unlock") {
+      btn.classList.remove("tone-nudge");
+      secretSession.found = true;
+      haptic(40);
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return setSecret(true);
+      const b = btn.getBoundingClientRect();
+      return setReveal({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
+    }
     haptic();
+    if (secret) return setSecret(false);
     setNight({ tone: nextTone(shown) });
   };
+  const endReveal = useCallback(() => setReveal(null), []);
+  const showSecret = useCallback(() => setSecret(true), [setSecret]);
   // Phones fold these into the ⋯ menu; wider screens show them as buttons (.desk-only).
   const more: MoreItem[] = [
     { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
@@ -767,8 +815,10 @@ export default function Reader(p: Props) {
               aria-description={t.toneHoldHint}
             >
               {/* The current colour; it spins in when it changes. */}
-              <span key={tone} className="tone-swap">
-                {tone === "sepia" ? (
+              <span key={secret ? "secret" : tone} className="tone-swap">
+                {secret ? (
+                  <Flame size={ICON.md} />
+                ) : tone === "sepia" ? (
                   <Coffee size={ICON.md} />
                 ) : tone === "auto" ? (
                   <SunMoon size={ICON.md} />
@@ -786,13 +836,16 @@ export default function Reader(p: Props) {
                 level={level}
                 warm={warm}
                 sepiaLevel={sepiaLevel}
-                onSepiaLevel={(v) => setNight({ sepiaLevel: v })}
-                onTone={(v) => setNight({ tone: v })}
-                onLevel={(v) => setNight({ level: v })}
-                onWarm={(v) => setNight({ warm: v })}
+                secret={secretSession.found ? secret : null}
+                onSecret={() => setSecret(true)}
+                onSepiaLevel={(v) => pickNight({ sepiaLevel: v })}
+                onTone={(v) => pickNight({ tone: v })}
+                onLevel={(v) => pickNight({ level: v })}
+                onWarm={(v) => pickNight({ warm: v })}
                 onClose={closeToneMenu}
               />
             </Presence>
+            {reveal && <SecretReveal x={reveal.x} y={reveal.y} onCovered={showSecret} onDone={endReveal} />}
           </div>
           <button
             className="icon-btn desk-only"

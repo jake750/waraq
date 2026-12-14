@@ -55,6 +55,13 @@
   --viewer-bg-sepia: #d9c7a3;
   --highlight-sepia: rgba(230, 150, 20, 0.36);
   --page-selection-sepia: rgba(150, 90, 30, 0.28);
+  /* The secret ink (secretInk.ts): cream paper on a toasted desk, and the reveal's sheet and scorch. */
+  --page-bg-secret: #f7eacc;
+  --viewer-bg-secret: #b88a55;
+  --secret-sheet: #fbf6ea;
+  --secret-ink: #683210;
+  --secret-amber: rgba(222, 150, 60, 0.55);
+  --secret-scorch: rgba(104, 50, 16, 0.85);
   --page-bg-night: #121212;
   --page-ink: #10172a;
   --page-ink-2: #6b7489;

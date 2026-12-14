@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Check, Coffee, Moon } from "lucide-react";
+import { Check, Coffee, Flame, Moon } from "lucide-react";
 import { useT } from "../i18n";
 import type { PageTone } from "../prefs";
 import { ICON } from "../shell/icons";
@@ -12,6 +12,9 @@ type Props = {
   level: 0 | 1 | 2;
   warm: boolean;
   sepiaLevel: 0 | 1 | 2;
+  /** The secret ink: null until it was found in this run of the app, then whether it is on. */
+  secret: boolean | null;
+  onSecret(): void;
   onSepiaLevel(l: 0 | 1 | 2): void;
   onTone(t: PageTone): void;
   onLevel(l: 0 | 1 | 2): void;
@@ -36,7 +39,7 @@ function Swatch({ o }: { o: NightOptions | false }) {
  * then the night settings (text brightness, warm tint) and the paper settings (warmth). Choosing a
  * night or paper setting also switches the page to that tone.
  */
-export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, onSepiaLevel, onTone, onLevel, onWarm, onClose }: Props) {
+export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, secret, onSecret, onSepiaLevel, onTone, onLevel, onWarm, onClose }: Props) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const nightOpts: NightOptions = { level, warm };
@@ -56,7 +59,7 @@ export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, onSepia
     [1, t.sepiaMedium],
     [2, t.sepiaDeep],
   ];
-  const nightish = tone === "night" || tone === "auto";
+  const nightish = !secret && (tone === "night" || tone === "auto");
   // A night setting picked from another tone turns night on ("auto" keeps following the app).
   const toNight = () => !nightish && onTone("night");
 
@@ -90,14 +93,24 @@ export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, onSepia
     <>
       <div className="tone-scrim" onClick={onClose} />
       <div ref={ref} className="tone-menu" role="menu" aria-label={t.pageTone} onKeyDown={onItemsKey}>
-        <div className="tone-tones">
+        <div className="tone-tones" data-four={secret !== null || undefined}>
           {tones.map(([v, label, o]) => (
-            <button key={v} role="menuitemradio" aria-checked={shown === v} className="tone-item" onClick={() => onTone(v)}>
+            <button key={v} role="menuitemradio" aria-checked={!secret && shown === v} className="tone-item" onClick={() => onTone(v)}>
               <Swatch o={o} />
               <span>{label}</span>
-              {shown === v && <Check size={ICON.sm} className="tone-check" aria-hidden />}
+              {!secret && shown === v && <Check size={ICON.sm} className="tone-check" aria-hidden />}
             </button>
           ))}
+          {secret !== null && (
+            <button role="menuitemradio" aria-checked={secret} className="tone-item" onClick={onSecret}>
+              <Swatch o={{ level: 1, warm: false, sepia: true, secret: true }} />
+              <span>
+                <Flame size={ICON.sm} aria-hidden className="tone-secret-icon" />
+                {t.secretInk}
+              </span>
+              {secret && <Check size={ICON.sm} className="tone-check" aria-hidden />}
+            </button>
+          )}
         </div>
 
         <section className="tone-night" data-on={nightish || undefined} aria-labelledby="tone-night-h">
@@ -136,7 +149,7 @@ export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, onSepia
           </label>
         </section>
 
-        <section className="tone-night" data-on={tone === "sepia" || undefined} aria-labelledby="tone-sepia-h">
+        <section className="tone-night" data-on={(!secret && tone === "sepia") || undefined} aria-labelledby="tone-sepia-h">
           <h3 id="tone-sepia-h">
             <Coffee size={ICON.sm} aria-hidden />
             {t.sepia}
@@ -148,10 +161,10 @@ export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, onSepia
             {warmths.map(([v, label]) => (
               <button
                 key={v}
-                aria-pressed={tone === "sepia" && sepiaLevel === v}
+                aria-pressed={!secret && tone === "sepia" && sepiaLevel === v}
                 onClick={() => {
                   onSepiaLevel(v);
-                  if (tone !== "sepia") onTone("sepia");
+                  if (secret || tone !== "sepia") onTone("sepia");
                 }}
               >
                 <Swatch o={sepiaOpts(v)} />

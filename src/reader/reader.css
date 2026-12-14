@@ -287,6 +287,14 @@
 .page.sepia .textLayer ::selection {
   background: var(--page-selection-sepia);
 }
+/* The secret ink is a sepia-family tone with its own paper and a toasted desk. */
+.page.sepia.secret,
+.thumb-canvas.secret {
+  background: var(--page-bg-secret);
+}
+.reader-scroll.secret {
+  background: var(--viewer-bg-secret);
+}
 /* Night pages are recoloured on the canvas itself (night.ts), so pictures keep their colours.
    A faint edge keeps the dark page apart from the dark desk around it. */
 .page.night {
@@ -358,6 +366,51 @@ canvas.sepia-fallback {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-1);
+}
+/* Once the secret ink was found, it is a fourth page. */
+.tone-tones[data-four] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.tone-secret-icon {
+  vertical-align: -2px;
+  margin-inline-end: var(--sp-0-5);
+  color: var(--secret-ink);
+}
+/* The secret ink coming out (SecretReveal.tsx): over everything, and never in the way. */
+.secret-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-toast);
+  pointer-events: none;
+}
+.secret-sheet {
+  fill: var(--secret-sheet);
+}
+.secret-title {
+  font-family: var(--font);
+  font-size: var(--fs-3xl);
+  font-weight: 600;
+  fill: var(--secret-ink);
+}
+.secret-note {
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  fill: var(--secret-ink);
+  opacity: 0.75;
+}
+.secret-stop-clear {
+  stop-color: var(--secret-amber);
+  stop-opacity: 0;
+}
+.secret-stop-amber {
+  stop-color: var(--secret-amber);
+}
+.secret-stop-scorch {
+  stop-color: var(--secret-scorch);
+}
+.secret-grow {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 .tone-item {
   position: relative;

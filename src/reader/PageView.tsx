@@ -313,7 +313,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       }
       finish();
       // A new page tone fades in over the old one instead of snapping (zoom re-renders just swap).
-      const tone = night ? `${night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d";
+      const tone = night ? `${night.secret ? "x" : night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d";
       // The first picture of a page fades in; a zoom or re-render swaps in place, without a blink.
       if (!showing.current) canvas.classList.add("first-in");
       else if (showing.current.tone !== tone) canvas.classList.add("tone-in");

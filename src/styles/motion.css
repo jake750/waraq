@@ -1374,6 +1374,46 @@ p {
 
 /* ---------- Reduced motion: everything settles at once ---------- */
 /* Spinners keep turning (slowly): they are the only sign that work is going on. */
+/* The secret ink coming out (SecretReveal.tsx, REVEAL_MS = 2300): the blank sheet comes in
+   (0-300ms), the words come up in brown (300-900), the scorched edge spreads from the button and
+   burns the sheet away (900-1950), and what is left fades (1950-2300). */
+.secret-reveal {
+  animation:
+    fade 300ms var(--ease-out),
+    fade-out 350ms var(--ease-out) 1950ms forwards;
+}
+.secret-words {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: secret-ink 600ms var(--ease-out) 300ms both;
+}
+@keyframes secret-ink {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.secret-grow {
+  animation: secret-burn 1050ms var(--ease-in-out) 900ms both;
+}
+@keyframes secret-burn {
+  from {
+    transform: scale(0);
+  }
+}
+/* Taps seven to nine in a row: the page-colour button wobbles, as if to say keep going. */
+.icon-btn.tone-nudge {
+  animation: tone-wobble 320ms var(--ease-out);
+}
+@keyframes tone-wobble {
+  25% {
+    transform: rotate(-14deg) scale(1.06);
+  }
+  60% {
+    transform: rotate(10deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *:not(.spin, .opening-spin),
   *::before,
