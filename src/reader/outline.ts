@@ -54,6 +54,7 @@ function linesOf(l: PageLayout): Line[] {
 }
 
 const HEADING_MAX_CHARS = 120;
+const MAX_HEADING_LINES = 2;
 
 /**
  * Headings found by size: lines set clearly larger than the body text (the size most letters use),
@@ -71,19 +72,26 @@ export function headingsFromLayouts(pages: PageLayout[]): OutlineItem[] {
 
   const found: { text: string; size: number; page: number }[] = [];
   perPage.forEach((ls, p) => {
-    let prev: (typeof found)[number] | null = null;
-    let prevY = 0;
+    // Runs of big lines set close together (same size, at most 1.6 × the size apart) are one block.
+    // A block of one or two lines is a heading (wrapped); a longer one is a paragraph set large.
+    let block: Line[] = [];
+    const close = () => {
+      const text = block.map((l) => l.text).join(" ");
+      if (block.length && block.length <= MAX_HEADING_LINES && text.length <= HEADING_MAX_CHARS)
+        found.push({ text, size: block[0].size, page: p + 1 });
+      block = [];
+    };
     for (const l of ls) {
       const big = l.size >= body * 1.2 && l.text.length <= HEADING_MAX_CHARS && /\p{L}/u.test(l.text);
       if (!big) {
-        prev = null;
+        close();
         continue;
       }
-      // The next line of the same heading: same size, right below.
-      if (prev && prev.size === l.size && Math.abs(prevY - l.y) < l.size * 2 && prev.text.length + l.text.length <= HEADING_MAX_CHARS) prev.text += " " + l.text;
-      else found.push((prev = { text: l.text, size: l.size, page: p + 1 }));
-      prevY = l.y;
+      const last = block[block.length - 1];
+      if (last && (last.size !== l.size || Math.abs(last.y - l.y) > l.size * 1.6)) close();
+      block.push(l);
     }
+    close();
   });
 
   const seen = new Map<string, number>();

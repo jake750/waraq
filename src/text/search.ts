@@ -67,7 +67,9 @@ function explode(items: GlyphItem[]): Glyph[] {
     // within a letter), so a haraka delivered together with its letter stays on it.
     const units: string[] = [];
     for (const raw of it.str) {
-      const ch = raw === "\u0000" ? raw : unpresent(raw);
+      // Control codes are glyphs the PDF gave no Unicode value (often a ligature such as لله): like NUL.
+      // eslint-disable-next-line no-control-regex -- matching control codes is the point
+      const ch = /[\u0000-\u0008\u000e-\u001f]/.test(raw) ? "\u0000" : unpresent(raw);
       if (isMarkRun(ch) && units.length && !/\s$/.test(units[units.length - 1])) units[units.length - 1] += ch;
       else units.push(ch);
     }
@@ -94,6 +96,9 @@ function groupLines(glyphs: Glyph[]): Glyph[][] {
   }
   return lines.sort((p, q) => q.y - p.y).map((l) => l.glyphs);
 }
+
+/** A gap wider than this (in ems) between two glyphs is a space the PDF didn't write. */
+const WORD_GAP = 0.15;
 
 const isMarkRun = (s: string): boolean => s !== "" && [...s].every((c) => MARK.test(c));
 
@@ -133,12 +138,13 @@ function clustersOf(line: Glyph[]): Cluster[] {
     while (k < chars.length && MARK.test(chars[k])) k++;
     cl.text = chars.slice(0, k).join("") + m + chars.slice(k).join("");
   }
-  // Fill gaps the PDF left without a space character.
+  // Fill gaps the PDF left without a space character. Arabic fonts have narrow spaces (Noto Naskh's
+  // is 0.25em), while letters of a word touch, so anything over 0.15em is a word break.
   const size = line[0]?.size ?? 10;
   const withGaps: Cluster[] = [];
   clusters.forEach((cl, i) => {
     const prev = clusters[i - 1];
-    if (prev && !prev.space && !cl.space && cl.x - (prev.x + prev.w) > size * 0.3)
+    if (prev && !prev.space && !cl.space && cl.x - (prev.x + prev.w) > size * WORD_GAP)
       withGaps.push({
         text: " ",
         x: prev.x + prev.w,

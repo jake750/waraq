@@ -684,6 +684,13 @@ canvas.sepia-fallback {
 
 .outline-title {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 
 .outline-page {
@@ -770,6 +777,7 @@ canvas.sepia-fallback {
 
 .search-results button {
   width: 100%;
+  overflow-wrap: anywhere;
   padding: var(--sp-2);
   border: 0;
   border-radius: var(--r-sm);

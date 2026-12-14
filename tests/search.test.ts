@@ -62,6 +62,13 @@ test("lines by baseline, null glyphs dropped", () =>
 test("english text stays as is", () =>
   expect(buildPageText([item("The", 0, 30), item(" ", 30, 5), item("sea", 35, 30)])).toBe("The sea"));
 
+test("narrow arabic word gaps without a space glyph are spaces", () =>
+  // One glyph per item, right to left, 0.25em between words (Noto Naskh's space), as Word writes it.
+  expect(buildPageText([item("ﻚ", 0, 6), item("ﻠ", 6, 4), item("ﺷ", 10, 6), item("ﻗ", 19, 6)])).toBe("ق شلك"));
+
+test("glyphs without a unicode value (control codes) leave no junk", () =>
+  expect(buildPageText([item("\u0005", 0, 10), item("ﺍ", 10, 4)])).toBe("ا"));
+
 // ---- real fixtures ----
 
 test("arabic fixture page 1 text matches its source", async () => {

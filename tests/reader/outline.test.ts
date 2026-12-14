@@ -39,6 +39,12 @@ test("a heading that wraps is one entry; Arabic headings work the same", () => {
   expect(out).toEqual([{ title: "الفصل الأول: البداية", page: 1, depth: 0 }]);
 });
 
+test("a paragraph set as large as the headings is not a heading", () => {
+  const big = "A paragraph set large, line after line";
+  const out = headingsFromLayouts([page([["Chapter 1", 18], [body, 11], [big, 18], [big, 18], [big, 18], [body, 11], [body, 11], [body, 11]])]);
+  expect(out).toEqual([{ title: "Chapter 1", page: 1, depth: 0 }]);
+});
+
 test("running heads repeated on many pages, and documents without bigger text, give nothing", () => {
   const pages = Array.from({ length: 5 }, () => page([["Annual Report", 16], [body, 11], [body, 11]]));
   expect(headingsFromLayouts(pages)).toEqual([]);
