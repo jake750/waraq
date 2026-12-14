@@ -7,7 +7,8 @@ import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
 import { TEXT_LH, css, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
-import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, type Paragraph } from "./paragraphs";
+import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
+import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, hasText, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
@@ -315,7 +316,8 @@ function EditorPage(p: Props) {
     setHover(null);
     // Set like the page: its size, spacing, alignment, ink and the nearest face to its font.
     const { face, bold } = faceOf(await fontIn(para.box));
-    p.onAdd({ id, page: p.index, kind: "text", at: para.at, width: para.box.w, text: para.text, size: para.size, color: ink, align: para.align, lh: para.lh, cover: para.lines, paper, face, bold });
+    const room = roomFor(paras ?? [], para, paragraphRtl(para.text));
+    p.onAdd({ id, page: p.index, kind: "text", at: [room.x, para.at[1]], width: room.w, text: para.text, size: para.size, color: ink, align: para.align, lh: para.lh, cover: para.lines, paper, face, bold });
     p.onSelect(id);
     p.onEdit(id);
   };

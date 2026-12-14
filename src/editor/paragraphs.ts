@@ -89,6 +89,21 @@ export function paragraphsOf(layout: PageLayout): Paragraph[] {
   });
 }
 
+/**
+ * The room a paragraph's box gets: the text column it sits in, not only the width of its words.
+ * A one-line paragraph is exactly as wide as its words, and the app's face is often a little
+ * wider than the page's, so without the room the line would wrap onto the paragraph below.
+ * The box keeps its start edge (right for Arabic); centred and justified boxes keep their width.
+ */
+export function roomFor(ps: Paragraph[], p: Paragraph, rtl: boolean): { x: number; w: number } {
+  const { x, w } = p.box;
+  if (p.align !== "start") return { x, w };
+  const col = ps.filter((q) => q.box.x < x + w && q.box.x + q.box.w > x);
+  const left = Math.min(x, ...col.map((q) => q.box.x));
+  const right = Math.max(x + w, ...col.map((q) => q.box.x + q.box.w));
+  return rtl ? { x: left, w: x + w - left } : { x, w: right - x };
+}
+
 /** The paragraph under `at`, if any. */
 export function paragraphAt(ps: Paragraph[], at: Pt): Paragraph | null {
   return ps.find((p) => p.lines.some((r) => at[0] >= r.x && at[0] <= r.x + r.w && at[1] >= r.y && at[1] <= r.y + r.h)) ?? null;

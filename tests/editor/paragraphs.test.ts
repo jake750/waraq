@@ -1,4 +1,4 @@
-import { faceOf, inkAndPaper, paragraphAt, paragraphsOf } from "../../src/editor/paragraphs";
+import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, roomFor } from "../../src/editor/paragraphs";
 import { buildPageLayout, type GlyphItem } from "../../src/text/search";
 
 const item = (str: string, x: number, w: number, y: number, size = 12): GlyphItem => ({ str, dir: "ltr", width: w, height: size, hasEOL: false, transform: [size, 0, 0, size, x, y] });
@@ -76,4 +76,17 @@ test("the face follows the font's name", () => {
   expect(faceOf("Arial,Bold")).toEqual({ face: "sans", bold: true });
   expect(faceOf("Tahoma")).toEqual({ face: "sans", bold: false });
   expect(faceOf("")).toEqual({ face: "sans", bold: false });
+});
+
+test("a one-line paragraph's box reaches across its text column, keeping its start edge", () => {
+  const ps = paragraphsOf(
+    buildPageLayout([
+      item("مسب", 300, 150, 720), // short Arabic line, right edge 450
+      item("one long line of body text", 50, 400, 680),
+      item("and its second line here", 50, 380, 665),
+    ]),
+  );
+  const short = ps.find((p) => p.box.w === 150)!;
+  expect(roomFor(ps, short, true)).toEqual({ x: 50, w: 400 });
+  expect(roomFor(ps, short, false)).toEqual({ x: 300, w: 150 });
 });
