@@ -15,7 +15,8 @@ export type Look = { opacity?: number; dash?: boolean };
 
 export type Mark = Base &
   (
-    | { kind: "highlight" | "underline" | "strike"; rects: Rect[]; color: Rgb; text?: string }
+    /** `weight`: one of the stroke sizes (thin, middle, thick); missing = the middle. */
+    | { kind: "highlight" | "underline" | "strike"; rects: Rect[]; color: Rgb; text?: string; weight?: number }
     | ({ kind: "ink"; paths: Pt[][]; color: Rgb; width: number } & Look)
     | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number } & Look)
     | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number } & Look)
@@ -41,10 +42,25 @@ export type Mark = Base &
         /** Writing direction; missing = from the text (its first letter). */
         dir?: "rtl" | "ltr";
       }
-    | { kind: "image"; box: Rect; bytes: Uint8Array; fmt: "png" | "jpg" }
+    /** `behind`: under the page's own words (sent to the back while already the bottom mark). */
+    | { kind: "image"; box: Rect; bytes: Uint8Array; fmt: "png" | "jpg"; behind?: boolean }
   );
 
 export type MarkKind = Mark["kind"];
+
+/** The middle stroke size, and what a text markup without a `weight` is drawn at. */
+export const MID_WEIGHT = 3;
+/**
+ * The part of a text line a highlight paints: thin is the lower half (a marker under the words),
+ * the middle the whole line, thick a little over it.
+ */
+export function highlightBand(r: Rect, weight = MID_WEIGHT): Rect {
+  if (weight < MID_WEIGHT) return { ...r, h: r.h * 0.5 };
+  if (weight > MID_WEIGHT) return { x: r.x, y: r.y - r.h * 0.12, w: r.w, h: r.h * 1.24 };
+  return r;
+}
+/** The thickness of an underline or strike-through on a line `h` tall. */
+export const markupLine = (h: number, weight = MID_WEIGHT) => Math.max(0.8, h * (weight < MID_WEIGHT ? 0.04 : weight > MID_WEIGHT ? 0.13 : 0.07));
 
 /** Typefaces a text box can use: the app's sans (default) or a naskh, like most Arabic books. */
 export type Face = "sans" | "naskh";

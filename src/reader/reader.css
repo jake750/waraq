@@ -588,6 +588,43 @@ canvas.sepia-fallback {
   pointer-events: auto;
   border-radius: var(--r-2xs);
 }
+/* A sticky note: its icon is drawn in the page; a tap opens its text under it. */
+.note-pin-wrap {
+  position: absolute;
+}
+.note-pin {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-2xs);
+}
+.note-pin:hover,
+.note-pin:focus-visible,
+.note-pin[aria-expanded="true"] {
+  outline: 2px solid var(--accent-ring);
+}
+.note-pop {
+  position: absolute;
+  inset-block-start: calc(100% + var(--sp-1-5));
+  inset-inline-start: 0;
+  z-index: 1;
+  inline-size: max-content;
+  max-inline-size: min(260px, 70vw);
+  padding: var(--sp-2) var(--sp-2-5);
+  pointer-events: auto;
+  background: var(--surface);
+  color: var(--text);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-base-sm);
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  cursor: default;
+}
 .link-layer a:hover,
 .link-layer a:focus-visible {
   background: var(--accent-wash);

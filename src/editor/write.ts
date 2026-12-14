@@ -22,9 +22,9 @@ import {
 } from "pdf-lib";
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
-import { smoothCurve } from "./geometry";
-import { FILL_KEY } from "./annots";
-import { TEXT_LH, faceKey, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { markArea, overlaps, smoothCurve } from "./geometry";
+import { FILL_KEY, WEIGHT_KEY } from "./annots";
+import { MID_WEIGHT, TEXT_LH, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 import { removePageText } from "./unprint";
 
 export type FontPair = { arabic: Uint8Array; latin: Uint8Array };
@@ -94,14 +94,15 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
     case "underline":
     case "strike": {
       const quads = m.rects.flatMap((r) => [r.x, r.y + r.h, r.x + r.w, r.y + r.h, r.x, r.y, r.x + r.w, r.y]);
-      const bbox = bounds(m.rects.flatMap(rectPts), 1);
+      const bands = m.kind === "highlight" ? m.rects.map((r) => highlightBand(r, m.weight)) : m.rects;
+      const bbox = bounds(bands.flatMap(rectPts), 1);
       const content =
         m.kind === "highlight"
-          ? `/GS0 gs ${col(m.color)} rg ${m.rects.map((r) => `${f(r.x)} ${f(r.y)} ${f(r.w)} ${f(r.h)} re`).join(" ")} f`
+          ? `/GS0 gs ${col(m.color)} rg ${bands.map((r) => `${f(r.x)} ${f(r.y)} ${f(r.w)} ${f(r.h)} re`).join(" ")} f`
           : `${col(m.color)} RG ` +
             m.rects
               .map((r) => {
-                const t = Math.max(0.8, r.h * 0.07);
+                const t = markupLine(r.h, m.weight);
                 const y = m.kind === "underline" ? r.y + t : r.y + r.h * 0.48;
                 return `${f(t)} w ${f(r.x)} ${f(y)} m ${f(r.x + r.w)} ${f(y)} l S`;
               })
@@ -109,7 +110,7 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
       return {
         subtype: { highlight: "Highlight", underline: "Underline", strike: "StrikeOut" }[m.kind],
         ap: { bbox, content, resources: m.kind === "highlight" ? { ExtGState: { GS0: { BM: "Multiply", ca: 1 } } } : undefined },
-        entries: { QuadPoints: quads, ...(m.text ? { Contents: PDFHexString.fromText(m.text) } : {}) },
+        entries: { QuadPoints: quads, ...(m.text ? { Contents: PDFHexString.fromText(m.text) } : {}), ...(m.weight && m.weight !== MID_WEIGHT ? { [WEIGHT_KEY]: m.weight } : {}) },
       };
     }
     case "ink": {
@@ -399,6 +400,12 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
     isolated.add(i);
   };
 
+  // Annotations always sit over the page's content, where text boxes are drawn: a mark with a
+  // text box drawn over it later goes into the content too, so the box stays on top.
+  const underText = new Set(
+    marks.filter((m, i) => m.kind !== "text" && m.kind !== "note" && marks.slice(i + 1).some((t) => t.kind === "text" && t.page === m.page && overlaps(markArea(t), markArea(m)))).map((m) => m.id),
+  );
+
   for (const m of marks) {
     const page = pages[m.page];
     if (!page) continue;
@@ -418,7 +425,18 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
     const form = ctx.register(
       ctx.stream(ap.content, { Type: "XObject", Subtype: "Form", BBox: ap.bbox, Resources: ctx.obj(resources as never) }),
     );
-    if (opts.flatten && m.kind !== "note") {
+    if (m.kind === "image" && m.behind) {
+      // Under the page's own words: drawn before the page's content.
+      prepare(m.page);
+      const name = page.node.newXObject("Fm", form);
+      const first = ctx.register(ctx.stream(`q ${name.toString()} Do Q`));
+      const raw = page.node.get(PDFName.of("Contents"));
+      const arr = raw && ctx.lookup(raw);
+      if (arr instanceof PDFArray) arr.insert(0, first);
+      else page.node.set(PDFName.of("Contents"), ctx.obj(raw ? [first, raw] : [first]));
+      continue;
+    }
+    if ((opts.flatten || underText.has(m.id)) && m.kind !== "note") {
       prepare(m.page);
       const name = page.node.newXObject("Fm", form);
       page.pushOperators(pushGraphicsState(), drawObject(name), popGraphicsState());

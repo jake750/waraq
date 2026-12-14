@@ -316,3 +316,18 @@ export function overlaps(a: Rect, b: Rect): boolean {
 export function marksIn(marks: Mark[], r: Rect): string[] {
   return marks.filter((m) => overlaps(markArea(m), r)).map((m) => m.id);
 }
+
+/**
+ * Marks in drawing order as layers: the first holds the marks under every text box, each next
+ * one some text boxes and the marks drawn over them (text boxes are HTML, the rest one SVG each).
+ */
+export function layersOf(marks: Mark[]): { texts: Extract<Mark, { kind: "text" }>[]; marks: Mark[] }[] {
+  const out: { texts: Extract<Mark, { kind: "text" }>[]; marks: Mark[] }[] = [{ texts: [], marks: [] }];
+  for (const m of marks) {
+    const top = out[out.length - 1];
+    if (m.kind !== "text") top.marks.push(m);
+    else if (out.length > 1 && !top.marks.length) top.texts.push(m);
+    else out.push({ texts: [m], marks: [] });
+  }
+  return out;
+}

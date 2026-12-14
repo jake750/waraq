@@ -77,6 +77,8 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   const hlRef = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState<Viewport | null>(null);
   const [links, setLinks] = useState<PageLink[]>([]);
+  // The sticky note whose text is open (its index in `links`).
+  const [openNote, setOpenNote] = useState<number | null>(null);
   // Links and text don't change with the zoom: read them once per page.
   const read = useRef<{ doc: PDFDocumentProxy; page: number; links?: Promise<PageLink[]>; text?: ReturnType<PDFPageProxy["getTextContent"]> } | null>(null);
   const sizeCb = useRef(onSize);
@@ -411,6 +413,17 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
               width: pct(Math.abs(x2 - x1), vp.width),
               height: pct(Math.abs(y2 - y1), vp.height),
             };
+            if (l.note != null)
+              return (
+                <span key={i} className="note-pin-wrap" style={style}>
+                  <button className="note-pin" title={l.note} aria-label={l.note} aria-expanded={openNote === i} onClick={() => setOpenNote(openNote === i ? null : i)} />
+                  {openNote === i && (
+                    <span className="note-pop" dir="auto" onClick={() => setOpenNote(null)}>
+                      {l.note}
+                    </span>
+                  )}
+                </span>
+              );
             return (
               <a
                 key={i}

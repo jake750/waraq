@@ -213,6 +213,18 @@
   inset: 0;
   overflow: visible;
 }
+/* Marks drawn over text boxes: the layer lets taps through to what is under its marks. */
+.ed-overlay > svg.ed-layer {
+  pointer-events: none;
+}
+/* Images under the page's words: multiplied into the page, so its ink shows through them. */
+.ed-behind {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
 /* Drawing tools take the finger; select keeps scrolling on empty paper. */
 .ed-pages.drawing .ed-overlay {
   touch-action: none;
@@ -341,6 +353,13 @@
   border: var(--hairline);
   border-radius: var(--r-md);
   box-shadow: var(--shadow);
+}
+/* A selected note's text, read only. */
+.ed-note-view {
+  font-size: var(--fs-base-sm);
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  cursor: text;
 }
 .ed-note textarea {
   width: 100%;

@@ -78,6 +78,21 @@ test("reorder moves a mark to the front or back, undoably; a no-op leaves histor
   expect(historyReduce(h, { type: "undo" }).present.map((m) => m.id)).toEqual(["b", "a"]);
 });
 
+test("an image sent back while already the bottom mark goes under the page's words; forward lifts it", () => {
+  const img: Mark = { id: "i", page: 0, kind: "image", box: { x: 0, y: 0, w: 10, h: 10 }, bytes: new Uint8Array(), fmt: "png" };
+  let h = historyReduce(emptyHistory, { type: "add", mark: ink("a") });
+  h = historyReduce(h, { type: "add", mark: img });
+  h = historyReduce(h, { type: "reorder", id: "i", to: "back" });
+  expect(h.present.map((m) => m.id)).toEqual(["i", "a"]);
+  expect(h.present[0]).not.toHaveProperty("behind", true);
+  h = historyReduce(h, { type: "reorder", id: "i", to: "back" });
+  expect(h.present[0]).toHaveProperty("behind", true);
+  h = historyReduce(h, { type: "reorder", id: "i", to: "front" });
+  expect(h.present.map((m) => [m.id, (m as { behind?: boolean }).behind])).toEqual([["i", false], ["a", undefined]]);
+  h = historyReduce(h, { type: "reorder", id: "i", to: "front" });
+  expect(h.present.map((m) => m.id)).toEqual(["a", "i"]);
+});
+
 test("removeMany drops several marks in one undoable step", () => {
   let h = historyReduce(emptyHistory, { type: "add", mark: ink("a") });
   h = historyReduce(h, { type: "add", mark: ink("b") });

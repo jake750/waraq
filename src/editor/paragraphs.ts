@@ -6,6 +6,8 @@ import type { Face, Pt, Rect, Rgb } from "./marks";
 
 export type Paragraph = {
   text: string;
+  /** Each line's own words, top to bottom. */
+  parts: string[];
   /** One box per line, in PDF user space, padded a little to cover ascenders and marks. */
   lines: Rect[];
   box: Rect;
@@ -56,7 +58,8 @@ export function paragraphsOf(layout: PageLayout): Paragraph[] {
     const overlap = last && Math.min(last.x1, l.x1) - Math.max(last.x0, l.x0) > 0;
     // The step from the first to the second line sets the paragraph's spacing; a bigger step later starts a new one.
     const step = g && g.length > 1 ? g[0].base - g[1].base : null;
-    if (last && sameSize && overlap && gap > 0 && gap <= l.size * 1.8 && (step === null || gap <= step * 1.25)) g.push(l);
+    // Arabic documents often set lines nearly two sizes apart: up to 2.3 still reads as one paragraph.
+    if (last && sameSize && overlap && gap > 0 && gap <= l.size * 2.3 && (step === null || gap <= step * 1.25)) g.push(l);
     else groups.push([l]);
   }
   return groups.map((g) => {
@@ -77,6 +80,7 @@ export function paragraphsOf(layout: PageLayout): Paragraph[] {
     const centred = g.length > 1 && g.some((l) => x1 - l.x1 > size && l.x0 - x0 > size) && Math.max(...mids) - Math.min(...mids) < size * 0.5;
     return {
       text,
+      parts: g.map((l) => l.text),
       lines,
       box: { x: x0, y: lo, w: x1 - x0, h: hi - lo },
       size: Math.round(size * 10) / 10,
@@ -102,6 +106,20 @@ export function roomFor(ps: Paragraph[], p: Paragraph, rtl: boolean): { x: numbe
   const left = Math.min(x, ...col.map((q) => q.box.x));
   const right = Math.max(x + w, ...col.map((q) => q.box.x + q.box.w));
   return rtl ? { x: left, w: x + w - left } : { x, w: right - x };
+}
+
+/**
+ * The size an "Edit text" box is set in, so its words take no more room than the page's own: the
+ * app's faces are often wider than the page's font, and a wider line would wrap onto the line
+ * below. `lines` holds each line's width on the page and in the app's face at `size`. The size
+ * shrinks by at most a quarter; the spacing between baselines stays what it was.
+ */
+export function fitSize(size: number, lh: number, lines: { page: number; ours: number }[]): { size: number; lh: number } {
+  const ratios = lines.filter((l) => l.ours > 0 && l.page > 0).map((l) => l.page / l.ours);
+  const f = Math.max(0.75, Math.min(1, ...ratios));
+  if (f >= 0.995) return { size, lh };
+  const fitted = Math.floor(size * f * 10) / 10;
+  return { size: fitted, lh: Math.round(((size * lh) / fitted) * 100) / 100 };
 }
 
 /** The paragraph under `at`, if any. */

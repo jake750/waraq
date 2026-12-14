@@ -1,4 +1,4 @@
-import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, roomFor } from "../../src/editor/paragraphs";
+import { faceOf, fitSize, inkAndPaper, paragraphAt, paragraphsOf, roomFor } from "../../src/editor/paragraphs";
 import { buildPageLayout, type GlyphItem } from "../../src/text/search";
 
 const item = (str: string, x: number, w: number, y: number, size = 12): GlyphItem => ({ str, dir: "ltr", width: w, height: size, hasEOL: false, transform: [size, 0, 0, size, x, y] });
@@ -23,6 +23,21 @@ test("lines close together in one size make a paragraph", () => {
   // The text box's first baseline (one size under its top) lands on the paragraph's.
   expect(body.at[1] - body.size).toBeCloseTo(720);
   expect(body.align).toBe("start");
+});
+
+test("lines set nearly two sizes apart, as Arabic documents often are, stay one paragraph", () => {
+  const ps = paragraphsOf(buildPageLayout([item("The first line of it", 50, 200, 700), item("and its second", 50, 150, 678), item("Another one", 50, 100, 640)]));
+  expect(ps.map((p) => p.parts)).toEqual([["The first line of it", "and its second"], ["Another one"]]);
+});
+
+test("an edited paragraph is set small enough that its lines fit where the page's did", () => {
+  // The app's face is 10% wider than the page's on the widest line: the size drops by 10%, the
+  // distance between baselines does not.
+  const fit = fitSize(12, 1.5, [{ page: 200, ours: 220 }, { page: 120, ours: 125 }]);
+  expect(fit.size).toBeCloseTo(10.9);
+  expect(fit.size * fit.lh).toBeCloseTo(18, 1);
+  expect(fitSize(12, 1.5, [{ page: 200, ours: 190 }])).toEqual({ size: 12, lh: 1.5 });
+  expect(fitSize(12, 1.5, [{ page: 100, ours: 400 }]).size).toBe(9);
 });
 
 test("arabic lines are read in reading order", () => {

@@ -1,4 +1,4 @@
-import { PDFDocument, PDFName, PDFString } from "pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, PDFString } from "pdf-lib";
 import { openPdf } from "../../src/pdf/openPdf";
 import { pageLinks, safeUrl } from "../../src/reader/links";
 
@@ -30,4 +30,14 @@ test("web links and links to pages are found; script links are not", async () =>
   expect(links.find((l) => l.url)?.url).toBe("https://example.org/");
   expect(links.find((l) => l.page)?.page).toBe(2);
   expect(links).toHaveLength(2);
+});
+
+test("a sticky note's text is found, so the reader can show it", async () => {
+  const pdf = await PDFDocument.create();
+  const p = pdf.addPage([300, 300]);
+  const note = (text: string) => pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Text", Rect: [20, 200, 40, 220], Contents: PDFHexString.fromText(text) } as never));
+  p.node.set(PDFName.of("Annots"), pdf.context.obj([note("راجع هذا السطر"), note("  ")]));
+  const doc = await openPdf(await pdf.save());
+  const links = await pageLinks(doc, await doc.getPage(1));
+  expect(links.map((l) => l.note)).toEqual(["راجع هذا السطر"]);
 });

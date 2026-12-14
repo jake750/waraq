@@ -55,7 +55,7 @@ import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
 import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
-import { COLORS, css, hexOf, newId, rgbOf, type Mark, type Rgb } from "./marks";
+import { COLORS, MID_WEIGHT, css, hexOf, newId, rgbOf, type Mark, type Rgb } from "./marks";
 import { duplicateMark, fitBox, moveMark } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { writeMarks } from "./write";
@@ -126,6 +126,10 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
 const NO_VALUES: Record<string, FieldValue> = {};
 const STROKED: Mark["kind"][] = ["ink", "rect", "ellipse", "line", "arrow"];
 const FILLED: Mark["kind"][] = ["rect", "ellipse"];
+/** Text markups take a size too: how much of the line a highlight paints, how thick a line is. */
+const MARKUPS: Mark["kind"][] = ["highlight", "underline", "strike"];
+/** Tools whose marks have a size. */
+const SIZED: string[] = [...STROKED, ...MARKUPS, "marker"];
 const FILLS = [0, 0.25, 1];
 const OPACITIES = [1, 0.6, 0.3];
 type Align = "start" | "center" | "end" | "justify";
@@ -412,8 +416,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   const chooseStroke = (w: number) => {
     setStroke(w);
-    if (groupMarks.length) groupUpdate((m) => (STROKED.includes(m.kind) ? ({ width: isMarker(m) ? markerWidth(w) : w } as Partial<Mark>) : null));
-    else if (sel && STROKED.includes(sel.kind)) dispatch({ type: "update", id: sel.id, patch: { width: isMarker(sel) ? markerWidth(w) : w } as Partial<Mark> });
+    const patch = (m: Mark) =>
+      STROKED.includes(m.kind) ? ({ width: isMarker(m) ? markerWidth(w) : w } as Partial<Mark>) : MARKUPS.includes(m.kind) ? ({ weight: w === MID_WEIGHT ? undefined : w } as Partial<Mark>) : null;
+    if (groupMarks.length) groupUpdate(patch);
+    else if (sel && patch(sel)) dispatch({ type: "update", id: sel.id, patch: patch(sel)! });
   };
 
   /** Fill, dashes, opacity and text alignment: for the next marks, and the selected one. */
@@ -621,10 +627,19 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   ];
   // Controls follow what they would change: the tool in hand, or the selected mark.
   const showColors = (tool !== "select" && tool !== "retext") || !!selColor || groupMarks.some((m) => "color" in m);
-  const showStroke = sel ? STROKED.includes(sel.kind) : STROKED.includes(tool as Mark["kind"]);
+  const showStroke = sel ? SIZED.includes(sel.kind) : SIZED.includes(tool);
   const showSize = sel ? sel.kind === "text" : tool === "text" || tool === "date";
   const curColor = selColor ?? color;
-  const curStroke = sel && "width" in sel && sel.kind !== "text" ? sel.width : stroke;
+  // A highlighter stroke is wider than its button's size (see `markerWidth`).
+  const curStroke = !sel
+    ? stroke
+    : isMarker(sel) && "width" in sel
+      ? (STROKES.find((s) => markerWidth(s) === sel.width) ?? sel.width)
+      : MARKUPS.includes(sel.kind)
+        ? ((sel as { weight?: number }).weight ?? MID_WEIGHT)
+        : "width" in sel && sel.kind !== "text"
+          ? sel.width
+          : stroke;
   const curSize = sel?.kind === "text" ? sel.size : textSize;
   const lookKind = sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" ? null : (tool as Mark["kind"]);
   const showFill = !!lookKind && FILLED.includes(lookKind);

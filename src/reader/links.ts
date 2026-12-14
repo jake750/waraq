@@ -1,8 +1,11 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import { pageOf } from "./outline";
 
-/** A link area in PDF user space: either a web/mail address or a page in this document. */
-export type PageLink = { rect: [number, number, number, number]; url?: string; page?: number };
+/**
+ * A link area in PDF user space: a web/mail address or a page in this document, or a sticky
+ * note (`note`, its text: the reader shows it when the note's icon is tapped).
+ */
+export type PageLink = { rect: [number, number, number, number]; url?: string; page?: number; note?: string };
 
 /** Only web and mail links leave the app; anything else (javascript:, file:, app schemes) is dropped. */
 export function safeUrl(raw: unknown): string | null {
@@ -15,14 +18,20 @@ export function safeUrl(raw: unknown): string | null {
   }
 }
 
-type Annot = { subtype?: string; rect?: number[]; url?: string; unsafeUrl?: string; dest?: string | unknown[] | null };
+type Annot = { subtype?: string; rect?: number[]; url?: string; unsafeUrl?: string; dest?: string | unknown[] | null; contents?: string; contentsObj?: { str?: string } };
 
 export async function pageLinks(doc: PDFDocumentProxy, page: PDFPageProxy): Promise<PageLink[]> {
   const annots = (await page.getAnnotations({ intent: "display" })) as Annot[];
   const out: PageLink[] = [];
   for (const a of annots) {
-    if (a.subtype !== "Link" || !a.rect || a.rect.length !== 4) continue;
+    if (!a.rect || a.rect.length !== 4) continue;
     const rect = a.rect as PageLink["rect"];
+    if (a.subtype === "Text") {
+      const note = (a.contentsObj?.str ?? a.contents ?? "").trim();
+      if (note) out.push({ rect, note });
+      continue;
+    }
+    if (a.subtype !== "Link") continue;
     const url = safeUrl(a.url ?? a.unsafeUrl);
     if (url) out.push({ rect, url });
     else if (a.dest) {

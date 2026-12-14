@@ -9,6 +9,8 @@ import { newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 
 /** Our own entry on filled shapes: how strongly the inside is painted (0..1). Other readers ignore it. */
 export const FILL_KEY = "WaraqFill";
+/** A text markup's stroke size (thin or thick; the middle is left out). */
+export const WEIGHT_KEY = "WaraqWeight";
 
 const num = (o: PDFObject | undefined): number | undefined => (o instanceof PDFNumber ? o.asNumber() : undefined);
 const nums = (o: PDFObject | undefined): number[] => (o instanceof PDFArray ? o.asArray().map((x) => num(x) ?? 0) : []);
@@ -101,7 +103,8 @@ export function markOf(d: PDFDict, page: number): Mark | null {
       const rects = quadRects(nums(d.lookup(PDFName.of("QuadPoints"))));
       if (!rects.length) return null;
       const k = kind === "Highlight" ? "highlight" : kind === "Underline" ? "underline" : "strike";
-      return { ...base, kind: k, rects, color, ...(contents ? { text: contents } : {}) };
+      const weight = num(d.lookup(PDFName.of(WEIGHT_KEY)));
+      return { ...base, kind: k, rects, color, ...(contents ? { text: contents } : {}), ...(weight ? { weight } : {}) };
     }
     case "Text":
       return rect.length === 4 ? { ...base, kind: "note", at: [x0, y1], text: contents, color } : null;

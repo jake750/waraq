@@ -50,6 +50,11 @@ export function historyReduce(h: History, a: HistoryAction): History {
       const m = h.present.find((x) => x.id === a.id);
       if (!m) return h;
       const rest = h.present.filter((x) => x.id !== a.id);
+      // An image already under every mark of its page goes one step further back: under the
+      // page's own words. Bringing it forward lifts it out from under them first.
+      const bottom = h.present.find((x) => x.page === m.page) === m;
+      if (m.kind === "image" && a.to === "back" && bottom && !m.behind) return commit(h, h.present.map((x) => (x === m ? { ...m, behind: true } : x)));
+      if (m.kind === "image" && a.to === "front" && m.behind) return commit(h, h.present.map((x) => (x === m ? { ...m, behind: false } : x)));
       const next = a.to === "front" ? [...rest, m] : [m, ...rest];
       return next.every((x, i) => x === h.present[i]) ? h : commit(h, next);
     }

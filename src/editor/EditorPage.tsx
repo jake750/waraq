@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { todayLabel } from "./date";
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
 import PageView from "../reader/PageView";
@@ -6,12 +6,12 @@ import Presence, { EXIT_MS } from "../ui/Presence";
 import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
-import { TEXT_LH, css, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
-import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
+import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { faceOf, fitSize, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
 import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
-import { constrainAngle, erases, hasText, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
+import { constrainAngle, erases, hasText, layersOf, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
 export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date";
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike"];
@@ -317,7 +317,8 @@ function EditorPage(p: Props) {
     // Set like the page: its size, spacing, alignment, ink and the nearest face to its font.
     const { face, bold } = faceOf(await fontIn(para.box));
     const room = roomFor(paras ?? [], para, paragraphRtl(para.text));
-    p.onAdd({ id, page: p.index, kind: "text", at: [room.x, para.at[1]], width: room.w, text: para.text, size: para.size, color: ink, align: para.align, lh: para.lh, cover: para.lines, paper, face, bold });
+    const { size, lh } = await fittedSize(para, face, bold);
+    p.onAdd({ id, page: p.index, kind: "text", at: [room.x, para.at[1]], width: room.w, text: para.text, size, color: ink, align: para.align, lh, cover: para.lines, paper, face, bold });
     p.onSelect(id);
     p.onEdit(id);
   };
@@ -460,7 +461,7 @@ function EditorPage(p: Props) {
     }
     const base = { id: newId(), page: p.index };
     if (d.kind === "sel" && d.rects.length && TEXT_TOOLS.includes(p.tool))
-      p.onAdd({ ...base, kind: p.tool as "highlight", rects: d.rects, text: d.text, color: p.color });
+      p.onAdd({ ...base, kind: p.tool as "highlight", rects: d.rects, text: d.text, color: p.color, ...(p.stroke !== MID_WEIGHT ? { weight: p.stroke } : {}) });
     else if (d.kind === "ink" && d.pts.length) {
       // Drop samples that add nothing (under half a screen pixel off the curve): smaller files, same look.
       const pts = simplify(d.pts, 0.5 / p.scale);
@@ -655,13 +656,16 @@ function EditorPage(p: Props) {
       case "strike":
         body = m.rects.map((r, i) => {
           const s = screenBox(rectPts(r));
-          if (m.kind === "highlight") return <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} fill={css(m.color, 0.4)} className="hl-fill" />;
+          if (m.kind === "highlight") {
+            const b = screenBox(rectPts(highlightBand(r, m.weight)));
+            return <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={css(m.color, 0.4)} className="hl-fill" />;
+          }
           const y = m.kind === "underline" ? r.y + r.h * 0.05 : r.y + r.h * 0.45;
           const [a, b] = [toView([r.x, y]), toView([r.x + r.w, y])];
           return (
             <g key={i}>
               <rect x={s.x} y={s.y} width={s.w} height={s.h} fill="transparent" />
-              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={c} strokeWidth={sw(Math.max(1, r.h * 0.07))} />
+              <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={c} strokeWidth={sw(markupLine(r.h, m.weight))} />
             </g>
           );
         });
@@ -739,7 +743,11 @@ function EditorPage(p: Props) {
       }
       case "image": {
         const s = screenBox(rectPts(m.box));
-        body = <image href={urls.get(m.id)} x={s.x} y={s.y} width={s.w} height={s.h} preserveAspectRatio="none" />;
+        body = m.behind ? (
+          <rect x={s.x} y={s.y} width={s.w} height={s.h} fill="transparent" />
+        ) : (
+          <image href={urls.get(m.id)} x={s.x} y={s.y} width={s.w} height={s.h} preserveAspectRatio="none" />
+        );
         box = s;
         break;
       }
@@ -778,11 +786,82 @@ function EditorPage(p: Props) {
       })()
     : null;
   const texts = p.marks.filter((m): m is Extract<Mark, { kind: "text" }> => m.kind === "text");
+  // Text boxes are HTML over the drawing, so the marks are drawn in layers that keep the order:
+  // the marks under the first text box, then text boxes, then the marks over them, and so on.
+  // An image put under the page's words is drawn below the page instead (see .ed-behind).
+  const layers = layersOf(drawn);
+  const behind = drawn.filter((m): m is Extract<Mark, { kind: "image" }> => m.kind === "image" && !!m.behind);
+  const drawText = (raw: Extract<Mark, { kind: "text" }>) => {
+        const m = shown(raw);
+        const [x, y] = toView(m.at);
+        const family = m.face === "naskh" ? NASKH : undefined;
+        const weight = m.bold ? 700 : undefined;
+        const px = m.size * p.scale;
+        const lh = m.lh ?? TEXT_LH;
+        // The first baseline one size under the top, as in the saved file (see `drawTextBox`).
+        const shift = px - baselineIn(family ?? FONT_UI, weight ?? 400, px, lh * px);
+        const style = {
+          left: x,
+          top: y + shift,
+          width: m.width * p.scale,
+          fontSize: px,
+          color: css(m.color),
+          textAlign: m.align,
+          lineHeight: lh,
+          ...(family ? { fontFamily: family } : {}),
+          ...(weight ? { fontWeight: weight } : {}),
+          // A chosen direction holds for every line (otherwise each line follows its first letter).
+          ...(m.dir ? { direction: m.dir, unicodeBidi: "isolate" as const } : {}),
+          ...(m.cover && !m.text.trim() ? { minHeight: lh * px } : {}),
+        };
+        if (p.editing === m.id)
+          return (
+            <TextEditor
+              key={m.id}
+              style={style}
+              value={m.text}
+              onDone={(text) => {
+                p.onEdit(null);
+                // Emptied: a plain box goes; one made from the page's text stays, so its words stay deleted.
+                if (!text.trim() && !m.cover) p.onRemove(m.id);
+                else if (text !== m.text) p.onUpdate(m.id, { text } as Partial<Mark>);
+              }}
+            />
+          );
+        const sel = p.selected === m.id || inGroup(m.id);
+        const single = p.selected === m.id;
+        return (
+          <div
+            key={m.id}
+            data-tid={m.id}
+            className={`ed-text${selectable ? " grab" : ""}${sel ? " selected" : ""}`}
+            style={style}
+            onPointerDown={(e) => grab(e, raw, null)}
+            onDoubleClick={() => p.onEdit(m.id)}
+          >
+            {m.text}
+            {single && (
+              <>
+                <span className="handle side start" onPointerDown={(e) => grab(e, raw, { side: -1 })} />
+                <span className="handle side end" onPointerDown={(e) => grab(e, raw, { side: 1 })} />
+              </>
+            )}
+          </div>
+        );
+  };
   const note = p.marks.find((m): m is Extract<Mark, { kind: "note" }> => m.kind === "note" && m.id === p.editing);
 
   return (
     <div ref={host} className="ed-page" style={{ width: w, height: h }}>
       {visible && <PageView doc={p.doc} pageNumber={p.index + 1} scale={p.scale} night={false} highlights={NO_HIGHLIGHTS} width={w} height={h} />}
+      {vp && behind.length > 0 && (
+        <svg className="ed-behind" width={w} height={h} aria-hidden>
+          {behind.map((m) => {
+            const b = screenBox(rectPts(m.box));
+            return <image key={m.id} href={urls.get(m.id)} x={b.x} y={b.y} width={b.w} height={b.h} preserveAspectRatio="none" />;
+          })}
+        </svg>
+      )}
       {vp && (
         <div
           className={`ed-overlay tool-${p.tool}`}
@@ -808,7 +887,7 @@ function EditorPage(p: Props) {
                 const s = screenBox(rectPts(hover.box));
                 return <rect className="para-hover" x={s.x - 3} y={s.y - 3} width={s.w + 6} height={s.h + 6} rx={4} />;
               })()}
-            {drawn.map(drawMark)}
+            {layers[0].marks.map(drawMark)}
             {/* Marks just deleted shrink away (not drawn ones: the eraser already hid those). */}
             {ghosts.map((m) => (
               <g key={`gone-${m.id}`} className="mark-leaving" pointerEvents="none">
@@ -841,64 +920,16 @@ function EditorPage(p: Props) {
             {draft?.kind === "shape" &&
               drawMark({ id: "draft", page: p.index, kind: p.tool as "rect", a: draft.a, b: draft.b, color: p.color, width: p.stroke })}
           </svg>
-          {texts.map((raw) => {
-            const m = shown(raw);
-            const [x, y] = toView(m.at);
-            const family = m.face === "naskh" ? NASKH : undefined;
-            const weight = m.bold ? 700 : undefined;
-            const px = m.size * p.scale;
-            const lh = m.lh ?? TEXT_LH;
-            // The first baseline one size under the top, as in the saved file (see `drawTextBox`).
-            const shift = px - baselineIn(family ?? FONT_UI, weight ?? 400, px, lh * px);
-            const style = {
-              left: x,
-              top: y + shift,
-              width: m.width * p.scale,
-              fontSize: px,
-              color: css(m.color),
-              textAlign: m.align,
-              lineHeight: lh,
-              ...(family ? { fontFamily: family } : {}),
-              ...(weight ? { fontWeight: weight } : {}),
-              // A chosen direction holds for every line (otherwise each line follows its first letter).
-              ...(m.dir ? { direction: m.dir, unicodeBidi: "isolate" as const } : {}),
-              ...(m.cover && !m.text.trim() ? { minHeight: lh * px } : {}),
-            };
-            if (p.editing === m.id)
-              return (
-                <TextEditor
-                  key={m.id}
-                  style={style}
-                  value={m.text}
-                  onDone={(text) => {
-                    p.onEdit(null);
-                    // Emptied: a plain box goes; one made from the page's text stays, so its words stay deleted.
-                    if (!text.trim() && !m.cover) p.onRemove(m.id);
-                    else if (text !== m.text) p.onUpdate(m.id, { text } as Partial<Mark>);
-                  }}
-                />
-              );
-            const sel = p.selected === m.id || inGroup(m.id);
-            const single = p.selected === m.id;
-            return (
-              <div
-                key={m.id}
-                data-tid={m.id}
-                className={`ed-text${selectable ? " grab" : ""}${sel ? " selected" : ""}`}
-                style={style}
-                onPointerDown={(e) => grab(e, raw, null)}
-                onDoubleClick={() => p.onEdit(m.id)}
-              >
-                {m.text}
-                {single && (
-                  <>
-                    <span className="handle side start" onPointerDown={(e) => grab(e, raw, { side: -1 })} />
-                    <span className="handle side end" onPointerDown={(e) => grab(e, raw, { side: 1 })} />
-                  </>
-                )}
-              </div>
-            );
-          })}
+          {layers.slice(1).map((l, i) => (
+            <Fragment key={i}>
+              {l.texts.map(drawText)}
+              {l.marks.length > 0 && (
+                <svg className="ed-layer" width={w} height={h}>
+                  {l.marks.map(drawMark)}
+                </svg>
+              )}
+            </Fragment>
+          ))}
           {p.answers?.map((a) => {
             const s = screenBox(rectPts(a.rect));
             return (
@@ -921,6 +952,16 @@ function EditorPage(p: Props) {
             {selMark && p.selBar && draft?.kind !== "live" && p.editing !== selMark.id && <SelBar box={viewBox(selMark)} pageW={w}>{p.selBar}</SelBar>}
             {groupBox && p.selBar && draft?.kind !== "group" && <SelBar box={groupBox} pageW={w}>{p.selBar}</SelBar>}
           </Presence>
+          {/* A selected note shows what it says (the page only shows its icon); a double tap edits it. */}
+          {selMark?.kind === "note" && p.editing !== selMark.id && selMark.text.trim() && (() => {
+            const [x, y] = toView(selMark.at);
+            const nw = noteWidth(w);
+            return (
+              <div className="ed-note ed-note-view" dir="auto" style={{ left: Math.max(8, Math.min(x, w - nw - 8)), top: y + 20 * p.scale + 6, maxWidth: nw, width: "auto" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={() => p.onEdit(selMark.id)}>
+                {selMark.text}
+              </div>
+            );
+          })()}
           {note && <NoteEditor at={toView(note.at)} pageW={w} value={note.text} onDone={(text) => {
             p.onEdit(null);
             if (!text.trim() && !note.text) p.onRemove(note.id);
@@ -1015,6 +1056,24 @@ function TextEditor({ style, value, onDone }: { style: React.CSSProperties; valu
       }}
     />
   );
+}
+
+/** The paragraph's size and spacing in the app's face, measured so its lines fit (see `fitSize`). */
+async function fittedSize(para: Paragraph, face: "sans" | "naskh", bold: boolean): Promise<{ size: number; lh: number }> {
+  try {
+    const font = `${bold ? 700 : 400} ${para.size}px ${face === "naskh" ? NASKH : FONT_UI}`;
+    await document.fonts?.load(font, para.text);
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return { size: para.size, lh: para.lh };
+    ctx.font = font;
+    return fitSize(
+      para.size,
+      para.lh,
+      para.parts.map((t, i) => ({ page: para.lines[i].w - 2, ours: ctx.measureText(t).width })),
+    );
+  } catch {
+    return { size: para.size, lh: para.lh };
+  }
 }
 
 // At most 240px, and never more than ~60% of a narrow (phone) page.

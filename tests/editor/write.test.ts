@@ -169,3 +169,26 @@ test("a chosen direction holds: an Arabic line set left to right starts at the l
   const r = await pageLayout(await openPdf(await writeMarks(await blank(), [text("كلمة قصيرة", 400)], fonts, { flatten: false })), 0);
   expect(Math.max(...r.boxes.map((b) => b.x + b.w))).toBeCloseTo(450, 0);
 });
+
+test("an image under the page's words is drawn before the page's content", async () => {
+  const img = { ...all[all.length - 1], behind: true } as Mark;
+  const out = await writeMarks(await blank(), [img], fonts, { flatten: false });
+  expect(await subtypes(out)).toEqual([]);
+  const page = (await PDFDocument.load(out)).getPage(0);
+  const first = page.node.lookup(PDFName.of("Contents"), PDFArray).lookup(0) as PDFRawStream;
+  expect(new TextDecoder().decode(decodePDFRawStream(first).decode())).toMatch(/^q \/Fm[\w-]+ Do Q$/);
+});
+
+test("a mark with a text box drawn over it goes into the page, so the box stays on top", async () => {
+  const img: Mark = { id: "img", page: 0, kind: "image", box: { x: 40, y: 700, w: 200, h: 80 }, bytes: fx("office/sample.png"), fmt: "png" };
+  expect(await subtypes(await writeMarks(await blank(), [img, text("فوق الصورة")], fonts, { flatten: false }))).toEqual([]);
+  expect(await subtypes(await writeMarks(await blank(), [text("تحت الصورة"), img], fonts, { flatten: false }))).toEqual(["Stamp"]);
+});
+
+test("a thin or thick text markup keeps its size in the file and reads back with it", async () => {
+  const { importAnnots } = await import("../../src/editor/annots");
+  const thin: Mark = { ...base, id: "h", kind: "highlight", rects: [{ x: 50, y: 700, w: 100, h: 14 }], weight: 1.5 };
+  const out = await writeMarks(await blank(), [thin], fonts, { flatten: false });
+  const back = (await importAnnots(out)).marks;
+  expect(back.map((m) => (m as { weight?: number }).weight)).toEqual([1.5]);
+});
