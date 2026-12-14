@@ -181,6 +181,9 @@
 }
 
 .reader-scroll {
+  /* Left to right whatever the UI's language: in a right-to-left scroller, a page zoomed wider
+     than the view spills to the right, where it cannot be scrolled to. Rows set page order. */
+  direction: ltr;
   flex: 1;
   min-width: 0;
   overflow: auto;

@@ -66,6 +66,13 @@ describe("double tap", () => {
     expect(doubleTapScale(0.4, 0.6, 5)).toBeCloseTo(1.5);
     expect(doubleTapScale(3, 3, 5)).toBe(5);
   });
+
+  it("a pinch that ends near or below the page width settles back on it", async () => {
+    const { pinchSettles } = await import("../src/reader/layout");
+    expect(pinchSettles(0.8, 0.85)).toBe("width"); // zoomed out past the width
+    expect(pinchSettles(0.88, 0.85)).toBe("width"); // in and almost all the way out again
+    expect(pinchSettles(1.2, 0.85)).toBe(1.2); // still zoomed in: kept
+  });
 });
 
 describe("detailRegion", () => {

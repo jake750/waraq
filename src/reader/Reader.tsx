@@ -29,7 +29,7 @@ import { loadDocView, loadNightPrefs, saveDocView, saveNightPrefs, type PageTone
 import type { NightOptions } from "./night";
 import ToneMenu from "./ToneMenu";
 import ShortcutsDialog from "./ShortcutsDialog";
-import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, DOUBLE_TAP_MS, type Tap } from "./layout";
+import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
@@ -328,7 +328,14 @@ export default function Reader(p: Props) {
     [scale],
   );
   useEffect(() => () => cancelAnimationFrame(liveFrame.current), []);
-  const commitZoom = useCallback(() => {
+  /** The scale that fits the current row to the view's width. */
+  const widthScaleNow = useCallback(() => {
+    if (!sizes) return scale;
+    const r = Math.max(0, rowOf(current));
+    return rowScales([rows[r]], sizes, "width", 1, { w: box.w - PAD * 2, h: box.h - PAD * 2 }, GAP, view === "spread" ? 2 : 1)[0];
+  }, [sizes, scale, rowOf, current, rows, box, view]);
+  /** `settle`: a finished touch pinch, which springs back to the page width near or below it. */
+  const commitZoom = useCallback((settle = false) => {
     const g = live.current;
     live.current = null;
     cancelAnimationFrame(liveFrame.current);
@@ -342,10 +349,27 @@ export default function Reader(p: Props) {
     if (pagesEl.current) pagesEl.current.style.transform = `scale(${g.f})`;
     const y = g.oy - PAD;
     const at = view === "single" ? { row: rowOf(current), frac: y / (rowHeights[rowOf(current)] || 1) } : rowAt(y, tops, rowHeights);
-    focal.current = { ...at, page: g.page, fx: g.fx, vx: g.vx, vy: g.vy };
-    setManualScale(clampScale(scale * g.f));
+    const next = settle ? pinchSettles(clampScale(scale * g.f), widthScaleNow()) : clampScale(scale * g.f);
+    // Back at the width the page sits in the middle again: keep only the height under the fingers.
+    focal.current = { ...at, page: next === "width" ? undefined : g.page, fx: g.fx, vx: g.vx, vy: g.vy };
+    if (next === "width" && fit === "width") {
+      // Nothing to lay out again: the picture of the pages springs back to its own size.
+      focal.current = null;
+      const pages = pagesEl.current;
+      if (pages) {
+        pages.style.transition = `transform ${DOUBLE_TAP_ANIM_MS}ms var(--ease-out)`;
+        pages.style.transform = "";
+        setTimeout(() => {
+          pages.style.transition = "";
+          pages.classList.remove("zooming");
+        }, DOUBLE_TAP_ANIM_MS);
+      }
+      return;
+    }
+    if (next === "width") return setFit("width");
+    setManualScale(next);
     setFit(null);
-  }, [scale, view, rowOf, current, rowHeights, tops]);
+  }, [scale, view, rowOf, current, rowHeights, tops, widthScaleNow, fit]);
 
   /** Buttons and keys: zoom around the middle of the view. */
   const zoomBy = useCallback(
@@ -488,9 +512,7 @@ export default function Reader(p: Props) {
     const el = scroller.current;
     const pages = pagesEl.current;
     if (!el || !pages || !sizes || zooming.current) return;
-    const r = Math.max(0, rowOf(current));
-    const box1 = { w: box.w - PAD * 2, h: box.h - PAD * 2 };
-    const widthScale = rowScales([rows[r]], sizes, "width", 1, box1, GAP, view === "spread" ? 2 : 1)[0];
+    const widthScale = widthScaleNow();
     const target = doubleTapScale(scale, widthScale, MAX_SCALE);
     const back = target === widthScale;
     const finish = () => {
@@ -549,7 +571,7 @@ export default function Reader(p: Props) {
     pointers.current.delete(e.pointerId);
     if (pinch.current && pointers.current.size < 2) {
       pinch.current = null;
-      commitZoom();
+      commitZoom(true);
     }
   };
 

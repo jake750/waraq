@@ -130,6 +130,15 @@ export function doubleTapScale(scale: number, widthScale: number, max: number): 
   return Math.min(max, Math.max(scale, widthScale) * 2.5);
 }
 
+/**
+ * Where a pinch that ends at `scale` settles: back on the page width when it ends near it (within
+ * 8%) or below it, so zooming in and out again brings the page back to its own size and middle,
+ * not to 97% or 80% of it. A pinch that ends further in keeps its zoom.
+ */
+export function pinchSettles(scale: number, widthScale: number): "width" | number {
+  return scale < widthScale * 1.08 ? "width" : scale;
+}
+
 export type Region = { x: number; y: number; w: number; h: number };
 
 /**
