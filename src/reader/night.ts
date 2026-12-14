@@ -33,6 +33,18 @@ const WARM = [1, 0.9, 0.72];
 /** How much photos are darkened per level, so they don't glare out of a dark page. */
 const PHOTO_DIM = [0.3, 0.14, 0];
 
+/**
+ * The paper and ink a tone gives a plain black-on-white page, as CSS colours: the same tables the
+ * canvas goes through, so the previews in the page-colour menu match the page.
+ */
+export function toneColours(o: NightOptions | false): { paper: string; ink: string } {
+  const rgb = (c: number[]) => `rgb(${c.map((v) => Math.round(v)).join(", ")})`;
+  if (!o) return { paper: rgb([255, 255, 255]), ink: rgb([20, 22, 29]) };
+  if (o.sepia) return { paper: rgb(SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1]), ink: rgb(SEPIA_INK[o.level] ?? SEPIA_INK[1]) };
+  const tint = (v: number) => [0, 1, 2].map((c) => v * (o.warm ? WARM[c] : 1));
+  return { paper: rgb(tint(PAPER)), ink: rgb(tint(INK[o.level] ?? INK[1])) };
+}
+
 const luts = new Map<string, Uint8ClampedArray[]>();
 /** Per-channel tables: a flipped channel value (0..255) → the final value, squeezed into PAPER..INK. */
 export function nightLut(o: NightOptions = DEFAULT_NIGHT): Uint8ClampedArray[] {

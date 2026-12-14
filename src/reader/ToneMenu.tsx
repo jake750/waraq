@@ -1,11 +1,14 @@
 import { useEffect, useRef } from "react";
-import { Check, Coffee, Moon, Sun, SunMoon } from "lucide-react";
+import { Check, Coffee, Moon } from "lucide-react";
 import { useT } from "../i18n";
 import type { PageTone } from "../prefs";
 import { ICON } from "../shell/icons";
+import { toneColours, type NightOptions } from "./night";
 
 type Props = {
   tone: PageTone;
+  /** What the page shows now ("auto", kept from older versions, shows as day or night). */
+  shown: Exclude<PageTone, "auto">;
   level: 0 | 1 | 2;
   warm: boolean;
   sepiaLevel: 0 | 1 | 2;
@@ -16,15 +19,32 @@ type Props = {
   onClose(): void;
 };
 
-/** The page-colour menu under the moon button: day, night, sepia or match the app, and how night looks. */
-export default function ToneMenu({ tone, level, warm, sepiaLevel, onSepiaLevel, onTone, onLevel, onWarm, onClose }: Props) {
+/** A little page in a tone's own paper and ink, so each choice shows what the book will look like. */
+function Swatch({ o }: { o: NightOptions | false }) {
+  const c = toneColours(o);
+  return (
+    <span className="tone-swatch" aria-hidden style={{ background: c.paper }}>
+      {[0, 1, 2].map((i) => (
+        <i key={i} style={{ background: c.ink }} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The page-colour sheet, opened by holding the page-colour button: the three tones as little pages,
+ * then the night settings (text brightness, warm tint) and the paper settings (warmth). Choosing a
+ * night or paper setting also switches the page to that tone.
+ */
+export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, onSepiaLevel, onTone, onLevel, onWarm, onClose }: Props) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
-  const tones: [PageTone, string, typeof Sun][] = [
-    ["day", t.toneDay, Sun],
-    ["night", t.night, Moon],
-    ["sepia", t.sepia, Coffee],
-    ["auto", t.toneAuto, SunMoon],
+  const nightOpts: NightOptions = { level, warm };
+  const sepiaOpts = (l: 0 | 1 | 2): NightOptions => ({ level: l, warm: false, sepia: true });
+  const tones: [Exclude<PageTone, "auto">, string, NightOptions | false][] = [
+    ["day", t.toneDay, false],
+    ["night", t.night, nightOpts],
+    ["sepia", t.sepia, sepiaOpts(sepiaLevel)],
   ];
   const levels: [0 | 1 | 2, string][] = [
     [0, t.nightDim],
@@ -37,6 +57,8 @@ export default function ToneMenu({ tone, level, warm, sepiaLevel, onSepiaLevel, 
     [2, t.sepiaDeep],
   ];
   const nightish = tone === "night" || tone === "auto";
+  // A night setting picked from another tone turns night on ("auto" keeps following the app).
+  const toNight = () => !nightish && onTone("night");
 
   // Focus the chosen tone; Escape or a click outside closes the menu.
   useEffect(() => {
@@ -51,12 +73,16 @@ export default function ToneMenu({ tone, level, warm, sepiaLevel, onSepiaLevel, 
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  // Arrow keys move between the tone items.
+  // Arrow keys move between the tones (across in a row, in reading order).
   const onItemsKey = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const keys = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"];
+    if (!keys.includes(e.key)) return;
     const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
-    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+    if (i < 0) return;
+    const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+    const fwd = e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight");
+    items[(i + (fwd ? 1 : items.length - 1)) % items.length]?.focus();
     e.preventDefault();
   };
 
@@ -64,45 +90,76 @@ export default function ToneMenu({ tone, level, warm, sepiaLevel, onSepiaLevel, 
     <>
       <div className="tone-scrim" onClick={onClose} />
       <div ref={ref} className="tone-menu" role="menu" aria-label={t.pageTone} onKeyDown={onItemsKey}>
-        {tones.map(([v, label, Icon]) => (
-          <button key={v} role="menuitemradio" aria-checked={tone === v} className="tone-item" onClick={() => onTone(v)}>
-            <Icon size={ICON.md} aria-hidden />
-            <span>{label}</span>
-            {tone === v && <Check size={ICON.sm} className="tone-check" aria-hidden />}
-          </button>
-        ))}
-        {nightish && (
-          <div className="tone-night">
-            <span className="field-label" id="tone-level">
-              {t.nightText}
-            </span>
-            <div className="segmented" role="group" aria-labelledby="tone-level">
-              {levels.map(([v, label]) => (
-                <button key={v} aria-pressed={level === v} onClick={() => onLevel(v)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <label className="check">
-              <input type="checkbox" checked={warm} onChange={(e) => onWarm(e.target.checked)} />
-              <span>{t.nightWarm}</span>
-            </label>
+        <div className="tone-tones">
+          {tones.map(([v, label, o]) => (
+            <button key={v} role="menuitemradio" aria-checked={shown === v} className="tone-item" onClick={() => onTone(v)}>
+              <Swatch o={o} />
+              <span>{label}</span>
+              {shown === v && <Check size={ICON.sm} className="tone-check" aria-hidden />}
+            </button>
+          ))}
+        </div>
+
+        <section className="tone-night" data-on={nightish || undefined} aria-labelledby="tone-night-h">
+          <h3 id="tone-night-h">
+            <Moon size={ICON.sm} aria-hidden />
+            {t.night}
+          </h3>
+          <span className="field-label" id="tone-level">
+            {t.nightText}
+          </span>
+          <div className="segmented" role="group" aria-labelledby="tone-level">
+            {levels.map(([v, label]) => (
+              <button
+                key={v}
+                aria-pressed={nightish && level === v}
+                onClick={() => {
+                  onLevel(v);
+                  toNight();
+                }}
+              >
+                <Swatch o={{ level: v, warm }} />
+                {label}
+              </button>
+            ))}
           </div>
-        )}
-        {tone === "sepia" && (
-          <div className="tone-night">
-            <span className="field-label" id="tone-warmth">
-              {t.sepiaWarmth}
-            </span>
-            <div className="segmented" role="group" aria-labelledby="tone-warmth">
-              {warmths.map(([v, label]) => (
-                <button key={v} aria-pressed={sepiaLevel === v} onClick={() => onSepiaLevel(v)}>
-                  {label}
-                </button>
-              ))}
-            </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={warm}
+              onChange={(e) => {
+                onWarm(e.target.checked);
+                toNight();
+              }}
+            />
+            <span>{t.nightWarm}</span>
+          </label>
+        </section>
+
+        <section className="tone-night" data-on={tone === "sepia" || undefined} aria-labelledby="tone-sepia-h">
+          <h3 id="tone-sepia-h">
+            <Coffee size={ICON.sm} aria-hidden />
+            {t.sepia}
+          </h3>
+          <span className="field-label" id="tone-warmth">
+            {t.sepiaWarmth}
+          </span>
+          <div className="segmented" role="group" aria-labelledby="tone-warmth">
+            {warmths.map(([v, label]) => (
+              <button
+                key={v}
+                aria-pressed={tone === "sepia" && sepiaLevel === v}
+                onClick={() => {
+                  onSepiaLevel(v);
+                  if (tone !== "sepia") onTone("sepia");
+                }}
+              >
+                <Swatch o={sepiaOpts(v)} />
+                {label}
+              </button>
+            ))}
           </div>
-        )}
+        </section>
       </div>
     </>
   );

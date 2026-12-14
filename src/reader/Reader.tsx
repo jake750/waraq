@@ -760,6 +760,7 @@ export default function Reader(p: Props) {
             <Presence show={toneMenu}>
               <ToneMenu
                 tone={tone}
+                shown={shown}
                 level={level}
                 warm={warm}
                 sepiaLevel={sepiaLevel}

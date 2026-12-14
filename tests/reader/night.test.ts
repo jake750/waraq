@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { darkAreas, isDarkPage, nightOffThread, nightPixels, joinTiles, paperColor, paperLike, quadsBox, samplePixels, whiten, type NightOptions } from "../../src/reader/night";
+import { darkAreas, isDarkPage, nightOffThread, nightPixels, joinTiles, paperColor, paperLike, quadsBox, samplePixels, toneColours, whiten, type NightOptions } from "../../src/reader/night";
 
 const px = (rgb: number[], o?: NightOptions) => {
   const d = new Uint8ClampedArray([...rgb, 255]);
@@ -288,5 +288,21 @@ describe("short dark labels", () => {
     for (const [x, y] of [[44, 50], [130, 43], [100, 58], [128, 50], [57, 50], [215, 58]]) expect(at(x, y), `${x},${y}`).toBe(40);
     expect(at(52, 50)).toBe(250);
     expect(at(10, 10)).toBe(18);
+  });
+});
+
+describe("toneColours", () => {
+  // The menu previews must show what the page becomes: white paper and black ink through the tables.
+  const rgb = (c: number[]) => `rgb(${c.join(", ")})`;
+  it.each<NightOptions>([
+    { level: 0, warm: false },
+    { level: 2, warm: true },
+    { level: 1, warm: false, sepia: true },
+    { level: 2, warm: false, sepia: true },
+  ])("matches the recoloured page for %o", (o) => {
+    expect(toneColours(o)).toEqual({ paper: rgb(px([255, 255, 255], o)), ink: rgb(px([0, 0, 0], o)) });
+  });
+  it("is plain paper and ink with no tone", () => {
+    expect(toneColours(false).paper).toBe("rgb(255, 255, 255)");
   });
 });
