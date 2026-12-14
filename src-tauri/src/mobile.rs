@@ -57,6 +57,13 @@ pub async fn html_to_pdf(app: &tauri::AppHandle, html_path: String, out_path: St
     Ok(())
 }
 
+/// Opens the system print screen for a PDF (a content:// URI or a path in the app's files).
+#[tauri::command]
+pub async fn android_print(app: tauri::AppHandle, uri: String, name: String) -> Result<(), String> {
+    let _: Value = call(&app, "printPdf", serde_json::json!({ "uri": uri, "name": name })).await?;
+    Ok(())
+}
+
 /// Moves a finished file from the app cache into Downloads/Waraq.
 #[tauri::command]
 pub async fn android_save_to_downloads(app: tauri::AppHandle, path: String, name: String, mime: String) -> Result<Saved, String> {

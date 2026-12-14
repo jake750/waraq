@@ -1114,9 +1114,6 @@ kbd {
   .reader-bar .reader-name {
     display: none;
   }
-  .reader-bar .more-md {
-    display: block;
-  }
 }
 
 /* Reader panel → Info: label above value, one row each. */
@@ -1138,4 +1135,35 @@ kbd {
   margin: var(--sp-0-5) 0 0;
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
+}
+
+/* Printing: the pages drawn by print.ts are all that prints; on screen they never show. */
+.print-sheet {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 0;
+  }
+  body > :not(.print-sheet) {
+    display: none !important;
+  }
+  .print-sheet {
+    display: block;
+  }
+  .print-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    block-size: 100vh;
+    overflow: hidden;
+    break-after: page;
+  }
+  .print-page:last-child {
+    break-after: auto;
+  }
+  .print-page img {
+    max-inline-size: 100%;
+    max-block-size: 100%;
+  }
 }

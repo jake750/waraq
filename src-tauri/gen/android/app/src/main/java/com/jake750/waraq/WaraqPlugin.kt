@@ -6,8 +6,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
 import android.print.PdfPrinter
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -268,6 +275,45 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /** Prints an HTML file to a PDF file with the system WebView (correct Arabic shaping, real text). */
+  /** Opens the system print screen for a PDF (a content:// URI or a file path), as it is. */
+  @Command
+  fun printPdf(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val src = args.getString("uri") ?: return invoke.reject("bad-input")
+    val name = args.getString("name") ?: "Waraq"
+    val uri = if (src.startsWith("/")) Uri.fromFile(File(src)) else Uri.parse(src)
+    activity.runOnUiThread {
+      try {
+        val pm = activity.getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager
+        pm.print(name, PdfFileAdapter(uri, name), null)
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject("engine-failed")
+      }
+    }
+  }
+
+  /** Hands the print service the PDF's own bytes: the printer gets the file exactly as it is. */
+  private inner class PdfFileAdapter(private val uri: Uri, private val name: String) : PrintDocumentAdapter() {
+    override fun onLayout(old: PrintAttributes?, new: PrintAttributes?, cancel: CancellationSignal?, cb: LayoutResultCallback, extras: Bundle?) {
+      if (cancel?.isCanceled == true) return cb.onLayoutCancelled()
+      cb.onLayoutFinished(PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true)
+    }
+
+    override fun onWrite(pages: Array<out PageRange>?, dest: ParcelFileDescriptor, cancel: CancellationSignal?, cb: WriteResultCallback) {
+      Thread {
+        try {
+          activity.contentResolver.openInputStream(uri)!!.use { input ->
+            java.io.FileOutputStream(dest.fileDescriptor).use { input.copyTo(it) }
+          }
+          if (cancel?.isCanceled == true) cb.onWriteCancelled() else cb.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+        } catch (e: Exception) {
+          cb.onWriteFailed(e.message)
+        }
+      }.start()
+    }
+  }
+
   @Command
   fun htmlToPdf(invoke: Invoke) {
     val args = invoke.getArgs()

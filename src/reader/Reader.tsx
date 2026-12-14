@@ -16,7 +16,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
@@ -69,6 +69,8 @@ type Props = {
   onConvert?(): void;
   /** Hands the file to another app (Android). */
   onShare?(): void;
+  /** Prints the document. */
+  onPrint?(): void;
   /** Highlight rectangles per 1-based page. */
   highlights?: Map<number, HighlightRect[]>;
   /** Page to jump to when it changes (e.g. current search match). */
@@ -434,7 +436,7 @@ export default function Reader(p: Props) {
   }, [setFull]);
 
   // Keyboard (desktop). Arrow keys follow the reading direction.
-  const { onFind, onClose } = p;
+  const { onFind, onClose, onPrint } = p;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
@@ -448,6 +450,7 @@ export default function Reader(p: Props) {
       else if (mod && e.key === "-") zoomBy(1 / ZOOM_STEP);
       else if (mod && e.key === "0") setFit("width");
       else if (mod && e.key.toLowerCase() === "f") onFind?.();
+      else if (mod && e.code === "KeyP" && onPrint) onPrint();
       else if (e.key === "ArrowRight") step(rtl ? -1 : 1);
       else if (e.key === "ArrowLeft") step(rtl ? 1 : -1);
       else if (e.key === "Home") goTo(1);
@@ -466,7 +469,7 @@ export default function Reader(p: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, full, keysHelp, shown, secret, pickNight, setFull]);
+  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, onPrint, full, keysHelp, shown, secret, pickNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -673,11 +676,18 @@ export default function Reader(p: Props) {
   };
   const endReveal = useCallback(() => setReveal(null), []);
   const showSecret = useCallback(() => setSecret(true), [setSecret]);
-  // Phones fold these into the ⋯ menu; wider screens show them as buttons (.desk-only).
+  // The ⋯ menu: phones and upright tablets fold full screen, share and convert into it (wider
+  // screens show them as buttons, .fold-md); printing lives there on every screen.
+  const folded = window.matchMedia?.("(max-width: 1023px)").matches ?? false;
   const more: MoreItem[] = [
-    { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
-    ...(p.onShare ? [{ label: t.share, icon: Share2, run: p.onShare }] : []),
-    ...(p.onConvert ? [{ label: t.convertThis, icon: FileOutput, run: p.onConvert }] : []),
+    ...(p.onPrint ? [{ label: t.print, icon: Printer, run: p.onPrint }] : []),
+    ...(folded
+      ? [
+          { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
+          ...(p.onShare ? [{ label: t.share, icon: Share2, run: p.onShare }] : []),
+          ...(p.onConvert ? [{ label: t.convertThis, icon: FileOutput, run: p.onConvert }] : []),
+        ]
+      : []),
   ];
 
   return (
@@ -865,7 +875,7 @@ export default function Reader(p: Props) {
               <FileOutput size={ICON.md} />
             </button>
           )}
-          <div className="tone-wrap phone-only more-md">
+          <div className="tone-wrap">
             <button
               className="icon-btn"
               aria-haspopup="menu"

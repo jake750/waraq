@@ -28,6 +28,7 @@ type Props = {
   onEdit?(): void;
   onConvert?(): void;
   onShare?(): void;
+  onPrint?(): void;
 };
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
@@ -173,6 +174,7 @@ export default function ReaderScreen(p: Props) {
         onEdit={p.onEdit}
         onConvert={p.onConvert}
         onShare={p.onShare}
+        onPrint={p.onPrint}
         highlights={highlights}
         focus={focus}
         panel={(a) => {

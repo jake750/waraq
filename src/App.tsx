@@ -6,6 +6,7 @@ import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import ReaderScreen from "./reader/ReaderScreen";
+import { printDocument } from "./reader/print";
 import { displayName, docKey, keepAccess, pickFiles, readDocument, resolveName, type DocRef } from "./files/docRef";
 import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
@@ -481,6 +482,13 @@ export default function App() {
               const skipped = await conv.add([open.ref]);
               if (skipped.length) showToast(skippedText(t, skipped));
               go("convert");
+            }}
+            onPrint={() => {
+              showToast(t.printPreparing);
+              printDocument(open.doc, open.ref, open.name).then(
+                () => showToast(null),
+                () => showToast(t.printFailed),
+              );
             }}
             onShare={
               open.ref.kind === "uri"

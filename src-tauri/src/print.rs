@@ -46,6 +46,14 @@ pub fn check_print_paths(work: &std::path::Path, html: &str, out: &str) -> Resul
     Ok((html, out))
 }
 
+/// The print dialog for what the window shows (the reader's pages laid out for print). The
+/// webview on macOS has no working `window.print()`; Windows and Android use the page's own.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn print_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|e| e.to_string())
+}
+
 #[cfg(windows)]
 #[tauri::command]
 pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: String, opts: PrintOpts) -> Result<(), String> {

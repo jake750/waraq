@@ -77,6 +77,9 @@ pub fn run() {
             mobile::android_persist,
             mobile::android_recent_copy,
             mobile::android_immersive,
+            mobile::android_print,
+            #[cfg(target_os = "macos")]
+            print::print_window,
             mobile::android_install_apk,
             #[cfg(target_os = "android")]
             update::latest_release,
