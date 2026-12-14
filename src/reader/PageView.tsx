@@ -38,7 +38,13 @@ const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2);
 const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
 // Largest bitmap for a whole page. Zoomed in past it, the page is drawn softer and the part in view
 // is drawn sharp over it (the detail canvas): a deep zoom costs about a screenful, not a giant bitmap.
-const MAX_PIXELS = coarse ? 3e6 : 8e6;
+const MAX_PIXELS = coarse ? 4e6 : 8e6;
+/**
+ * A whole-page picture this sharp needs no sharp part over it. On touch screens that is a bit
+ * under the device ratio: a tablet's page at the screen width then fits MAX_PIXELS and is drawn
+ * once, instead of twice and again after every scroll (which made tablets sluggish).
+ */
+const sharpEnough = () => (coarse ? Math.min(pixelRatio(), 1.35) : pixelRatio()) - 0.01;
 /** Largest bitmap for the sharp part in view (a screenful and a margin around it). */
 const DETAIL_PIXELS = coarse ? 5e6 : 12e6;
 /** How far past the view, as a share of it on every side, the sharp part reaches. */
@@ -133,7 +139,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     const sc = pageEl?.closest(".reader-scroll");
     // Not while a zoom gesture scales the pages: their boxes are a picture then.
     if (!b || !pageEl || !sc || pageEl.closest(".zooming")) return;
-    if (b.ratio >= pixelRatio() - 0.01) return dropDetail();
+    if (b.ratio >= sharpEnough()) return dropDetail();
     const pr = pageEl.getBoundingClientRect();
     // The page was resized and its new picture isn't drawn yet: that drawing calls back here.
     if (!pr.width || Math.abs(pr.width - b.width) > 1) return;
@@ -201,7 +207,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     let id: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
       const b = base.current;
-      if (!detail.current && !(b && b.ratio < pixelRatio() - 0.01)) return;
+      if (!detail.current && !(b && b.ratio < sharpEnough())) return;
       clearTimeout(id);
       id = setTimeout(refreshDetail, DETAIL_SETTLE_MS);
     };
