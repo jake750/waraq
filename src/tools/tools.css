@@ -325,3 +325,24 @@
   font-weight: 700;
   white-space: nowrap;
 }
+
+/* Crop: the first page, with the part that stays outlined. */
+.crop-preview {
+  position: relative;
+  inline-size: fit-content;
+  margin: var(--sp-3) auto;
+  line-height: 0;
+}
+.crop-keep {
+  position: absolute;
+  border: 2px dashed var(--accent);
+  box-shadow: 0 0 0 999px var(--scrim);
+  pointer-events: none;
+}
+.crop-preview {
+  overflow: hidden;
+}
+.crop-preview canvas {
+  inline-size: 100%;
+  block-size: 100%;
+}

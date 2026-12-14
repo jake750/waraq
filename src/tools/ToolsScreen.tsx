@@ -27,6 +27,7 @@ import {
   X,
   LockKeyhole,
   Droplet,
+  Crop,
   PanelTopBottomDashed,
   Eye,
   EyeOff,
@@ -45,6 +46,8 @@ import { compressPdf, type Reencode } from "./compress";
 import { numberPages, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
+import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
+import { pageCanvas } from "../pdf/pageCanvas";
 import PdfThumb from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
@@ -56,7 +59,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -99,6 +102,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <Watermark fail={fail} />
       ) : tool === "headerFooter" ? (
         <HeaderFooterTool fail={fail} />
+      ) : tool === "crop" ? (
+        <CropTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -112,6 +117,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       protect: t.toolProtect,
       watermark: t.toolWatermark,
       headerFooter: t.toolHeaderFooter,
+      crop: t.toolCrop,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -149,6 +155,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["organize", t.toolOrganize, t.toolOrganizeSub, <LayoutGrid size={ICON.md} />],
         ["merge", t.toolMerge, t.toolMergeSub, <FileStack size={ICON.md} />],
         ["split", t.toolSplit, t.toolSplitSub, <Scissors size={ICON.md} />],
+        ["crop", t.toolCrop, t.toolCropSub, <Crop size={ICON.md} />],
       ],
     ],
     [t.toolsGroupSize, [["compress", t.toolCompress, t.toolCompressSub, <Minimize2 size={ICON.md} />]]],
@@ -726,6 +733,108 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.cleanBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Crop ----------
+
+/** Each page's empty margins, from a small rendering of it. */
+async function findMargins(doc: PDFDocumentProxy, onPage: (i: number) => void): Promise<Margins[]> {
+  const out: Margins[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    onPage(i);
+    const page = await doc.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 240 / base.width });
+    const c = pageCanvas();
+    c.width = Math.ceil(vp.width);
+    c.height = Math.ceil(vp.height);
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvas: c, canvasContext: ctx, viewport: vp } as never).promise;
+    out.push(emptyMargins(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height));
+    page.cleanup();
+  }
+  return out;
+}
+
+function CropTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [src, setSrc] = useState<Source | null>(null);
+  const [auto, setAuto] = useState(true);
+  const [even, setEven] = useState(0.06);
+  const [found, setFound] = useState<Margins[] | null>(null);
+  // Page 1's width over its height, so the preview box is the page's own shape.
+  const [ratio, setRatio] = useState(0.75);
+  const [progress, setProgress] = useState("");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!src)
+    return (
+      <Pick
+        label={t.choosePdf}
+        multiple={false}
+        onPicked={async (r) => {
+          if (!r[0]) return;
+          try {
+            const s = await loadSource(r[0]);
+            const vp = (await s.doc.getPage(1)).getViewport({ scale: 1 });
+            setRatio(vp.width / vp.height);
+            setSrc(s);
+            setFound(await findMargins(s.doc, (i) => setProgress(t.cropReading(i, s.doc.numPages))));
+            setProgress("");
+          } catch (e) {
+            fail(e);
+          }
+        }}
+      />
+    );
+  const evenM: Margins = { top: even, right: even, bottom: even, left: even };
+  const first = auto ? (found?.[0] ?? NO_MARGINS) : evenM;
+  const pct = (v: number) => `${v * 100}%`;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={src.name} /></span>
+      </p>
+      <div className="segmented">
+        <button aria-pressed={auto} onClick={() => setAuto(true)}>
+          {t.cropAuto}
+        </button>
+        <button aria-pressed={!auto} onClick={() => setAuto(false)}>
+          {t.cropEven}
+        </button>
+      </div>
+      <p className="settings-hint">{auto ? t.cropAutoHint : t.cropEvenHint}</p>
+      {!auto && (
+        <label className="field">
+          <span className="field-label">{t.cropAmount(Math.round(even * 100))}</span>
+          <input type="range" min={0} max={0.25} step={0.01} value={even} onChange={(e) => setEven(Number(e.target.value))} />
+        </label>
+      )}
+      {/* Page 1 with what stays outlined; the rest is dimmed. */}
+      <div className="crop-preview">
+        <PdfThumb doc={src.doc} index={0} width={Math.round(240 * ratio)} height={240} fitBox />
+        <span className="crop-keep" style={{ top: pct(first.top), right: pct(first.right), bottom: pct(first.bottom), left: pct(first.left) }} />
+      </div>
+      {progress && <p className="settings-hint" role="status">{progress}</p>}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy || (auto && !found)}
+          onClick={() =>
+            run(async () => {
+              const out = await cropPdf(src.bytes, (i) => (auto ? (found?.[i] ?? null) : evenM));
+              setSaved([await saveOutput(out, suffixName(src.name, "cropped"), folderOf(src.ref), "application/pdf")]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.cropBtn}
         </button>
       </div>
     </>
