@@ -24,13 +24,17 @@ export function setPdfAssetBase(base: string): void {
   assetBase = base;
 }
 
-/** Opens a PDF. Page 1 is loaded eagerly so a broken file fails here, not later in the viewer. */
-export async function openPdf(bytes: Uint8Array, password?: string): Promise<PDFDocumentProxy> {
+/**
+ * Opens a PDF. Page 1 is loaded eagerly so a broken file fails here, not later in the viewer.
+ * `fontNames`: keep each font's own name (`commonObjs.get(id).name`), which the editor matches.
+ */
+export async function openPdf(bytes: Uint8Array, password?: string, opts: { fontNames?: boolean } = {}): Promise<PDFDocumentProxy> {
   // pdf.js takes ownership of the buffer; copy so the caller can retry (e.g. with a password).
   const task = getDocument({
     data: bytes.slice(),
     password,
     verbosity: 0,
+    ...(opts.fontNames && { fontExtraProperties: true }),
     ...(assetBase && {
       wasmUrl: `${assetBase}wasm/`,
       cMapUrl: `${assetBase}cmaps/`,

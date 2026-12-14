@@ -35,6 +35,7 @@ import { setFullscreen } from "./fullscreen";
 import "./reader.css";
 import Presence, { EXIT_MS } from "../ui/Presence";
 import { ICON } from "../shell/icons";
+import FileName from "../ui/FileName";
 
 export type ViewMode = "continuous" | "single" | "spread";
 type Size = { w: number; h: number };
@@ -640,7 +641,7 @@ export default function Reader(p: Props) {
           )}
         </div>
         <span className="reader-name" title={p.name}>
-          {p.name}
+          <FileName name={p.name} />
         </span>
         <div className="tone-wrap page-chip-wrap phone-only">
           <button

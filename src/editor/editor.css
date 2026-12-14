@@ -735,7 +735,6 @@
   background: var(--paper);
   font: inherit;
   font-weight: 700;
-  letter-spacing: 0.04em;
   padding: var(--sp-1-5) var(--sp-3-5);
   cursor: pointer;
 }
@@ -759,4 +758,15 @@
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+
+/* Stamp lettering is spaced like a rubber stamp, in English only: spacing breaks Arabic joins. */
+:root[lang="en"] .ed-stamp-menu button {
+  letter-spacing: 0.04em;
+}
+
+/* Right, centre, left, justify: one set of buttons in screen order. */
+.ed-aligns {
+  display: inline-flex;
+  gap: var(--sp-0-5);
 }

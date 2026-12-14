@@ -13,6 +13,7 @@ import { useState, type CSSProperties } from "react";
 import "./convert.css";
 import { ICON } from "../shell/icons";
 import ScreenHeader from "../shell/ScreenHeader";
+import FileName from "../ui/FileName";
 
 const LABEL: Record<Target, string> = { pdf: "PDF", docx: "DOCX", txt: "TXT", md: "Markdown", html: "HTML", png: "PNG", jpg: "JPG" };
 const ALL_TARGETS: Target[] = ["pdf", "docx", "txt", "md", "html", "png", "jpg"];
@@ -236,7 +237,7 @@ function JobRow({
       </span>
       <span className="job-text">
         <span className="job-name" title={job.name}>
-          {job.inputs.length > 1 ? `${job.name} + ${job.inputs.length - 1}` : job.name}
+          {job.inputs.length > 1 ? `${job.name} + ${job.inputs.length - 1}` : <FileName name={job.name} />}
         </span>
         <span className="job-meta" role={job.state === "error" ? "alert" : undefined}>
           {job.inputs.length > 1 && <>{t.imagesCount(job.inputs.length)} · </>}

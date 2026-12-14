@@ -13,6 +13,7 @@ export const CREDITS: { name: string; license: string; pkg?: string }[] = [
   { name: "cfb", license: "Apache-2.0", pkg: "cfb" },
   { name: "Lucide", license: "ISC", pkg: "lucide-react" },
   { name: "IBM Plex Sans Arabic", license: "OFL-1.1", pkg: "@fontsource/ibm-plex-sans-arabic" },
+  { name: "Noto Naskh Arabic", license: "OFL-1.1", pkg: "@fontsource/noto-naskh-arabic" },
   // Downloaded on request (desktop), not shipped in the installer.
   { name: "LibreOffice", license: "MPL-2.0" },
 ];

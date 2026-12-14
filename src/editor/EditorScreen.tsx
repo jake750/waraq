@@ -3,6 +3,9 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { PDFDocument } from "pdf-lib";
 import {
   AlignCenter,
+  AlignJustify,
+  PilcrowLeft,
+  PilcrowRight,
   AlignLeft,
   AlignRight,
   BoxSelect,
@@ -56,6 +59,7 @@ import { COLORS, css, hexOf, newId, rgbOf, type Mark, type Rgb } from "./marks";
 import { duplicateMark, fitBox, moveMark } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { writeMarks } from "./write";
+import { paragraphRtl } from "./bidi";
 import { importAnnots } from "./annots";
 import { editorFonts } from "./fonts";
 import EditorPage, { TEXT_TOOLS, markerWidth, type Tool } from "./EditorPage";
@@ -66,6 +70,7 @@ import { STAMPS, STAMP_COLORS, renderStamp } from "./stamps";
 import { todayLabel } from "./date";
 import "./editor.css";
 import { ICON } from "../shell/icons";
+import FileName from "../ui/FileName";
 
 /** `pdf`: `bytes` already parsed by pdf-lib (the opener checks them), used once instead of a new parse. */
 export type EditSource = { ref: DocRef; name: string; bytes: Uint8Array; pdf?: PDFDocument };
@@ -123,8 +128,7 @@ const STROKED: Mark["kind"][] = ["ink", "rect", "ellipse", "line", "arrow"];
 const FILLED: Mark["kind"][] = ["rect", "ellipse"];
 const FILLS = [0, 0.25, 1];
 const OPACITIES = [1, 0.6, 0.3];
-const ALIGNS = ["start", "center", "end"] as const;
-type Align = (typeof ALIGNS)[number];
+type Align = "start" | "center" | "end" | "justify";
 const next = <T,>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length];
 /** A see-through ink stroke is the highlighter pen's: its thickness buttons stand for wider strokes. */
 const isMarker = (m: Mark | null) => m?.kind === "ink" && (m.opacity ?? 1) < 1 && m.width >= 8;
@@ -172,6 +176,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [dash, setDash] = useState(false);
   const [opacity, setOpacity] = useState(1);
   const [align, setAlign] = useState<Align>("start");
+  /** Writing direction for new text boxes (null: from what is typed). */
+  const [textDir, setTextDir] = useState<"rtl" | "ltr" | null>(null);
   const [signing, setSigning] = useState(false);
   const [saveAsk, setSaveAsk] = useState(false);
   const [flatten, setFlatten] = useState(false);
@@ -224,7 +230,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     (async () => {
       // Annotations already in the file become marks; the editor shows and saves the file without them.
       const imp = await importAnnots(src.bytes, takeParsed(src));
-      d = await openPdf(imp.bytes.slice());
+      d = await openPdf(imp.bytes.slice(), undefined, { fontNames: true });
       // Every page starts at page 1's size; each page reports its own once it comes near the screen
       // (asking pdf.js for every page up front cost a round trip per page before anything showed).
       const v = (await d.getPage(1)).getViewport({ scale: 1 });
@@ -424,7 +430,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     let out: Mark = m;
     if (m.kind === "rect" || m.kind === "ellipse") out = { ...m, fill, dash, opacity };
     else if (m.kind === "line" || m.kind === "arrow" || (m.kind === "ink" && m.opacity === undefined)) out = { ...m, dash, opacity };
-    else if (m.kind === "text") out = { ...m, align };
+    // A box made from the page's text keeps the paragraph's own alignment.
+    else if (m.kind === "text" && !m.cover) out = { ...m, align, ...(textDir ? { dir: textDir } : {}) };
     dispatch({ type: "add", mark: out });
   });
 
@@ -578,7 +585,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const save = async () => {
     setBusy(true);
     try {
-      const fonts = await editorFonts();
+      const fonts = await editorFonts(marks);
       let out = base.current;
       const changed = Object.keys(values).length > 0;
       if (changed || (flatten && fields.length)) out = await fillFields(out, values, fonts, { flatten });
@@ -628,7 +635,18 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const curOpacity = sel && STROKED.includes(sel.kind) ? ((sel as { opacity?: number }).opacity ?? 1) : opacity;
   const curAlign: Align = sel?.kind === "text" ? sel.align : align;
   const rtl = document.documentElement.dir === "rtl";
-  const AlignIcon = curAlign === "center" ? AlignCenter : (curAlign === "start") !== rtl ? AlignLeft : AlignRight;
+  // Alignment is offered by side (right, centre, left, justify) and stored relative to the box's
+  // direction (start/end), so a box keeps its side when its words change.
+  const boxRtl = sel?.kind === "text" ? (sel.dir ? sel.dir === "rtl" : sel.text.trim() ? paragraphRtl(sel.text) : rtl) : textDir ? textDir === "rtl" : rtl;
+  const side = curAlign === "start" ? (boxRtl ? "right" : "left") : curAlign === "end" ? (boxRtl ? "left" : "right") : curAlign;
+  const bySide = (s: "right" | "left"): Align => ((s === "right") === boxRtl ? "start" : "end");
+  const chooseDir = (d: "rtl" | "ltr") => {
+    // The text stays on the side it was on: start and end swap with the direction.
+    const keep: Align | undefined = curAlign === "start" || curAlign === "end" ? (((d === "rtl") === boxRtl) ? curAlign : curAlign === "start" ? "end" : "start") : undefined;
+    setTextDir(d);
+    if (keep) setAlign(keep);
+    if (sel?.kind === "text") dispatch({ type: "update", id: sel.id, patch: { dir: d, ...(keep ? { align: keep } : {}) } as Partial<Mark> });
+  };
 
   const scrollToPage = (page: number) => {
     const el = scroller.current;
@@ -716,8 +734,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         <button className="icon-btn" onClick={leave} title={t.close} aria-label={t.close}>
           <X size={ICON.md} />
         </button>
-        <div className="ed-title" dir="auto">
-          {src.name}
+        <div className="ed-title">
+          <FileName name={src.name} />
         </div>
         <div className="ed-bar-end">
           <button className="icon-btn" onClick={() => setZoom((z) => clampZoom(z / 1.25))} disabled={zoom <= ZOOM_MIN} title={t.zoomOut} aria-label={t.zoomOut}>
@@ -872,9 +890,38 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 </>
               )}
               {showAlign && (
-                <button className="icon-btn" onClick={() => chooseLook({ align: next(ALIGNS, curAlign) })} title={t.edAlign[curAlign]} aria-label={t.edAlign[curAlign]}>
-                  <AlignIcon size={ICON.md} />
-                </button>
+                <>
+                  <button
+                    className="icon-btn"
+                    onClick={() => chooseDir(boxRtl ? "ltr" : "rtl")}
+                    title={t.edDir[boxRtl ? "rtl" : "ltr"]}
+                    aria-label={t.edDir[boxRtl ? "rtl" : "ltr"]}
+                  >
+                    {boxRtl ? <PilcrowLeft size={ICON.md} /> : <PilcrowRight size={ICON.md} />}
+                  </button>
+                  {/* In screen order, whatever the UI's direction: left is on the left. */}
+                  <span className="ed-aligns" role="group" aria-label={t.edAlign.start} dir="ltr">
+                    {(
+                      [
+                        ["left", AlignLeft, t.edAlignLeft],
+                        ["center", AlignCenter, t.edAlign.center],
+                        ["right", AlignRight, t.edAlignRight],
+                        ["justify", AlignJustify, t.edJustifyHint],
+                      ] as const
+                    ).map(([s, Icon, label]) => (
+                      <button
+                        key={s}
+                        className="icon-btn"
+                        aria-pressed={side === s}
+                        onClick={() => chooseLook({ align: s === "left" || s === "right" ? bySide(s) : s })}
+                        title={label}
+                        aria-label={label}
+                      >
+                        <Icon size={ICON.md} />
+                      </button>
+                    ))}
+                  </span>
+                </>
               )}
             </div>
           </>

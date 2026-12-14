@@ -73,11 +73,6 @@
   --link-wash-night: rgba(130, 165, 255, 0.2);
   --mark-selected-bg: rgba(47, 95, 224, 0.1);
   --mark-selected-line: rgba(47, 95, 224, 0.5);
-  /* Home quick actions: one hue each, so convert, edit, merge and compress read apart. */
-  --cat-convert: #2f6fd6;
-  --cat-edit: #b5651d;
-  --cat-merge: #2e8b57;
-  --cat-compress: #8a4fc1;
   --scrim: rgba(8, 10, 18, 0.4);
   /* Toasts: a dark slip in light mode, a raised dark slip in dark mode (never a white flash). */
   --toast-bg: #1d2130;

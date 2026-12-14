@@ -85,7 +85,7 @@
 }
 .page-chip b {
   color: var(--text);
-  font-weight: 700;
+  font-weight: 600;
 }
 .page-chip[aria-expanded="true"] {
   background: var(--accent-soft);

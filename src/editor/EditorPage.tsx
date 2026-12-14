@@ -7,7 +7,9 @@ import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
 import { TEXT_LH, css, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
-import { inkAndPaper, paragraphAt, paragraphsOf, type Paragraph } from "./paragraphs";
+import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, type Paragraph } from "./paragraphs";
+import "@fontsource/noto-naskh-arabic/400.css";
+import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, hasText, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
 export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date";
@@ -97,6 +99,31 @@ function stretch(r: Rect, k: number, at: Pt, keep: boolean): Rect {
 }
 
 const coarse = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
+const NASKH = '"Noto Naskh Arabic", serif';
+const FONT_UI = '"IBM Plex Sans Arabic", sans-serif';
+const baselines = new Map<string, number>();
+/**
+ * Where a line's baseline sits under its top in the browser, for a font, size and line height
+ * (half the leading plus the ascent). Estimated until the font has loaded.
+ */
+function baselineIn(family: string, weight: number, px: number, lineH: number): number {
+  const font = `${weight} ${px}px ${family}`;
+  const key = `${font}|${lineH}`;
+  const known = baselines.get(key);
+  if (known !== undefined) return known;
+  const ctx = document.createElement("canvas").getContext("2d");
+  let a = px * 0.9;
+  let d = px * 0.3;
+  if (ctx) {
+    ctx.font = font;
+    const m = ctx.measureText("");
+    if (m.fontBoundingBoxAscent) [a, d] = [m.fontBoundingBoxAscent, m.fontBoundingBoxDescent];
+  }
+  const v = (lineH - (a + d)) / 2 + a;
+  if (document.fonts?.check(font)) baselines.set(key, v);
+  return v;
+}
 
 /** One page in the editor: the rendered page with its marks drawn over it, and the pointer tools. */
 export default memo(EditorPage);
@@ -255,7 +282,28 @@ function EditorPage(p: Props) {
   };
 
   /** "Edit text": the paragraph at `at` becomes a text box over its own lines, ready to type in. */
-  const retextAt = (at: Pt) => {
+  /** The name of the font most of an area's text is set in ("" when the page hasn't loaded it yet). */
+  const fontIn = async (box: Rect): Promise<string> => {
+    if (!page) return "";
+    try {
+      const tc = await page.getTextContent();
+      const count = new Map<string, number>();
+      for (const it of tc.items) {
+        if (!("str" in it) || !it.str.trim()) continue;
+        const [x, y] = [it.transform[4], it.transform[5]];
+        if (x >= box.x - 2 && x <= box.x + box.w + 2 && y >= box.y - 2 && y <= box.y + box.h + 2) count.set(it.fontName, (count.get(it.fontName) ?? 0) + it.str.length);
+      }
+      const top = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+      // Fonts reach `commonObjs` while the page is drawn (the result is cached by pdf.js).
+      if (top && !page.commonObjs.has(top)) await page.getOperatorList();
+      const font = top && page.commonObjs.has(top) ? (page.commonObjs.get(top) as { name?: string }) : null;
+      return font?.name ?? "";
+    } catch {
+      return "";
+    }
+  };
+
+  const retextAt = async (at: Pt) => {
     const para = paras && paragraphAt(paras, at);
     // A paragraph already turned into a box is picked up by its box, not made again.
     if (!para || p.marks.some((m) => m.kind === "text" && m.cover?.some((r) => overlaps(r, para.lines[0])))) {
@@ -265,7 +313,9 @@ function EditorPage(p: Props) {
     const id = newId();
     const { ink, paper } = colours(para.box);
     setHover(null);
-    p.onAdd({ id, page: p.index, kind: "text", at: para.at, width: para.box.w, text: para.text, size: para.size, color: ink, align: para.align, lh: para.lh, cover: para.lines, paper });
+    // Set like the page: its size, spacing, alignment, ink and the nearest face to its font.
+    const { face, bold } = faceOf(await fontIn(para.box));
+    p.onAdd({ id, page: p.index, kind: "text", at: para.at, width: para.box.w, text: para.text, size: para.size, color: ink, align: para.align, lh: para.lh, cover: para.lines, paper, face, bold });
     p.onSelect(id);
     p.onEdit(id);
   };
@@ -792,7 +842,26 @@ function EditorPage(p: Props) {
           {texts.map((raw) => {
             const m = shown(raw);
             const [x, y] = toView(m.at);
-            const style = { left: x, top: y, width: m.width * p.scale, fontSize: m.size * p.scale, color: css(m.color), textAlign: m.align, ...(m.lh ? { lineHeight: m.lh } : {}), ...(m.cover && !m.text.trim() ? { minHeight: m.size * (m.lh ?? TEXT_LH) * p.scale } : {}) };
+            const family = m.face === "naskh" ? NASKH : undefined;
+            const weight = m.bold ? 700 : undefined;
+            const px = m.size * p.scale;
+            const lh = m.lh ?? TEXT_LH;
+            // The first baseline one size under the top, as in the saved file (see `drawTextBox`).
+            const shift = px - baselineIn(family ?? FONT_UI, weight ?? 400, px, lh * px);
+            const style = {
+              left: x,
+              top: y + shift,
+              width: m.width * p.scale,
+              fontSize: px,
+              color: css(m.color),
+              textAlign: m.align,
+              lineHeight: lh,
+              ...(family ? { fontFamily: family } : {}),
+              ...(weight ? { fontWeight: weight } : {}),
+              // A chosen direction holds for every line (otherwise each line follows its first letter).
+              ...(m.dir ? { direction: m.dir, unicodeBidi: "isolate" as const } : {}),
+              ...(m.cover && !m.text.trim() ? { minHeight: lh * px } : {}),
+            };
             if (p.editing === m.id)
               return (
                 <TextEditor
@@ -915,9 +984,18 @@ function TextEditor({ style, value, onDone }: { style: React.CSSProperties; valu
   useFocus(ref);
   useEffect(() => {
     const el = ref.current!;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    // A book face may still be loading: measure again once it is in.
+    let live = true;
+    void document.fonts?.ready.then(() => live && fit());
+    return () => {
+      live = false;
+    };
+  }, [text, style.fontFamily, style.fontSize]);
   return (
     <textarea
       ref={ref}

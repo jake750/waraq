@@ -7,6 +7,7 @@ import type { RecentItem } from "../files/recent";
 import { ago } from "./time";
 import { ICON } from "./icons";
 import Illustration from "./Illustration";
+import FileName from "../ui/FileName";
 
 type Props = { items: RecentItem[]; onOpen(item: RecentItem): void; onRemove(item: RecentItem): void };
 
@@ -104,7 +105,7 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
               <span className="recent-text">
                 <span className="recent-name">
                   {item.locked && <Lock size={ICON.sm} className="recent-lock" aria-label={t.recentLocked} />}
-                  {item.name}
+                  <FileName name={item.name} />
                 </span>
                 <span className="recent-meta">
                   {[folder, t.recentPage(item.lastPage), when(item.openedAt)].filter(Boolean).join(" · ")}

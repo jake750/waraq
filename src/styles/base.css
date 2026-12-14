@@ -27,7 +27,7 @@ body {
 h1,
 h2,
 h3 {
-  font-weight: 700;
+  font-weight: 600;
   /* Room for Arabic marks (tashkeel) above and below. */
   line-height: var(--lh-heading);
   text-wrap: balance;

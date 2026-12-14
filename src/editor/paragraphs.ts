@@ -2,7 +2,7 @@
 // each line sits (to paint over the original), its size, line spacing and alignment.
 
 import type { PageLayout } from "../text/search";
-import type { Pt, Rect, Rgb } from "./marks";
+import type { Face, Pt, Rect, Rgb } from "./marks";
 
 export type Paragraph = {
   text: string;
@@ -14,7 +14,7 @@ export type Paragraph = {
   lh: number;
   /** Top-left corner for a text box whose first baseline sits where the paragraph's does. */
   at: Pt;
-  align: "start" | "center" | "end";
+  align: "start" | "center" | "end" | "justify";
 };
 
 type Line = { text: string; x0: number; x1: number; base: number; size: number };
@@ -71,17 +71,20 @@ export function paragraphsOf(layout: PageLayout): Paragraph[] {
     const text = g.map((l) => l.text).join(" ");
     // Centred: every line's middle at the same place while the edges differ (titles, verses).
     const mids = g.map((l) => (l.x0 + l.x1) / 2);
+    // Justified: every line but the last reaches both edges.
+    const full = (l: Line) => l.x0 - x0 < size * 0.4 && x1 - l.x1 < size * 0.4;
+    const justified = g.length > 1 && g.slice(0, -1).every(full);
     const centred = g.length > 1 && g.some((l) => x1 - l.x1 > size && l.x0 - x0 > size) && Math.max(...mids) - Math.min(...mids) < size * 0.5;
     return {
       text,
       lines,
-      box: { x: x0 - 1, y: lo, w: x1 - x0 + 2, h: hi - lo },
+      box: { x: x0, y: lo, w: x1 - x0, h: hi - lo },
       size: Math.round(size * 10) / 10,
       lh: Math.round(lh * 100) / 100,
       // The text box puts its first baseline one size under its top (see `drawTextBox`).
       at: [x0, g[0].base + size],
       // "start" is the paragraph's own side: the right for Arabic, the left for English.
-      align: centred ? "center" : "start",
+      align: centred ? "center" : justified ? "justify" : "start",
     };
   });
 }
@@ -104,9 +107,21 @@ export function inkAndPaper(px: Uint8ClampedArray): { paper: Rgb; ink: Rgb } {
   let best = 0;
   let most = -1;
   for (const [k, n] of counts) if (n > most) [best, most] = [k, n];
-  const paper: [number, number, number] = [((best >> 10) & 31) * 8 + 4, ((best >> 5) & 31) * 8 + 4, (best & 31) * 8 + 4];
+  // The paper is the exact mean of the commonest colour's pixels, not the middle of its bucket:
+  // a cover off by even 3/255 shows on white paper.
+  const pap = [0, 0, 0];
+  let pn = 0;
   const sum = [0, 0, 0];
   let n = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    if ((((px[i] >> 3) << 10) | ((px[i + 1] >> 3) << 5) | (px[i + 2] >> 3)) === best) {
+      pap[0] += px[i];
+      pap[1] += px[i + 1];
+      pap[2] += px[i + 2];
+      pn++;
+    }
+  }
+  const paper = pap.map((v) => v / pn);
   for (let i = 0; i < px.length; i += 4) {
     const d = Math.abs(px[i] - paper[0]) + Math.abs(px[i + 1] - paper[1]) + Math.abs(px[i + 2] - paper[2]);
     if (d < 240) continue; // antialiased edges are a mix of ink and paper
@@ -115,9 +130,20 @@ export function inkAndPaper(px: Uint8ClampedArray): { paper: Rgb; ink: Rgb } {
     sum[2] += px[i + 2];
     n++;
   }
-  const to = (v: number) => Math.round((v / 255) * 100) / 100;
+  const to = (v: number) => Math.round(v) / 255;
   return {
-    paper: paper.map((v) => to(Math.min(255, v))) as Rgb,
+    paper: paper.map(to) as Rgb,
     ink: n ? (sum.map((v) => to(v / n)) as Rgb) : [0, 0, 0],
   };
+}
+
+/**
+ * The face and weight closest to a PDF font, from its name (e.g. "ABCDEF+NotoNaskhArabic-Bold"):
+ * naskh for the book faces Arabic documents use (and serif Latin), the app's sans otherwise.
+ */
+export function faceOf(fontName: string): { face: Face; bold: boolean } {
+  const n = fontName.replace(/^[A-Z]{6}\+/, "");
+  const naskh = /naskh|traditional|amiri|lotus|badr|scheherazade|times|serif(?!.*sans)|georgia|garamond|cambria|book|mudir|yakout|mohanad|typesetting|simplified|decotype|kufi(?!.*sans)|majalla|aldhabi|uthman|quran/i.test(n);
+  const bold = /bold|black|heavy|semibold|demi|,b(?:old)?$|-b$/i.test(n);
+  return { face: naskh ? "naskh" : "sans", bold };
 }

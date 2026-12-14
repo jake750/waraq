@@ -22,13 +22,36 @@ export type Mark = Base &
     | { kind: "note"; at: Pt; text: string; color: Rgb }
     /**
      * `at` = top-left of the box; lines wrap at `width`; `lh` = line spacing × size (1.45 when missing).
-     * A box made from the page's own text ("Edit text") paints `cover` in `paper` over the original lines.
+     * A box made from the page's own text ("Edit text") takes the original glyphs under `cover` off
+     * the page and paints `cover` in `paper`; `face` and `bold` follow the page's font.
      */
-    | { kind: "text"; at: Pt; width: number; text: string; size: number; color: Rgb; align: "start" | "center" | "end"; lh?: number; cover?: Rect[]; paper?: Rgb }
+    | {
+        kind: "text";
+        at: Pt;
+        width: number;
+        text: string;
+        size: number;
+        color: Rgb;
+        align: "start" | "center" | "end" | "justify";
+        lh?: number;
+        cover?: Rect[];
+        paper?: Rgb;
+        face?: Face;
+        bold?: boolean;
+        /** Writing direction; missing = from the text (its first letter). */
+        dir?: "rtl" | "ltr";
+      }
     | { kind: "image"; box: Rect; bytes: Uint8Array; fmt: "png" | "jpg" }
   );
 
 export type MarkKind = Mark["kind"];
+
+/** Typefaces a text box can use: the app's sans (default) or a naskh, like most Arabic books. */
+export type Face = "sans" | "naskh";
+/** The extra font files a text box needs beyond the default regular sans (null: none). */
+export type FaceKey = "sans-bold" | "naskh" | "naskh-bold";
+export const faceKey = (m: { face?: Face; bold?: boolean }): FaceKey | null =>
+  m.face === "naskh" ? (m.bold ? "naskh-bold" : "naskh") : m.bold ? "sans-bold" : null;
 
 export const COLORS: Record<string, Rgb> = {
   yellow: [1, 0.85, 0.2],

@@ -47,6 +47,7 @@ import "./tools.css";
 import { ICON } from "../shell/icons";
 import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
+import FileName from "../ui/FileName";
 
 export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
@@ -432,7 +433,7 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
           <li key={f.id} data-flip={f.id} className="job merge-row">
             <span className="job-icon">{i + 1}</span>
             <span className="job-text">
-              <span className="job-name">{f.name}</span>
+              <span className="job-name"><FileName name={f.name} /></span>
             </span>
             <span className="job-actions">
               <button className="icon-btn" aria-label={t.moveUp} title={t.moveUp} disabled={i === 0} onClick={() => move(i, -1)}>
@@ -494,7 +495,7 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
   return (
     <>
       <p className="tool-file">
-        <span className="job-name">{src.name}</span> · {t.pagesTotal(src.doc.numPages)}
+        <span className="job-name"><FileName name={src.name} /></span> · {t.pagesTotal(src.doc.numPages)}
       </p>
       <div className="split-modes" role="radiogroup">
         {(
@@ -572,7 +573,7 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
   return (
     <>
       <p className="tool-file">
-        <span className="job-name">{file.name}</span>
+        <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <div className="segmented compress-presets">
         {(
@@ -640,7 +641,7 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
   return (
     <>
       <p className="tool-file">
-        <span className="job-name">{file.name}</span>
+        <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <div className="pref">
         <span className="field-label">{t.numPos}</span>
@@ -690,7 +691,7 @@ function Clean({ fail }: { fail(e: unknown): void }) {
   return (
     <>
       <p className="tool-file">
-        <span className="job-name">{file.name}</span>
+        <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <p className="settings-hint">{t.cleanHint}</p>
       <div className="convert-actions">

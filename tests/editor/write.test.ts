@@ -4,7 +4,7 @@ import { PDFDocument, PDFName, PDFArray, PDFDict, PDFRawStream, decodePDFRawStre
 import { writeMarks, type EditorFonts } from "../../src/editor/write";
 import type { Mark } from "../../src/editor/marks";
 import { openPdf } from "../../src/pdf/openPdf";
-import { pageText } from "../../src/text/search";
+import { pageLayout, pageText } from "../../src/text/search";
 import { fx, withOrientation } from "../helpers";
 
 const woff = (s: string) => new Uint8Array(readFileSync(`node_modules/@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-${s}-400-normal.woff`));
@@ -129,4 +129,43 @@ test("a box made from the page's text paints over the original lines in the pape
   const src = raw.map((s) => (s instanceof PDFRawStream ? new TextDecoder().decode(decodePDFRawStream(s).decode()) : "")).join("\n");
   expect(src).toMatch(/1 0\.98 0\.9 rg/);
   expect(src).toMatch(/1 0 0 1 48 730 cm[\s\S]*300 22 l[\s\S]*\bf\b/);
+});
+
+test("a justified box fills every line but the last to the box width", async () => {
+  const words = "الكتاب صديق لا يمل يفتح لك أبوابه كلما عدت إليه ويعطيك من علمه بلا حساب";
+  const out = await writeMarks(await blank(), [{ ...text(words, 160), align: "justify" }], fonts, { flatten: false });
+  const l = await pageLayout(await openPdf(out), 0);
+  const lines = l.text.split("\n");
+  expect(lines.length).toBeGreaterThan(2);
+  expect(lines.join(" ")).toBe(words);
+  // Each line's span: all but the last reach both edges of the box (50 .. 210).
+  let k = 0;
+  const spans = lines.map((ln) => {
+    const bs = l.boxes.slice(k, k + ln.length).filter((b) => b.w > 0);
+    k += ln.length + 1;
+    return [Math.min(...bs.map((b) => b.x)), Math.max(...bs.map((b) => b.x + b.w))];
+  });
+  for (const [a, b] of spans.slice(0, -1)) {
+    expect(a).toBeCloseTo(50, 0);
+    expect(b).toBeCloseTo(210, 0);
+  }
+});
+
+test("a box made from the page's text takes the old words off the page", async () => {
+  const pdf = await PDFDocument.create();
+  const helv = await pdf.embedFont("Helvetica");
+  const p = pdf.addPage([600, 800]);
+  p.drawText("Old words here", { x: 50, y: 700, size: 16, font: helv });
+  p.drawText("Untouched line", { x: 50, y: 600, size: 16, font: helv });
+  const m = { ...text("New words"), at: [50, 716] as [number, number], cover: [{ x: 48, y: 695, w: 200, h: 22 }] };
+  const out = await writeMarks(await pdf.save(), [m], fonts, { flatten: false });
+  expect(await pageText(await openPdf(out), 0)).toBe("New words\nUntouched line");
+});
+
+test("a chosen direction holds: an Arabic line set left to right starts at the left", async () => {
+  const m = { ...text("كلمة قصيرة", 400), dir: "ltr" as const };
+  const l = await pageLayout(await openPdf(await writeMarks(await blank(), [m], fonts, { flatten: false })), 0);
+  expect(Math.min(...l.boxes.filter((b) => b.w > 0).map((b) => b.x))).toBeCloseTo(50, 0);
+  const r = await pageLayout(await openPdf(await writeMarks(await blank(), [text("كلمة قصيرة", 400)], fonts, { flatten: false })), 0);
+  expect(Math.max(...r.boxes.map((b) => b.x + b.w))).toBeCloseTo(450, 0);
 });

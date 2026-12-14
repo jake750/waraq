@@ -83,7 +83,7 @@
 }
 
 .tool-title {
-  font-weight: 700;
+  font-weight: 600;
   font-size: var(--fs-lg);
 }
 
@@ -213,7 +213,7 @@
 }
 
 .merge-row .job-icon {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-2);
 }
 

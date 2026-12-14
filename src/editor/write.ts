@@ -24,9 +24,12 @@ import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
 import { smoothCurve } from "./geometry";
 import { FILL_KEY } from "./annots";
-import { TEXT_LH, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { TEXT_LH, faceKey, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { removePageText } from "./unprint";
 
-export type EditorFonts = { arabic: Uint8Array; latin: Uint8Array };
+export type FontPair = { arabic: Uint8Array; latin: Uint8Array };
+/** The default fonts, plus the extra faces text boxes ask for (a missing one falls back to the default). */
+export type EditorFonts = FontPair & { faces?: Partial<Record<FaceKey, FontPair>> };
 export type WriteOpts = { flatten: boolean };
 
 const f = (n: number) => (Math.round(n * 100) / 100).toString();
@@ -196,10 +199,62 @@ function isolate(pdf: PDFDocument, page: PDFPage) {
   page.node.set(PDFName.of("Contents"), arr);
 }
 
-export type Fonts = { arabic: PDFFont; latin: PDFFont; hasAr(cp: number): boolean; hasLat(cp: number): boolean };
+/** The part of a fontkit font used to draw glyph outlines. */
+type Fk = {
+  unitsPerEm: number;
+  hasGlyphForCodePoint(cp: number): boolean;
+  layout(text: string): {
+    glyphs: { path: { commands: { command: string; args: number[] }[] } }[];
+    positions: { xAdvance: number; xOffset: number; yOffset: number }[];
+    advanceWidth: number;
+  };
+};
+
+/**
+ * Fonts for drawing text. With `outline`, text is drawn as those fonts' glyph outlines (book faces
+ * that don't survive font subsetting), over an invisible copy in `arabic`/`latin` for search and copy.
+ */
+export type Fonts = { arabic: PDFFont; latin: PDFFont; hasAr(cp: number): boolean; hasLat(cp: number): boolean; outline?: { arabic: Fk; latin: Fk } };
+
+/** `base` with its look taken from `pair`, drawn as outlines. */
+export async function outlineFonts(base: Fonts, pair: FontPair): Promise<Fonts> {
+  const fontkit = (await import("@pdf-lib/fontkit")).default;
+  const ar = fontkit.create(pair.arabic as never) as unknown as Fk;
+  const lat = fontkit.create(pair.latin as never) as unknown as Fk;
+  return { ...base, hasAr: (cp) => ar.hasGlyphForCodePoint(cp), hasLat: (cp) => lat.hasGlyphForCodePoint(cp), outline: { arabic: ar, latin: lat } };
+}
+
+type Piece = { text: string; font: PDFFont; rtl: boolean; fk?: Fk };
+
+const pieceWidth = (p: Piece, text: string, size: number) =>
+  p.fk ? (p.fk.layout(text).advanceWidth * size) / p.fk.unitsPerEm : p.font.widthOfTextAtSize(text, size);
+
+const n2 = (v: number) => Math.round(v * 100) / 100;
+/** `text` in `fk` as one SVG path, y pointing down (as pdf-lib's drawSvgPath wants), in font units. */
+function glyphPath(fk: Fk, text: string): string {
+  const run = fk.layout(text);
+  let pen = 0;
+  const out: string[] = [];
+  run.glyphs.forEach((g, i) => {
+    const pos = run.positions[i];
+    const ox = pen + pos.xOffset;
+    const oy = pos.yOffset;
+    const pt = (x: number, y: number) => `${n2(ox + x)} ${n2(-(oy + y))}`;
+    for (const c of g.path.commands) {
+      const a = c.args;
+      if (c.command === "moveTo") out.push(`M${pt(a[0], a[1])}`);
+      else if (c.command === "lineTo") out.push(`L${pt(a[0], a[1])}`);
+      else if (c.command === "quadraticCurveTo") out.push(`Q${pt(a[0], a[1])} ${pt(a[2], a[3])}`);
+      else if (c.command === "bezierCurveTo") out.push(`C${pt(a[0], a[1])} ${pt(a[2], a[3])} ${pt(a[4], a[5])}`);
+      else if (c.command === "closePath") out.push("Z");
+    }
+    pen += pos.xAdvance;
+  });
+  return out.join("");
+}
 
 /** Embeds both editor fonts (subset) into `pdf`. */
-export async function embedFonts(pdf: PDFDocument, fonts: EditorFonts): Promise<Fonts> {
+export async function embedFonts(pdf: PDFDocument, fonts: FontPair): Promise<Fonts> {
   // fontkit is ~half the editor chunk: load it only when a file is actually written.
   const fontkit = (await import("@pdf-lib/fontkit")).default;
   pdf.registerFontkit(fontkit);
@@ -214,35 +269,49 @@ export async function embedFonts(pdf: PDFDocument, fonts: EditorFonts): Promise<
 }
 
 /** One visual run split into pieces drawable with a single font, in visual order. */
-function pieces(run: { text: string; rtl: boolean }, fonts: Fonts): { text: string; font: PDFFont }[] {
-  const out: { text: string; font: PDFFont }[] = [];
+function pieces(run: { text: string; rtl: boolean }, fonts: Fonts): Piece[] {
+  const out: Piece[] = [];
   for (const ch of run.text) {
     const cp = ch.codePointAt(0)!;
     const ar = /[֐-ࣿיִ-﷿ﹰ-﻿]/.test(ch) || (run.rtl && fonts.hasAr(cp)) || !fonts.hasLat(cp);
     const font = ar ? fonts.arabic : fonts.latin;
     const last = out[out.length - 1];
     if (last && last.font === font) last.text += ch;
-    else out.push({ text: ch, font });
+    else out.push({ text: ch, font, rtl: run.rtl, fk: fonts.outline && (ar ? fonts.outline.arabic : fonts.outline.latin) });
   }
   return run.rtl ? out.reverse() : out;
 }
 
 export function lineLayout(line: string, rtlPara: boolean, size: number, fonts: Fonts) {
   const ps = visualRuns(line, rtlPara ? "rtl" : "ltr").flatMap((r) => pieces(r, fonts));
-  const widths = ps.map((p) => p.font.widthOfTextAtSize(p.text, size));
+  const widths = ps.map((p) => pieceWidth(p, p.text, size));
   return { ps, widths, width: widths.reduce((a, b) => a + b, 0) };
 }
 
 export function wrap(text: string, width: number, size: number, fonts: Fonts, rtl: boolean): string[] {
+  // A line's width is its words' widths plus its spaces: each word is shaped once, not every
+  // longer line again (book faces are slow to shape).
+  const seen = new Map<string, number>();
+  const wordW = (w: string) => {
+    let v = seen.get(w);
+    if (v === undefined) seen.set(w, (v = lineLayout(w, rtl, size, fonts).width));
+    return v;
+  };
+  const space = lineLayout(" ", rtl, size, fonts).width;
   const lines: string[] = [];
   for (const para of text.split("\n")) {
     let cur = "";
+    let curW = 0;
     for (const word of para.split(" ")) {
-      const next = cur ? `${cur} ${word}` : word;
-      if (cur && lineLayout(next, rtl, size, fonts).width > width) {
+      const w = wordW(word);
+      if (cur && curW + space + w > width) {
         lines.push(cur);
         cur = word;
-      } else cur = next;
+        curW = w;
+      } else {
+        curW = cur ? curW + space + w : w;
+        cur = cur ? `${cur} ${word}` : word;
+      }
     }
     lines.push(cur);
   }
@@ -257,19 +326,46 @@ function drawTextBox(page: PDFPage, m: Extract<Mark, { kind: "text" }>, fonts: F
   const lh = m.size * (m.lh ?? TEXT_LH);
   let row = 0;
   for (const para of m.text.split("\n")) {
-    const rtl = paragraphRtl(para);
-    for (const line of wrap(para, m.width, m.size, fonts, rtl)) {
+    const rtl = m.dir ? m.dir === "rtl" : paragraphRtl(para);
+    const lines = wrap(para, m.width, m.size, fonts, rtl);
+    lines.forEach((line, li) => {
       const { ps, widths, width } = lineLayout(line, rtl, m.size, fonts);
-      const start = m.align === "center" ? (m.width - width) / 2 : (m.align === "start") === rtl ? m.width - width : 0;
+      // Justified: every line but a paragraph's last fills the width, the room shared by its spaces.
+      const spaces = m.align === "justify" && li < lines.length - 1 ? ps.reduce((n, p) => n + (p.text.match(/ /g)?.length ?? 0), 0) : 0;
+      const extra = spaces ? Math.max(0, m.width - width) / spaces : 0;
+      const start = extra ? 0 : m.align === "center" ? (m.width - width) / 2 : (m.align !== "end") === rtl ? m.width - width : 0;
       let lx = Math.max(0, start);
       const ly = row * lh + m.size;
-      ps.forEach((p, i) => {
+      const rotate = degrees(page.getRotation().angle);
+      const draw = (text: string, p: Piece) => {
         const [x, y] = at(lx, ly);
-        page.drawText(p.text, { x, y, size: m.size, font: p.font, color: rgb(...m.color), rotate: degrees(page.getRotation().angle) });
-        lx += widths[i];
+        if (!text.trim()) return;
+        if (!p.fk) {
+          page.drawText(text, { x, y, size: m.size, font: p.font, color: rgb(...m.color), rotate });
+          return;
+        }
+        // The outlines carry the look; an invisible copy underneath keeps the words searchable.
+        page.drawText(text, { x, y, size: m.size, font: p.font, opacity: 0, rotate });
+        page.drawSvgPath(glyphPath(p.fk, text), { x, y, scale: m.size / p.fk.unitsPerEm, color: rgb(...m.color), rotate });
+      };
+      ps.forEach((p, i) => {
+        if (!extra) {
+          draw(p.text, p);
+          lx += widths[i];
+          return;
+        }
+        // Word by word in visual order (a right-to-left piece's words run right to left).
+        const words = p.text.split(" ");
+        if (p.rtl) words.reverse();
+        const space = pieceWidth(p, " ", m.size) + extra;
+        words.forEach((wd, k) => {
+          draw(wd, p);
+          lx += wd ? pieceWidth(p, wd, m.size) : 0;
+          if (k < words.length - 1) lx += space;
+        });
       });
       row++;
-    }
+    });
   }
 }
 
@@ -277,8 +373,26 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
   const pdf = await loadPdf(input.slice());
   const ctx = pdf.context;
   const pages = pdf.getPages();
-  let loaded: Fonts | undefined;
-  const textFonts = async (): Promise<Fonts> => (loaded ??= await embedFonts(pdf, fonts));
+  const loaded = new Map<string, Promise<Fonts>>();
+  const textFonts = (key: FaceKey | null = null): Promise<Fonts> => {
+    const pair = (key && fonts.faces?.[key]) || fonts;
+    const k = pair === fonts ? "base" : key!;
+    let p = loaded.get(k);
+    // Naskh faces are drawn as outlines over the default fonts (subsetting breaks their glyphs).
+    if (!p) loaded.set(k, (p = k.startsWith("naskh") ? textFonts(null).then((base) => outlineFonts(base, pair)) : embedFonts(pdf, pair)));
+    return p;
+  };
+
+  // "Edit text": the page's own glyphs under each box made from them go first, before anything is drawn.
+  const covers = new Map<number, Rect[]>();
+  for (const m of marks) if (m.kind === "text" && m.cover?.length && pages[m.page]) covers.set(m.page, [...(covers.get(m.page) ?? []), ...m.cover]);
+  for (const [i, areas] of covers) {
+    try {
+      removePageText(pdf, pages[i], areas);
+    } catch {
+      // A content stream we can't follow keeps its text; the cover still hides it.
+    }
+  }
   const isolated = new Set<number>();
   const prepare = (i: number) => {
     if (!isolated.has(i)) isolate(pdf, pages[i]);
@@ -292,7 +406,7 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       prepare(m.page);
       // The original text it replaces, painted over in the paper's colour.
       for (const r of m.cover ?? []) page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: rgb(...(m.paper ?? [1, 1, 1])) });
-      drawTextBox(page, m, await textFonts());
+      drawTextBox(page, m, await textFonts(faceKey(m)));
       continue;
     }
     const { subtype, ap, entries } = describe(m);

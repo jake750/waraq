@@ -1,4 +1,4 @@
-import { inkAndPaper, paragraphAt, paragraphsOf } from "../../src/editor/paragraphs";
+import { faceOf, inkAndPaper, paragraphAt, paragraphsOf } from "../../src/editor/paragraphs";
 import { buildPageLayout, type GlyphItem } from "../../src/text/search";
 
 const item = (str: string, x: number, w: number, y: number, size = 12): GlyphItem => ({ str, dir: "ltr", width: w, height: size, hasEOL: false, transform: [size, 0, 0, size, x, y] });
@@ -19,7 +19,7 @@ test("lines close together in one size make a paragraph", () => {
   expect(body.size).toBe(12);
   expect(body.lh).toBe(1.25);
   expect(body.lines).toHaveLength(3);
-  expect(body.box.w).toBeCloseTo(202);
+  expect(body.box.w).toBeCloseTo(200);
   // The text box's first baseline (one size under its top) lands on the paragraph's.
   expect(body.at[1] - body.size).toBeCloseTo(720);
   expect(body.align).toBe("start");
@@ -49,11 +49,31 @@ test("paper is the commonest colour, ink the far ones", () => {
   for (let i = 0; i < 10; i++) px.push(200, 20, 20, 255); // red ink
   for (let i = 0; i < 5; i++) px.push(230, 140, 130, 255); // antialiased edge
   const { paper, ink } = inkAndPaper(new Uint8ClampedArray(px));
-  paper.forEach((v, i) => expect(Math.abs(v * 255 - [250, 245, 230][i])).toBeLessThan(5));
-  expect(ink).toEqual([0.78, 0.08, 0.08]);
+  expect(paper.map((v) => Math.round(v * 255))).toEqual([250, 245, 230]);
+  expect(ink.map((v) => Math.round(v * 255))).toEqual([200, 20, 20]);
+});
+
+test("white paper is sampled as pure white, so a cover cannot show", () => {
+  const px: number[] = [];
+  for (let i = 0; i < 90; i++) px.push(255, 255, 255, 255);
+  for (let i = 0; i < 10; i++) px.push(0, 0, 0, 255);
+  expect(inkAndPaper(new Uint8ClampedArray(px)).paper).toEqual([1, 1, 1]);
 });
 
 test("a glyph without a unicode value shows as a mark the user can replace", () => {
   const ps = paragraphsOf(buildPageLayout([item("\u0005", 0, 10, 700), item("ﺍ", 10, 4, 700), item(" ", 14, 4, 700), item("مسب", 18, 30, 700)]));
   expect(ps[0].text).toBe("بسم ا�");
+});
+
+test("lines reaching both edges but the last make a justified paragraph", () => {
+  const ps = paragraphsOf(buildPageLayout([item("one two three four", 50, 200, 700), item("five six seven eight", 50, 200, 685), item("nine", 50, 40, 670)]));
+  expect(ps[0].align).toBe("justify");
+});
+
+test("the face follows the font's name", () => {
+  expect(faceOf("DPBYHJ+Noto Naskh Arabic UI Reg")).toEqual({ face: "naskh", bold: false });
+  expect(faceOf("ABCDEF+TimesNewRomanPS-BoldMT")).toEqual({ face: "naskh", bold: true });
+  expect(faceOf("Arial,Bold")).toEqual({ face: "sans", bold: true });
+  expect(faceOf("Tahoma")).toEqual({ face: "sans", bold: false });
+  expect(faceOf("")).toEqual({ face: "sans", bold: false });
 });
