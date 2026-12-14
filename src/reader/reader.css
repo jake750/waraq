@@ -409,8 +409,7 @@ canvas.sepia-fallback {
   stop-color: var(--secret-scorch);
 }
 .secret-grow {
-  transform-box: fill-box;
-  transform-origin: center;
+  transform-origin: 0 0;
 }
 .tone-item {
   position: relative;

@@ -1398,7 +1398,11 @@ p {
 }
 @keyframes secret-burn {
   from {
-    transform: scale(0);
+    transform: scale(0.001);
+    opacity: 0;
+  }
+  3% {
+    opacity: 1;
   }
 }
 /* Taps seven to nine in a row: the page-colour button wobbles, as if to say keep going. */

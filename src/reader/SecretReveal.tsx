@@ -50,7 +50,9 @@ export default function SecretReveal({ x, y, onCovered, onDone }: Props) {
         <mask id={`${id}m`} maskUnits="userSpaceOnUse" {...box}>
           <rect {...box} fill="white" />
           <g filter={`url(#${id}h)`}>
-            <circle className="secret-grow" cx={x} cy={y} r={r} fill="black" />
+            <g transform={`translate(${x} ${y})`}>
+              <circle className="secret-grow" r={r} fill="black" />
+            </g>
           </g>
         </mask>
         <radialGradient id={`${id}g`}>
@@ -71,8 +73,12 @@ export default function SecretReveal({ x, y, onCovered, onDone }: Props) {
           </text>
         </g>
       </g>
+      {/* The circles sit at the origin of a group moved to the button, so they grow from there
+          (a fill-box origin on a circle scaled to nothing fell back to the screen's corner). */}
       <g filter={`url(#${id}h)`}>
-        <circle className="secret-grow secret-rim" cx={x} cy={y} r={r} fill={`url(#${id}g)`} />
+        <g transform={`translate(${x} ${y})`}>
+          <circle className="secret-grow secret-rim" r={r} fill={`url(#${id}g)`} />
+        </g>
       </g>
     </svg>
   );
