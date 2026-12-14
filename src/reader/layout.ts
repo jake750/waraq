@@ -129,3 +129,26 @@ export function doubleTapScale(scale: number, widthScale: number, max: number): 
   if (scale > widthScale * 1.05) return widthScale;
   return Math.min(max, Math.max(scale, widthScale) * 2.5);
 }
+
+export type Region = { x: number; y: number; w: number; h: number };
+
+/**
+ * The part of a page (w × h, CSS px) to draw sharp when the whole page can't be: what the view
+ * shows of it (`view`, in the page's coordinates), grown by `margin` of the view on every side so
+ * a little scrolling needs no new drawing, and clamped to the page. Null when none of it shows.
+ */
+export function detailRegion(w: number, h: number, view: Region, margin: number): Region | null {
+  const x0 = Math.max(0, view.x), y0 = Math.max(0, view.y);
+  const x1 = Math.min(w, view.x + view.w), y1 = Math.min(h, view.y + view.h);
+  if (x1 - x0 < 1 || y1 - y0 < 1) return null;
+  const mx = view.w * margin, my = view.h * margin;
+  const x = Math.max(0, Math.floor(x0 - mx)), y = Math.max(0, Math.floor(y0 - my));
+  return { x, y, w: Math.min(w, Math.ceil(x1 + mx)) - x, h: Math.min(h, Math.ceil(y1 + my)) - y };
+}
+
+/** True when region `a` contains the shown part of `view` (both in the same page coordinates). */
+export function regionCovers(a: Region, view: Region, w: number, h: number): boolean {
+  const x0 = Math.max(0, view.x), y0 = Math.max(0, view.y);
+  const x1 = Math.min(w, view.x + view.w), y1 = Math.min(h, view.y + view.h);
+  return a.x <= x0 + 0.5 && a.y <= y0 + 0.5 && a.x + a.w >= x1 - 0.5 && a.y + a.h >= y1 - 0.5;
+}

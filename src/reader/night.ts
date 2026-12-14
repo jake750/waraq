@@ -589,6 +589,8 @@ export const solidRadius = (pxPerPt: number) => Math.max(1, Math.round(5 * pxPer
  * Applies night mode to a drawn page canvas. `images` comes from `pageImages.ts`: per image three
  * corners (x0,y0 x1,y1 x2,y2, as fractions of the canvas) of the parallelogram it covers. Photos there
  * are copied back from the original (a little dimmed); scans and figures on white are recoloured.
+ * Resolves false when the page was left alone because it is already dark. `light` skips that
+ * check, for a canvas holding part of a page whose whole was found light.
  */
 export async function applyNight(
   canvas: HTMLCanvasElement,
@@ -596,12 +598,14 @@ export async function applyNight(
   cancelled?: () => boolean,
   solid = 0,
   o: NightOptions = DEFAULT_NIGHT,
-): Promise<void> {
+  light = false,
+): Promise<boolean> {
   try {
-    await recolour(canvas, images, cancelled, solid, o);
+    return await recolour(canvas, images, cancelled, solid, o, light);
   } catch {
     // No memory to read the page back: a plain CSS recolour beats a blank or glaring page.
     if (!cancelled?.()) canvas.classList.add(o.sepia ? "sepia-fallback" : "night-fallback");
+    return true;
   }
 }
 
@@ -611,13 +615,14 @@ async function recolour(
   cancelled: (() => boolean) | undefined,
   solid: number,
   o: NightOptions,
-): Promise<void> {
+  light: boolean,
+): Promise<boolean> {
   const ctx = canvas.getContext("2d");
-  if (!ctx || canvas.width === 0 || canvas.height === 0) return;
+  if (!ctx || canvas.width === 0 || canvas.height === 0) return false;
   const { width: w, height: h } = canvas;
   const pixels = () => ctx.getImageData(0, 0, w, h).data;
   const first = pixels();
-  if (isDarkPage(first)) return;
+  if (!light && isDarkPage(first)) return false;
   const all: { q: number[]; b: Rect }[] = [];
   for (let i = 0; images && i + 5 < images.length; i += 6) {
     const [x0, y0, x1, y1, x2, y2] = [images[i] * w, images[i + 1] * h, images[i + 2] * w, images[i + 3] * h, images[i + 4] * w, images[i + 5] * h];
@@ -653,10 +658,10 @@ async function recolour(
   });
   if (cancelled?.()) {
     if (original) original.width = original.height = 0;
-    return;
+    return true;
   }
   ctx.putImageData(new ImageData(data, w, h), 0, 0);
-  if (!original || !box) return;
+  if (!original || !box) return true;
   const dim = o.sepia ? (PHOTO_WARM[o.level] ?? 0) : (PHOTO_DIM[o.level] ?? 0);
   const paper = SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1];
   for (const q of quads) {
@@ -676,6 +681,7 @@ async function recolour(
     ctx.restore();
   }
   original.width = original.height = 0;
+  return true;
 }
 
 /** Whole-pixel bounding box of the quads, clamped to the canvas; null when nothing is inside. */

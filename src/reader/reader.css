@@ -226,6 +226,10 @@
   width: max-content;
   transform-origin: 50% 0;
 }
+/* During a zoom gesture the pages are one picture the compositor scales: nothing is painted again. */
+.pages.zooming {
+  will-change: transform;
+}
 
 .page-row {
   /* Page order is set explicitly (row / row-reverse), independent of the UI language. */
@@ -245,6 +249,19 @@
   flex: none;
   background: var(--page-bg);
   box-shadow: var(--page-shadow);
+  /* A page's text spans and canvases never change the layout or paint outside it. */
+  contain: layout paint;
+}
+
+/* The sharp part in view at a deep zoom, over the softer whole-page picture (PageView). */
+.detail-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.detail-host canvas {
+  position: absolute;
+  display: block;
 }
 
 .canvas-host,

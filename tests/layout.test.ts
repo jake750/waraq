@@ -1,4 +1,4 @@
-import { fitScale, rowScales, pageOffsets, spreadGroups, visiblePages, rowAt } from "../src/reader/layout";
+import { fitScale, rowScales, pageOffsets, spreadGroups, visiblePages, rowAt, detailRegion, regionCovers } from "../src/reader/layout";
 
 test("offsets", () => expect(pageOffsets([100, 100, 100], 10)).toEqual([0, 110, 220]));
 
@@ -65,5 +65,25 @@ describe("double tap", () => {
     // From "whole page" (smaller than the width) it zooms in past the width.
     expect(doubleTapScale(0.4, 0.6, 5)).toBeCloseTo(1.5);
     expect(doubleTapScale(3, 3, 5)).toBe(5);
+  });
+});
+
+describe("detailRegion", () => {
+  it("grows the shown part by the margin and clamps it to the page", () => {
+    // A 2000×3000 page; the view shows 400×600 of it starting at (800, 1000).
+    expect(detailRegion(2000, 3000, { x: 800, y: 1000, w: 400, h: 600 }, 0.25)).toEqual({ x: 700, y: 850, w: 600, h: 900 });
+    // Near the top-left corner the margin stops at the page edge.
+    expect(detailRegion(2000, 3000, { x: -50, y: -100, w: 400, h: 600 }, 0.25)).toEqual({ x: 0, y: 0, w: 450, h: 650 });
+  });
+  it("is null when the page is out of view", () => {
+    expect(detailRegion(2000, 3000, { x: 0, y: 3200, w: 400, h: 600 }, 0.25)).toBeNull();
+  });
+  it("covers a view that moved only a little", () => {
+    const r = detailRegion(2000, 3000, { x: 800, y: 1000, w: 400, h: 600 }, 0.25)!;
+    expect(regionCovers(r, { x: 850, y: 1100, w: 400, h: 600 }, 2000, 3000)).toBe(true);
+    expect(regionCovers(r, { x: 800, y: 1400, w: 400, h: 600 }, 2000, 3000)).toBe(false);
+    // Past the page's end only the part on the page counts.
+    const end = detailRegion(2000, 3000, { x: 800, y: 2600, w: 400, h: 600 }, 0.25)!;
+    expect(regionCovers(end, { x: 800, y: 2700, w: 400, h: 600 }, 2000, 3000)).toBe(true);
   });
 });

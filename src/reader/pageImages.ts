@@ -121,9 +121,16 @@ export function imageQuads(ops: OpList, base: Matrix, w: number, h: number): num
   return out;
 }
 
-/** The pictures of a page just rendered by `task` (read it right after the render ends). */
-export function drawnImages(task: RenderTask, viewport: number[], ratio: number, w: number, h: number): number[] {
+/**
+ * The pictures of a page just rendered by `task` (read it right after the render ends). `dx`, `dy`
+ * (canvas pixels) say where the canvas starts on the page when it holds only a part of it.
+ */
+export function drawnImages(task: RenderTask, viewport: number[], ratio: number, w: number, h: number, dx = 0, dy = 0): number[] {
   // pdf.js keeps the operators it has just run on the task; asking the page again would parse it twice.
   const ops = (task as unknown as { _internalRenderTask?: { operatorList?: OpList } })._internalRenderTask?.operatorList;
-  return ops ? imageQuads(ops, viewport.map((v) => v * ratio), w, h) : [];
+  if (!ops) return [];
+  const base = viewport.map((v) => v * ratio);
+  base[4] -= dx;
+  base[5] -= dy;
+  return imageQuads(ops, base, w, h);
 }

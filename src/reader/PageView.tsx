@@ -1,10 +1,10 @@
 import { pageCanvas } from "../pdf/pageCanvas";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TextLayer, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from "pdfjs-dist";
 import { buildPageText, type GlyphItem } from "../text/search";
 import { detectRtl } from "../text/arabic";
 import { leasePage, type PageLease } from "./pageLease";
-import { canvasPixels } from "./layout";
+import { canvasPixels, detailRegion, regionCovers, type Region } from "./layout";
 import { drawnImages } from "./pageImages";
 import { applyNight, solidRadius, type NightOptions } from "./night";
 import { openLink, pageLinks, type PageLink } from "./links";
@@ -33,8 +33,20 @@ type Viewport = { width: number; height: number; convertToViewportPoint(x: numbe
 
 // Canvas pixels per CSS pixel. Capped so a weak laptop/phone isn't asked to paint 3× bitmaps.
 const pixelRatio = () => Math.min(window.devicePixelRatio || 1, 2);
-// Largest canvas bitmap per page: phones get less (WebView canvas limits, memory).
-const MAX_PIXELS = window.matchMedia?.("(pointer: coarse)").matches ? 6e6 : 16e6;
+const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
+// Largest bitmap for a whole page. Zoomed in past it, the page is drawn softer and the part in view
+// is drawn sharp over it (the detail canvas): a deep zoom costs about a screenful, not a giant bitmap.
+const MAX_PIXELS = coarse ? 3e6 : 8e6;
+/** Largest bitmap for the sharp part in view (a screenful and a margin around it). */
+const DETAIL_PIXELS = coarse ? 5e6 : 12e6;
+/** How far past the view, as a share of it on every side, the sharp part reaches. */
+const DETAIL_MARGIN = 0.3;
+/** Scrolling has been still this long before the sharp part is drawn for the new place. */
+const DETAIL_SETTLE_MS = 120;
+
+/** The whole-page picture on screen, as the sharp part drawn over it needs to know it. */
+type Base = { doc: PDFDocumentProxy; page: number; scale: number; ratio: number; width: number; height: number; night: NightOptions | false; light: boolean; tone: string };
+type Detail = { canvas: HTMLCanvasElement; region: Region; scale: number; tone: string };
 
 /**
  * One page: canvas + selectable text layer + search highlights.
@@ -83,6 +95,118 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   }, [near]);
   /** The text layer on screen: it is built once per page and only rescaled by a zoom. */
   const textFor = useRef<{ doc: PDFDocumentProxy; page: number } | null>(null);
+  // A zoom scales the built text layer with a transform: changing its font sizes would lay out every
+  // span again. It follows the wanted zoom at once, so selection lines up while the canvas catches up.
+  const textScale = useRef(0);
+  const wantedRef = useRef(wanted);
+  wantedRef.current = wanted;
+  const fitText = useCallback(() => {
+    const div = textRef.current;
+    if (!div || !textScale.current) return;
+    const k = wantedRef.current / textScale.current;
+    div.style.transform = Math.abs(k - 1) < 1e-3 ? "" : `scale(${k})`;
+  }, []);
+  useLayoutEffect(fitText, [wanted, fitText]);
+
+  // ---- Sharp part in view, when the whole page can't be drawn sharp (deep zoom) ----
+  const detailHost = useRef<HTMLDivElement>(null);
+  const base = useRef<Base | null>(null);
+  const detail = useRef<Detail | null>(null);
+  const detailJob = useRef<{ cancel(): void } | null>(null);
+  const dropDetail = useCallback(() => {
+    detailJob.current?.cancel();
+    detailJob.current = null;
+    const d = detail.current;
+    detail.current = null;
+    if (d) {
+      d.canvas.width = d.canvas.height = 0;
+      d.canvas.remove();
+    }
+  }, []);
+  const refreshDetail = useCallback(() => {
+    const b = base.current;
+    const pageEl = canvasHost.current?.parentElement;
+    const sc = pageEl?.closest(".reader-scroll");
+    // Not while a zoom gesture scales the pages: their boxes are a picture then.
+    if (!b || !pageEl || !sc || pageEl.closest(".zooming")) return;
+    if (b.ratio >= pixelRatio() - 0.01) return dropDetail();
+    const pr = pageEl.getBoundingClientRect();
+    // The page was resized and its new picture isn't drawn yet: that drawing calls back here.
+    if (!pr.width || Math.abs(pr.width - b.width) > 1) return;
+    const vr = sc.getBoundingClientRect();
+    const view = { x: vr.left - pr.left, y: vr.top - pr.top, w: vr.width, h: vr.height };
+    const d = detail.current;
+    if (d && d.scale === b.scale && d.tone === b.tone && regionCovers(d.region, view, b.width, b.height)) return;
+    const region = detailRegion(b.width, b.height, view, DETAIL_MARGIN);
+    if (!region) return dropDetail();
+    detailJob.current?.cancel();
+    let cancelled = false;
+    let task: RenderTask | undefined;
+    const job = {
+      cancel() {
+        cancelled = true;
+        task?.cancel();
+      },
+    };
+    detailJob.current = job;
+    const canvas = pageCanvas();
+    (async () => {
+      const lease = await leasePage(b.doc, b.page);
+      try {
+        if (cancelled) return;
+        const viewport = lease.page.getViewport({ scale: b.scale });
+        const px = canvasPixels(region.w, region.h, pixelRatio(), DETAIL_PIXELS);
+        const r = px.ratio;
+        canvas.width = px.w;
+        canvas.height = px.h;
+        task = lease.page.render({ canvas, viewport, transform: [r, 0, 0, r, -region.x * r, -region.y * r] });
+        await task.promise;
+        if (cancelled) return;
+        if (b.night && b.light) {
+          const images = drawnImages(task, viewport.transform, r, px.w, px.h, region.x * r, region.y * r);
+          await applyNight(canvas, images, () => cancelled, b.night.sepia ? 0 : solidRadius(b.scale * r), b.night, true);
+          if (cancelled) return;
+        }
+        const host = detailHost.current;
+        if (!host) return;
+        // Placed in shares of the page, so a zoom stretches it with the page until it is redrawn.
+        canvas.style.left = `${(region.x / b.width) * 100}%`;
+        canvas.style.top = `${(region.y / b.height) * 100}%`;
+        canvas.style.width = `${(region.w / b.width) * 100}%`;
+        canvas.style.height = `${(region.h / b.height) * 100}%`;
+        const old = detail.current;
+        host.appendChild(canvas);
+        if (old) {
+          old.canvas.width = old.canvas.height = 0;
+          old.canvas.remove();
+        }
+        detail.current = { canvas, region, scale: b.scale, tone: b.tone };
+      } finally {
+        lease.release();
+        if (detailJob.current === job) detailJob.current = null;
+        if (detail.current?.canvas !== canvas) canvas.width = canvas.height = 0;
+      }
+    })().catch(() => {
+      /* cancelled, or the document closed */
+    });
+  }, [dropDetail]);
+  // Scrolling at a deep zoom brings new parts of the page into view: draw them sharp once it stops.
+  useEffect(() => {
+    const sc = canvasHost.current?.closest(".reader-scroll");
+    if (!sc) return;
+    let id: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      const b = base.current;
+      if (!detail.current && !(b && b.ratio < pixelRatio() - 0.01)) return;
+      clearTimeout(id);
+      id = setTimeout(refreshDetail, DETAIL_SETTLE_MS);
+    };
+    sc.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      clearTimeout(id);
+      sc.removeEventListener("scroll", onScroll);
+    };
+  }, [refreshDetail]);
   useEffect(() => {
     if (wanted === scale) return;
     if (!showing.current) return setScale(wanted);
@@ -96,8 +220,9 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     return () => {
       for (const c of host.querySelectorAll("canvas")) c.width = c.height = 0;
       host.replaceChildren();
+      dropDetail();
     };
-  }, []);
+  }, [dropDetail]);
 
   useEffect(() => {
     let cancelled = false;
@@ -114,6 +239,8 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       for (const c of host.querySelectorAll("canvas")) c.width = c.height = 0;
       host.replaceChildren();
       showing.current = null;
+      base.current = null;
+      dropDetail();
     }
     const textDiv = textRef.current!;
     // Counted while drawing as a visible page; finish() is called once, when drawn, failed or cancelled.
@@ -128,8 +255,12 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       textDiv.replaceChildren();
       textFor.current = null;
     }
-    // Text spans are sized from this variable, so a zoom only has to change it.
-    textDiv.style.setProperty("--total-scale-factor", String(scale));
+    // A new text layer is built at this scale; a kept one is only transformed (fitText).
+    if (!textKept) {
+      textDiv.style.setProperty("--total-scale-factor", String(scale));
+      textScale.current = scale;
+      fitText();
+    }
     (async () => {
       // Off screen: wait a moment, then until the visible pages are drawn (coming into view skips this).
       while (!nearRef.current && !cancelled) {
@@ -174,9 +305,10 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
         return; // cancelled
       }
       if (cancelled) return;
+      let light = true;
       if (night) {
         const images = drawnImages(task, viewport.transform, ratio, canvas.width, canvas.height);
-        await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
+        light = await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
         if (cancelled) return;
       }
       finish();
@@ -189,6 +321,10 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       host.replaceChildren(canvas);
       attached = true;
       showing.current = { doc, page: pageNumber, tone };
+      // A sharp part in another tone would show through; one at the old zoom stays, stretched, until redrawn.
+      if (detail.current && detail.current.tone !== tone) dropDetail();
+      base.current = { doc, page: pageNumber, scale, ratio, width: viewport.width, height: viewport.height, night, light, tone };
+      refreshDetail();
       let r = read.current;
       if (r?.doc !== doc || r.page !== pageNumber) read.current = r = { doc, page: pageNumber };
       (r.links ??= pageLinks(doc, page)).then((l) => !cancelled && setLinks(l), () => {});
@@ -202,6 +338,10 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
         container: textDiv,
         viewport,
       });
+      // Fixed to the size it was built at (pdf.js's own CSS round() isn't in older WebViews), so
+      // fitText's transform scales it as one piece.
+      textDiv.style.width = `${viewport.width}px`;
+      textDiv.style.height = `${viewport.height}px`;
       await layer.render();
       if (cancelled) return;
       // Remember which item each span shows, for reading-order copy of Arabic selections.
@@ -216,6 +356,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       cancelled = true;
       finish();
       wake.current?.();
+      detailJob.current?.cancel();
       task?.cancel();
       layer?.cancel();
       lease?.release();
@@ -223,7 +364,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       // A half-built text layer is dropped; a finished one stays for the next zoom.
       if (!textFor.current) textDiv.replaceChildren();
     };
-  }, [doc, pageNumber, scale, night]);
+  }, [doc, pageNumber, scale, night, fitText, dropDetail, refreshDetail]);
 
   // Search highlights as positioned boxes over the page.
   useEffect(() => {
@@ -236,10 +377,11 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       const [x2, y2] = vp.convertToViewportPoint(r.x + r.w, r.y + r.h);
       const el = document.createElement("div");
       el.className = r.current ? "hl current" : "hl";
-      el.style.left = `${Math.min(x1, x2)}px`;
-      el.style.top = `${Math.min(y1, y2)}px`;
-      el.style.width = `${Math.abs(x2 - x1)}px`;
-      el.style.height = `${Math.abs(y2 - y1)}px`;
+      // In shares of the page, so they stay in place while a zoom waits to be drawn.
+      el.style.left = `${(Math.min(x1, x2) / vp.width) * 100}%`;
+      el.style.top = `${(Math.min(y1, y2) / vp.height) * 100}%`;
+      el.style.width = `${(Math.abs(x2 - x1) / vp.width) * 100}%`;
+      el.style.height = `${(Math.abs(y2 - y1) / vp.height) * 100}%`;
       host.appendChild(el);
     }
     // Scroll to the current hit only when it is a new one: not on every scan batch, zoom or remount.
@@ -254,6 +396,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   return (
     <div className={night ? (night.sepia ? "page sepia" : "page night") : "page"} style={{ width, height }} data-page={pageNumber}>
       <div ref={canvasHost} className="canvas-host" />
+      <div ref={detailHost} className="detail-host" />
       <div ref={hlRef} className="hl-layer" />
       <div ref={textRef} className="textLayer" />
       {vp && links.length > 0 && (
@@ -261,7 +404,13 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
           {links.map((l, i) => {
             const [x1, y1] = vp.convertToViewportPoint(l.rect[0], l.rect[1]);
             const [x2, y2] = vp.convertToViewportPoint(l.rect[2], l.rect[3]);
-            const style = { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
+            const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+            const style = {
+              left: pct(Math.min(x1, x2), vp.width),
+              top: pct(Math.min(y1, y2), vp.height),
+              width: pct(Math.abs(x2 - x1), vp.width),
+              height: pct(Math.abs(y2 - y1), vp.height),
+            };
             return (
               <a
                 key={i}
