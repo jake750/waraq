@@ -11,6 +11,12 @@ body,
   margin: 0;
 }
 
+/* The WebView never zooms the whole app: a pinch that starts on a bar would leave it stuck
+   zoomed and blurry. The reader and editor zoom pages themselves and draw them sharp again. */
+html {
+  touch-action: pan-x pan-y;
+}
+
 body {
   font-family: var(--font);
   font-size: var(--fs-md);

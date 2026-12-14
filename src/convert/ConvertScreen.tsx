@@ -225,7 +225,7 @@ function JobRow({
         ? t.jobRunning
         : job.state === "done"
           ? job.output?.count && job.output.count > 1
-            ? `${t.jobDone} · ${t.filesCount(job.output.count)}`
+            ? t.pagesAsImages(job.output.count)
             : t.jobDone
           : job.state === "cancelled"
             ? t.jobCancelled
@@ -274,7 +274,7 @@ function JobRow({
           <>
             <button className="btn btn-ghost btn-sm" onClick={() => (job.target === "pdf" && !job.output!.count ? onOpenPdf(job.output!) : openOutput(job.output!, MIME[job.target]).catch(fail))}>
               <ExternalLink size={ICON.sm} />
-              {t.openFile}
+              {job.output.count && job.output.count > 1 ? t.openFirstPage : t.openFile}
             </button>
             {platform === "desktop" ? (
               <button className="icon-btn" title={t.showInFolder} aria-label={t.showInFolder} onClick={() => revealOutput(job.output!).catch(fail)}>
