@@ -308,3 +308,20 @@
   margin-block-end: var(--sp-3);
   inline-size: fit-content;
 }
+
+/* Watermark: a small sheet showing the text in its colour, strength and angle. */
+.wm-preview {
+  display: grid;
+  place-items: center;
+  block-size: 120px;
+  margin-block-end: var(--sp-3);
+  overflow: hidden;
+  background: var(--page-bg);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+}
+.wm-preview span {
+  font-size: var(--fs-3xl);
+  font-weight: 700;
+  white-space: nowrap;
+}

@@ -26,6 +26,8 @@ import {
   UserX,
   X,
   LockKeyhole,
+  Droplet,
+  PanelTopBottomDashed,
   Eye,
   EyeOff,
 } from "lucide-react";
@@ -42,6 +44,7 @@ import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organiz
 import { compressPdf, type Reencode } from "./compress";
 import { numberPages, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf } from "./protect";
+import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import PdfThumb from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
@@ -53,7 +56,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -92,6 +95,10 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <Clean fail={fail} />
       ) : tool === "protect" ? (
         <Protect fail={fail} />
+      ) : tool === "watermark" ? (
+        <Watermark fail={fail} />
+      ) : tool === "headerFooter" ? (
+        <HeaderFooterTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -103,6 +110,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       numbers: t.toolNumbers,
       clean: t.toolClean,
       protect: t.toolProtect,
+      watermark: t.toolWatermark,
+      headerFooter: t.toolHeaderFooter,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -147,6 +156,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       t.toolsGroupMore,
       [
         ["numbers", t.toolNumbers, t.toolNumbersSub, <Hash size={ICON.md} />],
+        ["headerFooter", t.toolHeaderFooter, t.toolHeaderFooterSub, <PanelTopBottomDashed size={ICON.md} />],
+        ["watermark", t.toolWatermark, t.toolWatermarkSub, <Droplet size={ICON.md} />],
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
         ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
       ],
@@ -715,6 +726,155 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.cleanBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Watermark ----------
+
+const WATERMARK_INKS = { grey: "#6b7280", red: "#c0262d", blue: "#2c58b0" } as const;
+
+function Watermark({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [text, setText] = useState("");
+  const [ink, setInk] = useState<keyof typeof WATERMARK_INKS>("grey");
+  const [opacity, setOpacity] = useState(0.18);
+  const [diagonal, setDiagonal] = useState(true);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <label className="field">
+        <span className="field-label">{t.wmText}</span>
+        <span className="input-wrap">
+          <input dir="auto" maxLength={40} value={text} placeholder={t.wmPlaceholder} onChange={(e) => setText(e.target.value)} />
+        </span>
+      </label>
+      {/* A preview in the chosen ink, angle and strength. */}
+      <div className="wm-preview" aria-hidden>
+        <span style={{ color: WATERMARK_INKS[ink], opacity: Math.min(1, opacity * 2.2), transform: diagonal ? "rotate(-35deg)" : undefined }}>{text || t.wmPlaceholder}</span>
+      </div>
+      <div className="pref">
+        <span className="field-label">{t.wmInk}</span>
+        <div className="segmented">
+          {(Object.keys(WATERMARK_INKS) as (keyof typeof WATERMARK_INKS)[]).map((k) => (
+            <button key={k} aria-pressed={ink === k} onClick={() => setInk(k)}>
+              {t.wmInks[k]}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="pref">
+        <span className="field-label">{t.wmStrength}</span>
+        <div className="segmented">
+          {([
+            [0.12, t.wmLight],
+            [0.22, t.wmMedium],
+            [0.35, t.wmStrong],
+          ] as const).map(([v, label]) => (
+            <button key={v} aria-pressed={Math.abs(opacity - v) < 0.05} onClick={() => setOpacity(v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="pref">
+        <span className="field-label">{t.wmAngle}</span>
+        <div className="segmented">
+          <button aria-pressed={diagonal} onClick={() => setDiagonal(true)}>
+            {t.wmDiagonal}
+          </button>
+          <button aria-pressed={!diagonal} onClick={() => setDiagonal(false)}>
+            {t.wmStraight}
+          </button>
+        </div>
+      </div>
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy || !text.trim()}
+          onClick={() =>
+            run(async () => {
+              const img = await renderWatermark(text.trim(), WATERMARK_INKS[ink]);
+              const out = await watermarkPdf(await readDocument(file.ref), img, { opacity, diagonal });
+              setSaved([await saveOutput(out, suffixName(file.name, "watermarked"), folderOf(file.ref), "application/pdf")]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.wmBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Header and footer ----------
+
+function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [opts, setOpts] = useState<HeaderFooter>({ header: "", footer: "", align: "center", size: 10, skipFirst: false });
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  const line = (key: "header" | "footer", label: string, example: string) => (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <span className="input-wrap">
+        <input dir="auto" maxLength={120} value={opts[key]} placeholder={example} onChange={(e) => setOpts({ ...opts, [key]: e.target.value })} />
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpts({ ...opts, [key]: `${opts[key]}${opts[key] && !opts[key].endsWith(" ") ? " " : ""}{n}` })}>
+          {t.hfAddNumber}
+        </button>
+      </span>
+    </label>
+  );
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{t.hfHint}</p>
+      {line("header", t.hfHeader, t.hfHeaderExample)}
+      {line("footer", t.hfFooter, t.hfFooterExample)}
+      <div className="pref">
+        <span className="field-label">{t.hfAlign}</span>
+        <div className="segmented">
+          {([
+            ["start", t.hfStart],
+            ["center", t.hfCenter],
+            ["end", t.hfEnd],
+          ] as const).map(([v, label]) => (
+            <button key={v} aria-pressed={opts.align === v} onClick={() => setOpts({ ...opts, align: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={opts.skipFirst} onChange={(e) => setOpts({ ...opts, skipFirst: e.target.checked })} />
+        <span>{t.numSkipFirst}</span>
+      </label>
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy || !(opts.header.trim() || opts.footer.trim())}
+          onClick={() =>
+            run(async () => {
+              const out = await addHeaderFooter(await readDocument(file.ref), opts);
+              setSaved([await saveOutput(out, suffixName(file.name, "header"), folderOf(file.ref), "application/pdf")]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.hfBtn}
         </button>
       </div>
     </>
