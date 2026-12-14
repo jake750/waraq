@@ -217,18 +217,25 @@ function logical(clusters: Cluster[]): Cluster[] {
 
 /** Where a character sits on the page, in PDF user space (y up). */
 export type Box = { x: number; y: number; w: number; h: number };
-export type PageLayout = { text: string; boxes: Box[] };
+/** `missing`: offsets in `text` where a glyph without a Unicode value was drawn (it is left out of `text`). */
+export type PageLayout = { text: string; boxes: Box[]; missing?: number[] };
 
 /** Page text in reading order plus one box per UTF-16 unit of that text. */
 export function buildPageLayout(items: GlyphItem[]): PageLayout {
   let text = "";
   const boxes: Box[] = [];
+  const missing: number[] = [];
   for (const line of groupLines(explode(items))) {
     let lineText = "";
     const lineBoxes: Box[] = [];
     for (const cl of logical(clustersOf(line))) {
       const box = { x: cl.x, y: cl.y - cl.size * 0.22, w: cl.w, h: cl.size * 1.1 };
-      if (cl.text === "") continue; // glyph without a Unicode value
+      if (cl.text === "") {
+        // A glyph without a Unicode value: noted (once per run), not written.
+        const at = text.length + (text ? 1 : 0) + lineText.length;
+        if (missing[missing.length - 1] !== at) missing.push(at);
+        continue;
+      }
       if (cl.space) {
         if (lineText !== "" && !lineText.endsWith(" ")) {
           lineText += " ";
@@ -253,7 +260,7 @@ export function buildPageLayout(items: GlyphItem[]): PageLayout {
     text += lineText;
     boxes.push(...lineBoxes);
   }
-  return { text, boxes };
+  return missing.length ? { text, boxes, missing } : { text, boxes };
 }
 
 export function buildPageText(items: GlyphItem[]): string {

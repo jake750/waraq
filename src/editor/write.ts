@@ -24,7 +24,7 @@ import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
 import { smoothCurve } from "./geometry";
 import { FILL_KEY } from "./annots";
-import type { Mark, Pt, Rect, Rgb } from "./marks";
+import { TEXT_LH, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 
 export type EditorFonts = { arabic: Uint8Array; latin: Uint8Array };
 export type WriteOpts = { flatten: boolean };
@@ -254,7 +254,7 @@ function drawTextBox(page: PDFPage, m: Extract<Mark, { kind: "text" }>, fonts: F
   const right: Pt = [Math.cos(r), Math.sin(r)];
   const down: Pt = [Math.sin(r), -Math.cos(r)];
   const at = (lx: number, ly: number): Pt => [m.at[0] + right[0] * lx + down[0] * ly, m.at[1] + right[1] * lx + down[1] * ly];
-  const lh = m.size * 1.45;
+  const lh = m.size * (m.lh ?? TEXT_LH);
   let row = 0;
   for (const para of m.text.split("\n")) {
     const rtl = paragraphRtl(para);
@@ -290,6 +290,8 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
     if (!page) continue;
     if (m.kind === "text") {
       prepare(m.page);
+      // The original text it replaces, painted over in the paper's colour.
+      for (const r of m.cover ?? []) page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: rgb(...(m.paper ?? [1, 1, 1])) });
       drawTextBox(page, m, await textFonts());
       continue;
     }

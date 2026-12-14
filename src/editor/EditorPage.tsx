@@ -6,10 +6,11 @@ import Presence, { EXIT_MS } from "../ui/Presence";
 import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
-import { css, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
-import { constrainAngle, erases, hasText, marksIn, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
+import { TEXT_LH, css, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { inkAndPaper, paragraphAt, paragraphsOf, type Paragraph } from "./paragraphs";
+import { constrainAngle, erases, hasText, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date";
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date";
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike"];
 const SHAPES: Tool[] = ["rect", "ellipse", "line", "arrow"];
 /** Tools that write over marks (a pen stroke or highlight across one); every other tool picks a mark up when pressed on it. */
@@ -148,6 +149,21 @@ function EditorPage(p: Props) {
     if (textTool && visible) layout(index).catch(() => {});
   }, [textTool, visible, layout, index]);
 
+  // "Edit text": the page's paragraphs, read once the tool is in hand; the one under the pointer is outlined.
+  const retext = p.tool === "retext";
+  const [paras, setParas] = useState<Paragraph[] | null>(null);
+  const [hover, setHover] = useState<Paragraph | null>(null);
+  useEffect(() => {
+    if (!retext || !visible || paras) return;
+    let alive = true;
+    layout(index)
+      .then((l) => alive && setParas(paragraphsOf(l)))
+      .catch(() => alive && setParas([]));
+    return () => {
+      alive = false;
+    };
+  }, [retext, visible, paras, layout, index]);
+
   // The page itself is fetched once it first comes near the screen, then kept.
   const near = visible || page !== null;
   const { onSize } = p;
@@ -217,6 +233,43 @@ function EditorPage(p: Props) {
     [r.x, r.y + r.h],
   ];
 
+  /** Paper and ink colours of a page area, read from the rendered page (white and black until it has drawn). */
+  const colours = (r: Rect): { ink: Rgb; paper: Rgb } => {
+    const canvas = host.current?.querySelector("canvas");
+    const ctx = canvas?.getContext("2d", { willReadFrequently: true });
+    if (!canvas || !ctx || !canvas.width) return { ink: [0, 0, 0], paper: [1, 1, 1] };
+    const c = canvas.getBoundingClientRect();
+    const hr = host.current!.getBoundingClientRect();
+    const s = screenBox(rectPts(r));
+    const k = canvas.width / c.width;
+    const x = Math.max(0, Math.floor((s.x + hr.left - c.left) * k));
+    const y = Math.max(0, Math.floor((s.y + hr.top - c.top) * k));
+    const cw = Math.min(canvas.width - x, Math.ceil(s.w * k));
+    const ch = Math.min(canvas.height - y, Math.ceil(s.h * k));
+    if (cw < 1 || ch < 1) return { ink: [0, 0, 0], paper: [1, 1, 1] };
+    try {
+      return inkAndPaper(ctx.getImageData(x, y, cw, ch).data);
+    } catch {
+      return { ink: [0, 0, 0], paper: [1, 1, 1] };
+    }
+  };
+
+  /** "Edit text": the paragraph at `at` becomes a text box over its own lines, ready to type in. */
+  const retextAt = (at: Pt) => {
+    const para = paras && paragraphAt(paras, at);
+    // A paragraph already turned into a box is picked up by its box, not made again.
+    if (!para || p.marks.some((m) => m.kind === "text" && m.cover?.some((r) => overlaps(r, para.lines[0])))) {
+      p.onSelect(null);
+      return;
+    }
+    const id = newId();
+    const { ink, paper } = colours(para.box);
+    setHover(null);
+    p.onAdd({ id, page: p.index, kind: "text", at: para.at, width: para.box.w, text: para.text, size: para.size, color: ink, align: para.align, lh: para.lh, cover: para.lines, paper });
+    p.onSelect(id);
+    p.onEdit(id);
+  };
+
   // ---- pointer tools on the empty page ----
   const down = async (e: RPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !vp) return;
@@ -225,6 +278,11 @@ function EditorPage(p: Props) {
       return;
     }
     const at = toPdf(e);
+    if (p.tool === "retext") {
+      // Acted on when the pointer is let go without moving: a finger can still scroll the pages.
+      gesture.current = { start: at, screen: [e.clientX, e.clientY] };
+      return;
+    }
     if (p.tool === "select") {
       p.onSelect(null);
       // A mouse or pen drag on empty paper draws a selection rectangle (a finger scrolls instead).
@@ -280,6 +338,10 @@ function EditorPage(p: Props) {
 
   const move = (e: RPointerEvent<HTMLDivElement>) => {
     const g = gesture.current;
+    if (retext && paras && vp && e.pointerType !== "touch") {
+      const hit = paragraphAt(paras, toPdf(e));
+      if (hit !== hover) setHover(hit);
+    }
     if (!g || !vp) return;
     const at = toPdf(e);
     g.last = at;
@@ -321,6 +383,11 @@ function EditorPage(p: Props) {
     let d = draft;
     setDraft(null);
     if (!g) return;
+    if (p.tool === "retext") {
+      if (g.last && Math.hypot(g.last[0] - g.start[0], g.last[1] - g.start[1]) * p.scale > 8) return;
+      retextAt(g.start);
+      return;
+    }
     // A quick drag can end before the page's text was read: mark it now that it is.
     if (TEXT_TOOLS.includes(p.tool) && g.last && d?.kind !== "sel") {
       await g.ready;
@@ -505,7 +572,7 @@ function EditorPage(p: Props) {
     if (m.kind === "text") {
       const [x, y] = toView(m.at);
       const el = host.current?.querySelector<HTMLElement>(`[data-tid="${m.id}"]`);
-      const hgt = el?.offsetHeight || m.size * 1.45 * p.scale * Math.max(1, m.text.split("\n").length);
+      const hgt = el?.offsetHeight || m.size * (m.lh ?? TEXT_LH) * p.scale * Math.max(1, m.text.split("\n").length);
       return { x, y, w: m.width * p.scale, h: hgt };
     }
     if (m.kind === "note") return screenBox([m.at, [m.at[0] + 20, m.at[1] - 20]]);
@@ -676,6 +743,19 @@ function EditorPage(p: Props) {
           }}
         >
           <svg width={w} height={h}>
+            {/* Boxes made from the page's text hide the lines they replace. */}
+            {texts.map((m) =>
+              m.cover?.map((r, i) => {
+                const s = screenBox(rectPts(r));
+                return <rect key={`${m.id}-c${i}`} x={s.x} y={s.y} width={s.w} height={s.h} fill={css(m.paper ?? [1, 1, 1])} pointerEvents="none" />;
+              }),
+            )}
+            {retext &&
+              hover &&
+              (() => {
+                const s = screenBox(rectPts(hover.box));
+                return <rect className="para-hover" x={s.x - 3} y={s.y - 3} width={s.w + 6} height={s.h + 6} rx={4} />;
+              })()}
             {drawn.map(drawMark)}
             {/* Marks just deleted shrink away (not drawn ones: the eraser already hid those). */}
             {ghosts.map((m) => (
@@ -712,7 +792,7 @@ function EditorPage(p: Props) {
           {texts.map((raw) => {
             const m = shown(raw);
             const [x, y] = toView(m.at);
-            const style = { left: x, top: y, width: m.width * p.scale, fontSize: m.size * p.scale, color: css(m.color), textAlign: m.align };
+            const style = { left: x, top: y, width: m.width * p.scale, fontSize: m.size * p.scale, color: css(m.color), textAlign: m.align, ...(m.lh ? { lineHeight: m.lh } : {}), ...(m.cover && !m.text.trim() ? { minHeight: m.size * (m.lh ?? TEXT_LH) * p.scale } : {}) };
             if (p.editing === m.id)
               return (
                 <TextEditor
@@ -721,7 +801,8 @@ function EditorPage(p: Props) {
                   value={m.text}
                   onDone={(text) => {
                     p.onEdit(null);
-                    if (!text.trim()) p.onRemove(m.id);
+                    // Emptied: a plain box goes; one made from the page's text stays, so its words stay deleted.
+                    if (!text.trim() && !m.cover) p.onRemove(m.id);
                     else if (text !== m.text) p.onUpdate(m.id, { text } as Partial<Mark>);
                   }}
                 />

@@ -133,3 +133,6 @@ test("libreoffice pdf: ligatures, mixed lines and tables read correctly", async 
   expect(flat).toContain("ورق 10 50");
   expect(flat).toContain("حبر 2 30");
 });
+
+test("the layout notes where glyphs without a unicode value were", () =>
+  expect(buildPageLayout([item("\u0005", 0, 10), item("ﺍ", 10, 4)]).missing).toEqual([1]));

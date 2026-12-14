@@ -30,6 +30,7 @@ import {
   StickyNote,
   Strikethrough,
   Trash2,
+  TextCursorInput,
   Type,
   Underline,
   Undo2,
@@ -101,6 +102,7 @@ const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +z.toFixe
 /** Each tool keeps its own colour: yellow highlights don't turn the pen or a strike-through yellow. */
 const TOOL_COLORS: Record<Tool, Rgb> = {
   select: COLORS.black,
+  retext: COLORS.black,
   highlight: COLORS.yellow,
   underline: COLORS.blue,
   strike: COLORS.red,
@@ -595,6 +597,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   const tools: [Tool, ReactNode, string][] = [
     ["select", <MousePointer2 size={ICON.md} />, t.edSelect],
+    ["retext", <TextCursorInput size={ICON.md} />, t.edRetext],
     ["highlight", <Highlighter size={ICON.md} />, t.edHighlight],
     ["underline", <Underline size={ICON.md} />, t.edUnderline],
     ["strike", <Strikethrough size={ICON.md} />, t.edStrike],
@@ -610,7 +613,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["date", <CalendarDays size={ICON.md} />, t.edDate],
   ];
   // Controls follow what they would change: the tool in hand, or the selected mark.
-  const showColors = tool !== "select" || !!selColor || groupMarks.some((m) => "color" in m);
+  const showColors = (tool !== "select" && tool !== "retext") || !!selColor || groupMarks.some((m) => "color" in m);
   const showStroke = sel ? STROKED.includes(sel.kind) : STROKED.includes(tool as Mark["kind"]);
   const showSize = sel ? sel.kind === "text" : tool === "text" || tool === "date";
   const curColor = selColor ?? color;
@@ -896,12 +899,12 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
       <div className="ed-body">
-        {TEXT_TOOLS.includes(tool) && (
+        {(TEXT_TOOLS.includes(tool) || tool === "retext") && (
           <div key={tool} className="ed-hint" role="status">
-            {t.edTextHint}
+            {tool === "retext" ? t.edRetextHint : t.edTextHint}
           </div>
         )}
-        <div ref={scroller} className={`ed-pages${tool === "select" ? "" : " drawing"}`}>
+        <div ref={scroller} className={`ed-pages${tool === "select" || tool === "retext" ? "" : " drawing"}`}>
           <div ref={stack} className="ed-stack">
           {doc &&
             sizes.map((s, i) => (

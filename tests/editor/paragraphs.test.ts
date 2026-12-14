@@ -1,0 +1,59 @@
+import { inkAndPaper, paragraphAt, paragraphsOf } from "../../src/editor/paragraphs";
+import { buildPageLayout, type GlyphItem } from "../../src/text/search";
+
+const item = (str: string, x: number, w: number, y: number, size = 12): GlyphItem => ({ str, dir: "ltr", width: w, height: size, hasEOL: false, transform: [size, 0, 0, size, x, y] });
+
+// Two paragraphs: three lines 15pt apart, a blank, then one line; and a heading in a bigger size.
+const layout = buildPageLayout([
+  item("Chapter", 50, 70, 760, 20),
+  item("The first line of text", 50, 200, 720),
+  item("and the second line", 50, 180, 705),
+  item("and a short third", 50, 150, 690),
+  item("Another paragraph", 50, 160, 650),
+]);
+
+test("lines close together in one size make a paragraph", () => {
+  const ps = paragraphsOf(layout);
+  expect(ps.map((p) => p.text)).toEqual(["Chapter", "The first line of text and the second line and a short third", "Another paragraph"]);
+  const body = ps[1];
+  expect(body.size).toBe(12);
+  expect(body.lh).toBe(1.25);
+  expect(body.lines).toHaveLength(3);
+  expect(body.box.w).toBeCloseTo(202);
+  // The text box's first baseline (one size under its top) lands on the paragraph's.
+  expect(body.at[1] - body.size).toBeCloseTo(720);
+  expect(body.align).toBe("start");
+});
+
+test("arabic lines are read in reading order", () => {
+  const ps = paragraphsOf(buildPageLayout([item("باتك", 0, 40, 700), item("ملق", 10, 30, 685)]));
+  expect(ps).toHaveLength(1);
+  expect(ps[0].text).toBe("كتاب قلم");
+});
+
+test("centred lines are centred", () => {
+  const ps = paragraphsOf(buildPageLayout([item("A long centred title line", 100, 200, 700), item("short", 175, 50, 685)]));
+  expect(ps[0].align).toBe("center");
+});
+
+test("the paragraph under a point", () => {
+  const ps = paragraphsOf(layout);
+  expect(paragraphAt(ps, [100, 708])?.text).toMatch(/^The first/);
+  expect(paragraphAt(ps, [100, 672])).toBeNull();
+  expect(paragraphAt(ps, [500, 708])).toBeNull();
+});
+
+test("paper is the commonest colour, ink the far ones", () => {
+  const px: number[] = [];
+  for (let i = 0; i < 90; i++) px.push(250, 245, 230, 255); // cream paper
+  for (let i = 0; i < 10; i++) px.push(200, 20, 20, 255); // red ink
+  for (let i = 0; i < 5; i++) px.push(230, 140, 130, 255); // antialiased edge
+  const { paper, ink } = inkAndPaper(new Uint8ClampedArray(px));
+  paper.forEach((v, i) => expect(Math.abs(v * 255 - [250, 245, 230][i])).toBeLessThan(5));
+  expect(ink).toEqual([0.78, 0.08, 0.08]);
+});
+
+test("a glyph without a unicode value shows as a mark the user can replace", () => {
+  const ps = paragraphsOf(buildPageLayout([item("\u0005", 0, 10, 700), item("ﺍ", 10, 4, 700), item(" ", 14, 4, 700), item("مسب", 18, 30, 700)]));
+  expect(ps[0].text).toBe("بسم ا�");
+});

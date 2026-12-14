@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
-import { PDFDocument, PDFName, PDFArray, PDFDict, PDFRawStream, degrees } from "pdf-lib";
+import { PDFDocument, PDFName, PDFArray, PDFDict, PDFRawStream, decodePDFRawStream, degrees } from "pdf-lib";
 import { writeMarks, type EditorFonts } from "../../src/editor/write";
 import type { Mark } from "../../src/editor/marks";
 import { openPdf } from "../../src/pdf/openPdf";
@@ -119,4 +119,14 @@ test("fill, dashes and opacity reach the appearance and the annotation", async (
   expect(s).toMatch(/\/S \/D/);
   const gs = String(ap.dict.lookup(PDFName.of("Resources"), PDFDict));
   expect(gs).toMatch(/\/GSF <<\s*\/ca 0.15\s*>>/);
+});
+
+test("a box made from the page's text paints over the original lines in the paper's colour", async () => {
+  const m = { ...text("نص جديد"), lh: 1.2, cover: [{ x: 48, y: 730, w: 300, h: 22 }], paper: [1, 0.98, 0.9] as [number, number, number] };
+  const out = await PDFDocument.load(await writeMarks(await blank(), [m], fonts, { flatten: false }));
+  const streams = out.getPage(0).node.Contents();
+  const raw = (streams instanceof PDFArray ? streams.asArray() : [streams]).map((r) => out.context.lookup(r));
+  const src = raw.map((s) => (s instanceof PDFRawStream ? new TextDecoder().decode(decodePDFRawStream(s).decode()) : "")).join("\n");
+  expect(src).toMatch(/1 0\.98 0\.9 rg/);
+  expect(src).toMatch(/1 0 0 1 48 730 cm[\s\S]*300 22 l[\s\S]*\bf\b/);
 });

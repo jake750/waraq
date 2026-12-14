@@ -20,8 +20,11 @@ export type Mark = Base &
     | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number } & Look)
     | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number } & Look)
     | { kind: "note"; at: Pt; text: string; color: Rgb }
-    /** `at` = top-left of the box; lines wrap at `width`. */
-    | { kind: "text"; at: Pt; width: number; text: string; size: number; color: Rgb; align: "start" | "center" | "end" }
+    /**
+     * `at` = top-left of the box; lines wrap at `width`; `lh` = line spacing × size (1.45 when missing).
+     * A box made from the page's own text ("Edit text") paints `cover` in `paper` over the original lines.
+     */
+    | { kind: "text"; at: Pt; width: number; text: string; size: number; color: Rgb; align: "start" | "center" | "end"; lh?: number; cover?: Rect[]; paper?: Rgb }
     | { kind: "image"; box: Rect; bytes: Uint8Array; fmt: "png" | "jpg" }
   );
 
@@ -46,3 +49,6 @@ export const rgbOf = (hex: string): Rgb => {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
   return m ? [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255] : [0, 0, 0];
 };
+
+/** Default line spacing of text boxes, as a multiple of the size (room for Arabic marks). */
+export const TEXT_LH = 1.45;

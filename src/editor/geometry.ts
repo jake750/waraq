@@ -1,6 +1,6 @@
 // Pure geometry for the editor, all in PDF user space (points, y up).
 import type { PageLayout } from "../text/search";
-import type { Mark, Pt, Rect } from "./marks";
+import { TEXT_LH, type Mark, type Pt, type Rect } from "./marks";
 
 const real = (l: PageLayout, i: number) => l.boxes[i] && l.boxes[i].w > 0 && l.text[i] !== "\n";
 
@@ -301,7 +301,7 @@ export function erases(m: Mark, p: Pt, tol: number): boolean {
 export function markArea(m: Mark): Rect {
   if (m.kind === "note") return { x: m.at[0], y: m.at[1] - 20, w: 20, h: 20 };
   if (m.kind === "text") {
-    const h = m.size * 1.45 * Math.max(1, m.text.split("\n").length);
+    const h = m.size * (m.lh ?? TEXT_LH) * Math.max(1, m.text.split("\n").length);
     return { x: m.at[0], y: m.at[1] - h, w: m.width, h };
   }
   return markBounds(m);
