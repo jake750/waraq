@@ -16,7 +16,9 @@ export type ConvertErrorCode =
   | "no-app" // Android: no app can open or share this file
   | "permission" // Android: installing updates needs the "install unknown apps" permission
   | "installer-busy" // Windows Installer is busy with another installation (msiexec 1618)
-  | "file-locked"; // another program (often Word) holds the file open
+  | "file-locked" // another program (often Word) holds the file open
+  | "wrong-password" // the password given for a protected PDF is not its password
+  | "not-protected"; // asked to remove a password from a PDF that has none
 
 export class ConvertError extends Error {
   constructor(

@@ -25,6 +25,9 @@ import {
   Undo2,
   UserX,
   X,
+  LockKeyhole,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
@@ -38,6 +41,7 @@ import { assemble, loadPdf, splitGroups, type PageSpec, type SplitMode } from ".
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
 import { compressPdf, type Reencode } from "./compress";
 import { numberPages, stripMetadata, type NumberOpts } from "./stamp";
+import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf } from "./protect";
 import PdfThumb from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
@@ -49,7 +53,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -86,6 +90,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <Numbers fail={fail} />
       ) : tool === "clean" ? (
         <Clean fail={fail} />
+      ) : tool === "protect" ? (
+        <Protect fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -96,6 +102,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       compress: t.toolCompress,
       numbers: t.toolNumbers,
       clean: t.toolClean,
+      protect: t.toolProtect,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -141,6 +148,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       [
         ["numbers", t.toolNumbers, t.toolNumbersSub, <Hash size={ICON.md} />],
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
+        ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
       ],
     ],
   ];
@@ -707,6 +715,84 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.cleanBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Password ----------
+
+function Protect({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string; locked: boolean } | null>(null);
+  const [pw, setPw] = useState("");
+  const [again, setAgain] = useState("");
+  const [show, setShow] = useState(false);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file)
+    return (
+      <Pick
+        label={t.choosePdf}
+        multiple={false}
+        onPicked={async (r) => {
+          if (!r[0]) return;
+          try {
+            const locked = await isProtected(await readDocument(r[0]));
+            setFile({ ref: r[0], name: await resolveName(r[0]), locked });
+          } catch (e) {
+            fail(e);
+          }
+        }}
+      />
+    );
+  // A protected file gets its password taken off; any other file gets one.
+  const adding = !file.locked;
+  const mismatch = adding && again.length > 0 && again !== pw;
+  const ready = adding ? pw.length >= MIN_PASSWORD && again === pw : pw.length > 0;
+  const go = () =>
+    ready &&
+    run(async () => {
+      const bytes = await readDocument(file.ref);
+      const out = adding ? await protectPdf(bytes, pw) : await unlockPdf(bytes, pw);
+      setSaved([await saveOutput(out, suffixName(file.name, adding ? "protected" : "unlocked"), folderOf(file.ref), "application/pdf")]);
+      setPw("");
+      setAgain("");
+    }, fail);
+  const field = (value: string, set: (v: string) => void, label: string, auto: string) => (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <span className="input-wrap">
+        <input
+          type={show ? "text" : "password"}
+          dir="auto"
+          autoComplete={auto}
+          value={value}
+          onChange={(e) => set(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && go()}
+        />
+      </span>
+    </label>
+  );
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{adding ? t.protectHint : t.unlockHint}</p>
+      {field(pw, setPw, adding ? t.protectNew : t.protectCurrent, adding ? "new-password" : "current-password")}
+      {adding && field(again, setAgain, t.protectAgain, "new-password")}
+      {mismatch && <p className="field-error" role="alert">{t.protectMismatch}</p>}
+      {adding && pw.length > 0 && pw.length < MIN_PASSWORD && <p className="settings-hint">{t.protectShort(MIN_PASSWORD)}</p>}
+      <button type="button" className="btn btn-ghost btn-sm protect-show" onClick={() => setShow((s) => !s)} aria-pressed={show}>
+        {show ? <EyeOff size={ICON.sm} /> : <Eye size={ICON.sm} />}
+        {show ? t.protectHide : t.protectShow}
+      </button>
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button className="btn btn-primary" disabled={busy || !ready} onClick={go}>
+          {busy ? t.working : adding ? t.protectBtn : t.unlockBtn}
         </button>
       </div>
     </>

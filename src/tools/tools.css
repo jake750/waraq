@@ -299,3 +299,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Password tool: the fields one under the other, then the show/hide switch. */
+.tools .field {
+  margin-block-end: var(--sp-3);
+}
+.protect-show {
+  margin-block-end: var(--sp-3);
+  inline-size: fit-content;
+}
