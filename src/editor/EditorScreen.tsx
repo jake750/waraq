@@ -41,6 +41,8 @@ import {
   ZoomIn,
   ZoomOut,
   TriangleAlert,
+  Check,
+  Dot,
 } from "lucide-react";
 import Presence from "../ui/Presence";
 import { useT } from "../i18n";
@@ -62,7 +64,7 @@ import { writeMarks } from "./write";
 import { paragraphRtl } from "./bidi";
 import { importAnnots } from "./annots";
 import { editorFonts } from "./fonts";
-import EditorPage, { TEXT_TOOLS, markerWidth, type Tool } from "./EditorPage";
+import EditorPage, { FILL_TOOLS, TEXT_TOOLS, markerWidth, type Tool } from "./EditorPage";
 import SignaturePad, { type Signature as Sig } from "./SignaturePad";
 import FormsPanel from "./FormsPanel";
 import MarksPanel from "./MarksPanel";
@@ -121,6 +123,9 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   text: COLORS.black,
   note: COLORS.yellow,
   date: COLORS.black,
+  check: COLORS.black,
+  cross: COLORS.black,
+  dot: COLORS.black,
 };
 /** No form answers yet: one shared object, so "nothing changed" compares equal. */
 const NO_VALUES: Record<string, FieldValue> = {};
@@ -129,7 +134,7 @@ const FILLED: Mark["kind"][] = ["rect", "ellipse"];
 /** Text markups take a size too: how much of the line a highlight paints, how thick a line is. */
 const MARKUPS: Mark["kind"][] = ["highlight", "underline", "strike"];
 /** Tools whose marks have a size. */
-const SIZED: string[] = [...STROKED, ...MARKUPS, "marker"];
+const SIZED: string[] = [...STROKED, ...MARKUPS, "marker", ...FILL_TOOLS];
 const FILLS = [0, 0.25, 1];
 const OPACITIES = [1, 0.6, 0.3];
 type Align = "start" | "center" | "end" | "justify";
@@ -961,9 +966,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
       <div className="ed-body">
-        {(TEXT_TOOLS.includes(tool) || tool === "retext") && (
+        {(TEXT_TOOLS.includes(tool) || tool === "retext" || FILL_TOOLS.includes(tool)) && (
           <div key={tool} className="ed-hint" role="status">
-            {tool === "retext" ? t.edRetextHint : t.edTextHint}
+            {tool === "retext" ? t.edRetextHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
           </div>
         )}
         <div ref={scroller} className={`ed-pages${tool === "select" || tool === "retext" ? "" : " drawing"}`}>
@@ -1064,6 +1069,24 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         <>
           <div className="ed-menu-scrim" onClick={() => setStampMenu(null)} />
           <div className="ed-stamp-menu" role="menu" aria-label={t.edStamp} style={{ left: stampMenu.x, top: stampMenu.y }}>
+            {/* Quick marks for paper forms: pick one, then tap each box. */}
+            <div className="ed-fill-row" role="group" aria-label={t.edQuickMarks}>
+              {(["check", "cross", "dot"] as const).map((k) => (
+                <button
+                  key={k}
+                  role="menuitem"
+                  className="icon-btn"
+                  aria-label={t.edQuick[k]}
+                  title={t.edQuick[k]}
+                  onClick={() => {
+                    setStampMenu(null);
+                    setTool(k);
+                  }}
+                >
+                  {k === "check" ? <Check size={ICON.md} /> : k === "cross" ? <X size={ICON.md} /> : <Dot size={ICON.lg} strokeWidth={6} />}
+                </button>
+              ))}
+            </div>
             {STAMPS.map((k) => (
               <button key={k} role="menuitem" style={{ color: STAMP_COLORS[k] }} onClick={() => addStamp(k)}>
                 {t.edStamps[k]}

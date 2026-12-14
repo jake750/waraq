@@ -331,3 +331,25 @@ export function layersOf(marks: Mark[]): { texts: Extract<Mark, { kind: "text" }
   }
   return out;
 }
+
+/** The quick marks for filling in a paper form: a tick, a cross and a dot. */
+export type FillKind = "check" | "cross" | "dot";
+
+/**
+ * A fill mark centred on `at`, as pen strokes (so it moves, resizes, recolours and saves like any
+ * drawing). `stroke` is the size button's value: the mark is 7, 10 or 16 points wide.
+ */
+export function fillMark(kind: FillKind, [x, y]: Pt, stroke: number): { paths: Pt[][]; width: number } {
+  const s = stroke * 2 + 4;
+  if (kind === "dot") return { paths: [[[x, y]]], width: s * 0.6 };
+  const width = Math.max(1, s * 0.16);
+  if (kind === "cross")
+    return {
+      paths: [
+        [[x - s * 0.4, y - s * 0.4], [x + s * 0.4, y + s * 0.4]],
+        [[x - s * 0.4, y + s * 0.4], [x + s * 0.4, y - s * 0.4]],
+      ],
+      width,
+    };
+  return { paths: [[[x - s * 0.45, y], [x - s * 0.12, y - s * 0.35]], [[x - s * 0.12, y - s * 0.35], [x + s * 0.5, y + s * 0.42]]], width };
+}

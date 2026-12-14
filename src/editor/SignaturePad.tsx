@@ -4,6 +4,11 @@ import { useT } from "../i18n";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { appKV } from "../files/kv";
 import { ICON } from "../shell/icons";
+// A handwritten-looking face (Ruqaa, with Latin) for typed signatures and initials. Bundled: no network.
+import "@fontsource/aref-ruqaa/700.css";
+
+/** The face a typed signature is written in. */
+export const SIGN_FONT = '"Aref Ruqaa", "Noto Naskh Arabic", serif';
 
 const KEY = "signatures";
 const MAX_SAVED = 6;
@@ -49,6 +54,25 @@ function cropped(canvas: HTMLCanvasElement): string | null {
   return out.toDataURL("image/png");
 }
 
+/** A typed name drawn large in the signature face and ink, on a transparent canvas to crop. */
+async function typedCanvas(text: string, color: string): Promise<HTMLCanvasElement> {
+  const font = `700 96px ${SIGN_FONT}`;
+  await document.fonts?.load(font, text).catch(() => {});
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d")!;
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(text).width);
+  c.width = w + 80;
+  c.height = 200;
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.direction = /[\u0590-\u08ff]/.test(text) ? "rtl" : "ltr";
+  ctx.fillText(text, c.width / 2, c.height / 2);
+  return c;
+}
+
 /** Draw a signature (or pick a saved one). Saved signatures stay on this device only. */
 export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature): void; onCancel(): void }) {
   const t = useT();
@@ -58,6 +82,10 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
   const [empty, setEmpty] = useState(true);
   const [keep, setKeep] = useState(true);
   const [ink, setInk] = useState<Ink>("dark");
+  // Draw it, or type a name (or initials) set in a handwritten face.
+  const [mode, setMode] = useState<"draw" | "type">("draw");
+  const [typed, setTyped] = useState("");
+  const blank = mode === "draw" ? empty : !typed.trim();
   // Switching ink recolours what is already drawn, so the choice can come before or after signing.
   const pickInk = (k: Ink) => {
     setInk(k);
@@ -137,7 +165,7 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
   };
 
   const use = async () => {
-    const url = cropped(canvas.current!);
+    const url = cropped(mode === "draw" ? canvas.current! : await typedCanvas(typed.trim(), INKS[ink]));
     if (!url) return;
     if (keep) {
       const next = [url, ...saved.filter((s) => s !== url)].slice(0, MAX_SAVED);
@@ -172,9 +200,32 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
             ))}
           </div>
         )}
-        <p className="sig-hint">{t.edSignHint}</p>
+        <div className="segmented sig-mode" role="group">
+          <button type="button" aria-pressed={mode === "draw"} onClick={() => setMode("draw")}>
+            {t.edSignDraw}
+          </button>
+          <button type="button" aria-pressed={mode === "type"} onClick={() => setMode("type")}>
+            {t.edSignType}
+          </button>
+        </div>
+        <p className="sig-hint">{mode === "draw" ? t.edSignHint : t.edSignTypeHint}</p>
+        {mode === "type" && (
+          <input
+            className="sig-typed"
+            dir="auto"
+            autoFocus
+            maxLength={60}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !blank && use()}
+            placeholder={t.edSignTypePlaceholder}
+            aria-label={t.edSignType}
+            style={{ fontFamily: SIGN_FONT, color: INKS[ink] }}
+          />
+        )}
         <canvas
           ref={canvas}
+          hidden={mode === "type"}
           className="sig-canvas"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -214,14 +265,14 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
           <span>{t.edSignKeep}</span>
         </label>
         <div className="dialog-actions">
-          <button className="btn btn-ghost" onClick={clear} disabled={empty}>
+          <button className="btn btn-ghost" onClick={() => (mode === "draw" ? clear() : setTyped(""))} disabled={blank}>
             {t.edSignClear}
           </button>
           <span className="spacer" />
           <button className="btn btn-ghost" onClick={onCancel}>
             {t.cancel}
           </button>
-          <button className="btn btn-primary" onClick={use} disabled={empty}>
+          <button className="btn btn-primary" onClick={use} disabled={blank}>
             {t.edSignUse}
           </button>
         </div>

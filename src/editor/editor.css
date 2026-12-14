@@ -516,6 +516,34 @@
   touch-action: none;
   cursor: crosshair;
 }
+.ed-fill-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding-block-end: var(--sp-1);
+  margin-block-end: var(--sp-1);
+  border-block-end: var(--hairline);
+}
+.sig-canvas[hidden] {
+  display: none;
+}
+.sig-mode {
+  margin-block-end: var(--sp-2);
+}
+/* A typed signature, shown in the face and ink it will be placed in. */
+.sig-typed {
+  display: block;
+  inline-size: 100%;
+  block-size: 180px;
+  margin: var(--sp-1) 0 var(--sp-3);
+  padding: 0 var(--sp-4);
+  font-size: var(--fs-3xl);
+  font-weight: 700;
+  text-align: center;
+  background: var(--page-bg);
+  border: 1px dashed var(--stroke-strong);
+  border-radius: var(--r-md);
+}
 .sig-saved {
   display: flex;
   flex-wrap: wrap;

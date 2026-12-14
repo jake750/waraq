@@ -191,3 +191,18 @@ test("a selection rectangle catches the marks it overlaps, text boxes and notes 
   expect(marksIn(ms, { x: 120, y: 80, w: 90, h: 110 })).toEqual(["t", "n"]);
   expect(marksIn(ms, { x: 300, y: 300, w: 5, h: 5 })).toEqual([]);
 });
+
+test("form marks: a tick is two strokes, a cross two crossing lines, a dot one round point; size follows the button", async () => {
+  const { fillMark } = await import("../../src/editor/geometry");
+  const tick = fillMark("check", [100, 100], 3);
+  expect(tick.paths).toHaveLength(2);
+  expect(tick.paths[0][1]).toEqual(tick.paths[1][0]);
+  const cross = fillMark("cross", [100, 100], 3);
+  expect(cross.paths.map((p) => p.length)).toEqual([2, 2]);
+  // Centred on the tap: both lines cross there.
+  expect((cross.paths[0][0][0] + cross.paths[0][1][0]) / 2).toBeCloseTo(100);
+  expect(fillMark("dot", [5, 6], 3).paths).toEqual([[[5, 6]]]);
+  const w = (s: number) => Math.abs(fillMark("cross", [0, 0], s).paths[0][1][0] - fillMark("cross", [0, 0], s).paths[0][0][0]);
+  expect(w(6)).toBeGreaterThan(w(3));
+  expect(w(3)).toBeGreaterThan(w(1.5));
+});

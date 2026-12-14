@@ -11,9 +11,11 @@ import { faceOf, fitSize, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type 
 import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
-import { constrainAngle, erases, hasText, layersOf, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
+import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date";
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | FillKind;
+/** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
+export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike"];
 const SHAPES: Tool[] = ["rect", "ellipse", "line", "arrow"];
 /** Tools that write over marks (a pen stroke or highlight across one); every other tool picks a mark up when pressed on it. */
@@ -347,7 +349,7 @@ function EditorPage(p: Props) {
       return;
     }
     // The new box takes focus; stop the browser's own mousedown from taking it back to the page.
-    if (p.tool === "text" || p.tool === "note" || p.tool === "date") e.preventDefault();
+    if (p.tool === "text" || p.tool === "note" || p.tool === "date" || FILL_TOOLS.includes(p.tool)) e.preventDefault();
     // "date" places today's date as an ordinary text box (editable later with Select).
     if (p.tool === "text" || p.tool === "date") {
       const date = p.tool === "date";
@@ -362,6 +364,10 @@ function EditorPage(p: Props) {
       p.onAdd({ id, page: p.index, kind: "text", at: start, width: px / p.scale, text: date ? todayLabel() : "", size: p.textSize, color: p.color, align: "start" });
       p.onSelect(id);
       if (!date) p.onEdit(id);
+      return;
+    }
+    if (FILL_TOOLS.includes(p.tool)) {
+      p.onAdd({ id: newId(), page: p.index, kind: "ink", color: p.color, ...fillMark(p.tool as FillKind, at, p.stroke) });
       return;
     }
     if (p.tool === "note") {

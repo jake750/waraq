@@ -424,6 +424,13 @@ const en = {
   edInkBlue: "Blue ink",
   edSignClear: "Clear",
   edSignUse: "Use signature",
+  edQuickMarks: "Form marks",
+  edQuick: { check: "Tick", cross: "Cross", dot: "Dot" },
+  edQuickHint: "Tap each box to mark it",
+  edSignDraw: "Draw",
+  edSignType: "Type",
+  edSignTypeHint: "Type your name or initials: they are set in a handwritten style.",
+  edSignTypePlaceholder: "Your name",
   edSignForget: "Forget this signature",
 };
 
@@ -830,6 +837,13 @@ const ar: typeof en = {
   edInkBlue: "حبر أزرق",
   edSignClear: "مسح",
   edSignUse: "استخدام التوقيع",
+  edQuickMarks: "علامات النماذج",
+  edQuick: { check: "صح", cross: "خطأ", dot: "نقطة" },
+  edQuickHint: "اضغط على كل مربع لتعليمه",
+  edSignDraw: "رسم",
+  edSignType: "كتابة",
+  edSignTypeHint: "اكتب اسمك أو الأحرف الأولى منه: تظهر بخط يشبه خط اليد.",
+  edSignTypePlaceholder: "اسمك",
   edSignForget: "نسيان هذا التوقيع",
 };
 
