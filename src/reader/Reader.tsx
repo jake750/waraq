@@ -16,7 +16,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
@@ -71,6 +71,9 @@ type Props = {
   onShare?(): void;
   /** Prints the document. */
   onPrint?(): void;
+  /** Pages the user bookmarked, and marking or unmarking one. */
+  bookmarks?: ReadonlySet<number>;
+  onBookmark?(page: number): void;
   /** Highlight rectangles per 1-based page. */
   highlights?: Map<number, HighlightRect[]>;
   /** Page to jump to when it changes (e.g. current search match). */
@@ -436,7 +439,7 @@ export default function Reader(p: Props) {
   }, [setFull]);
 
   // Keyboard (desktop). Arrow keys follow the reading direction.
-  const { onFind, onClose, onPrint } = p;
+  const { onFind, onClose, onPrint, onBookmark } = p;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
@@ -451,6 +454,7 @@ export default function Reader(p: Props) {
       else if (mod && e.key === "0") setFit("width");
       else if (mod && e.key.toLowerCase() === "f") onFind?.();
       else if (mod && e.code === "KeyP" && onPrint) onPrint();
+      else if (mod && e.code === "KeyD" && onBookmark) onBookmark(current);
       else if (e.key === "ArrowRight") step(rtl ? -1 : 1);
       else if (e.key === "ArrowLeft") step(rtl ? 1 : -1);
       else if (e.key === "Home") goTo(1);
@@ -469,7 +473,7 @@ export default function Reader(p: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, onPrint, full, keysHelp, shown, secret, pickNight, setFull]);
+  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, onPrint, onBookmark, current, full, keysHelp, shown, secret, pickNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -679,7 +683,9 @@ export default function Reader(p: Props) {
   // The ⋯ menu: phones and upright tablets fold full screen, share and convert into it (wider
   // screens show them as buttons, .fold-md); printing lives there on every screen.
   const folded = window.matchMedia?.("(max-width: 1023px)").matches ?? false;
+  const marked = !!p.bookmarks?.has(current);
   const more: MoreItem[] = [
+    ...(onBookmark ? [{ label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current) }] : []),
     ...(p.onPrint ? [{ label: t.print, icon: Printer, run: p.onPrint }] : []),
     ...(folded
       ? [
@@ -953,6 +959,7 @@ export default function Reader(p: Props) {
                         highlights={p.highlights?.get(pg) ?? NO_HIGHLIGHTS}
                         onSize={onPageSize}
                         onGoTo={goTo}
+                        marked={!!p.bookmarks?.has(pg)}
                       />
                     ))}
                   </div>

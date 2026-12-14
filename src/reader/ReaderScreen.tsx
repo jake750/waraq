@@ -15,8 +15,12 @@ import { ICON } from "../shell/icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
+import { Bookmark as BookmarkIcon, X } from "lucide-react";
+import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
+import { loadBookmarks, saveBookmarks } from "../prefs";
+import { pageText } from "../text/search";
 
-type Tab = "thumbs" | "outline" | "search" | "info";
+type Tab = "thumbs" | "outline" | "search" | "marks" | "info";
 
 type Props = {
   doc: PDFDocumentProxy;
@@ -50,6 +54,20 @@ export default function ReaderScreen(p: Props) {
   const [ratio, setRatio] = useState(1.414);
   const [focusToken, setFocusToken] = useState(0);
   const layouts = useRef(new Map<number, PageLayout>());
+  // The user's bookmarks in this document (kept on this device).
+  const [marks, setMarks] = useState<Bookmark[]>(() => loadBookmarks(p.docKey));
+  const markedPages = useMemo(() => new Set(marks.map((b) => b.page)), [marks]);
+  const toggleMark = useCallback(
+    async (page: number) => {
+      const label = marks.some((b) => b.page === page) ? "" : bookmarkLabel(await pageText(doc, page - 1).catch(() => ""));
+      setMarks((list) => {
+        const next = toggleBookmark(list, page, label);
+        saveBookmarks(p.docKey, next);
+        return next;
+      });
+    },
+    [doc, marks, p.docKey],
+  );
   const outline = useRef<OutlineCache | null>(null);
   const [search, setSearch] = useState<SearchState>({
     query: "",
@@ -156,6 +174,7 @@ export default function ReaderScreen(p: Props) {
     ["thumbs", t.tabThumbs],
     ["outline", t.tabOutline],
     ["search", t.tabSearch],
+    ["marks", t.tabBookmarks],
     ["info", t.tabInfo],
   ];
 
@@ -175,6 +194,8 @@ export default function ReaderScreen(p: Props) {
         onConvert={p.onConvert}
         onShare={p.onShare}
         onPrint={p.onPrint}
+        bookmarks={markedPages}
+        onBookmark={toggleMark}
         highlights={highlights}
         focus={focus}
         panel={(a) => {
@@ -194,6 +215,27 @@ export default function ReaderScreen(p: Props) {
                 {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} onPick={pick} />}
                 {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
                 {tab === "info" && <InfoPanel doc={doc} name={p.name} />}
+                {tab === "marks" &&
+                  (marks.length ? (
+                    <ul className="bm-list">
+                      {marks.map((b) => (
+                        <li key={b.page} className={b.page === a.page ? "current" : undefined}>
+                          <button className="bm-go" onClick={() => pick(b.page)}>
+                            <span className="bm-page">{t.edPage(b.page)}</span>
+                            {b.label && <span className="bm-label" dir="auto">{b.label}</span>}
+                          </button>
+                          <button className="icon-btn" onClick={() => toggleMark(b.page)} aria-label={t.bookmarkRemove} title={t.bookmarkRemove}>
+                            <X size={ICON.sm} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="bm-empty">
+                      <BookmarkIcon size={ICON.lg} aria-hidden />
+                      {t.bookmarksEmpty}
+                    </p>
+                  ))}
                 {tab === "search" && (
                   <SearchPanel
                     state={search}

@@ -99,3 +99,21 @@ export function loadPaper(): Paper {
 export const savePaper = (p: Paper) => write("waraq.paper", p);
 /** "Letter-landscape" → { size: "Letter", landscape: true }. */
 export const paperPage = (p: Paper) => ({ size: p.startsWith("Letter") ? ("Letter" as const) : ("A4" as const), landscape: p.endsWith("-landscape") });
+
+// Reader bookmarks, per document (the most recent documents first, a few hundred at most).
+const BOOKMARKS = "waraq.bookmarks";
+const BOOKMARKS_MAX = 300;
+type StoredBookmark = { page: number; label: string };
+function allBookmarks(): [string, StoredBookmark[]][] {
+  try {
+    const v = JSON.parse(read(BOOKMARKS) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+export const loadBookmarks = (key: string): StoredBookmark[] => allBookmarks().find(([k]) => k === key)?.[1] ?? [];
+export function saveBookmarks(key: string, list: StoredBookmark[]) {
+  const rest = allBookmarks().filter(([k]) => k !== key);
+  write(BOOKMARKS, JSON.stringify((list.length ? [[key, list], ...rest] : rest).slice(0, BOOKMARKS_MAX)));
+}

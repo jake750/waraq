@@ -1167,3 +1167,64 @@ kbd {
     max-block-size: 100%;
   }
 }
+
+/* Bookmarks: a ribbon on a marked page, and the list in the side panel. */
+.page-ribbon {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: var(--sp-6);
+  z-index: 2;
+  inline-size: 14px;
+  block-size: 26px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  pointer-events: none;
+}
+.bm-list {
+  margin: 0;
+  padding: var(--sp-1) var(--sp-2);
+  list-style: none;
+}
+.bm-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  border-radius: var(--r-sm);
+}
+.bm-list li.current {
+  background: var(--accent-soft);
+}
+.bm-go {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-0-5);
+  min-inline-size: 0;
+  padding: var(--sp-2) var(--sp-2-5);
+  text-align: start;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+.bm-page {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.bm-label {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-6) var(--sp-4);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: center;
+}

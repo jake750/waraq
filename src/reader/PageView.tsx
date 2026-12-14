@@ -27,6 +27,8 @@ type Props = {
   onSize?(pageNumber: number, w: number, h: number): void;
   /** A link inside the document was followed. */
   onGoTo?(page: number): void;
+  /** The user bookmarked this page: a ribbon hangs from its top edge. */
+  marked?: boolean;
 };
 
 type Viewport = { width: number; height: number; convertToViewportPoint(x: number, y: number): number[] };
@@ -71,7 +73,7 @@ function nearDone() {
 /** The search hit last scrolled into view (document, page, position); shared by all pages. */
 let lastHit = "";
 
-function PageView({ doc, pageNumber, scale: wanted, near = true, night, highlights, width, height, onSize, onGoTo }: Props) {
+function PageView({ doc, pageNumber, scale: wanted, near = true, night, highlights, width, height, onSize, onGoTo, marked }: Props) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const hlRef = useRef<HTMLDivElement>(null);
@@ -401,6 +403,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       <div ref={detailHost} className="detail-host" />
       <div ref={hlRef} className="hl-layer" />
       <div ref={textRef} className="textLayer" />
+      {marked && <span className="page-ribbon" aria-hidden />}
       {vp && links.length > 0 && (
         <div className="link-layer">
           {links.map((l, i) => {
