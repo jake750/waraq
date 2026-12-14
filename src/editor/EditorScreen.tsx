@@ -30,6 +30,7 @@ import {
   SendToBack,
   Signature,
   Square,
+  EyeOff,
   StickyNote,
   Strikethrough,
   Trash2,
@@ -57,10 +58,12 @@ import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
 import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
-import { COLORS, MID_WEIGHT, css, hexOf, newId, rgbOf, type Mark, type Rgb } from "./marks";
-import { duplicateMark, fitBox, moveMark } from "./geometry";
+import { COLORS, MID_WEIGHT, css, hexOf, newId, rgbOf, type Mark, type Rect, type Rgb } from "./marks";
+import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { writeMarks } from "./write";
+import { redactPdf } from "./redact";
+import { rasterizePage } from "./rasterize";
 import { paragraphRtl } from "./bidi";
 import { importAnnots } from "./annots";
 import { editorFonts } from "./fonts";
@@ -117,6 +120,7 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   marker: COLORS.yellow,
   eraser: COLORS.black,
   rect: COLORS.red,
+  redact: [0, 0, 0],
   ellipse: COLORS.red,
   line: COLORS.red,
   arrow: COLORS.red,
@@ -408,7 +412,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     });
     dispatch({ type: "updateMany", patches });
   };
-  const selColor = sel && "color" in sel ? sel.color : null;
+  // A redaction box is always black: no colour or style to choose.
+  const redactSel = sel?.kind === "rect" && !!sel.redact;
+  const selColor = sel && "color" in sel && !redactSel ? sel.color : null;
 
   const chooseColor = (c: Rgb) => {
     if (groupMarks.length) groupUpdate((m) => ("color" in m ? ({ color: c } as Partial<Mark>) : null));
@@ -439,7 +445,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   /** A new mark from the page, dressed in the current look. */
   const addMark = useStable((m: Mark) => {
     let out: Mark = m;
-    if (m.kind === "rect" || m.kind === "ellipse") out = { ...m, fill, dash, opacity };
+    if ((m.kind === "rect" && !m.redact) || m.kind === "ellipse") out = { ...m, fill, dash, opacity };
     else if (m.kind === "line" || m.kind === "arrow" || (m.kind === "ink" && m.opacity === undefined)) out = { ...m, dash, opacity };
     // A box made from the page's text keeps the paragraph's own alignment.
     else if (m.kind === "text" && !m.cover) out = { ...m, align, ...(textDir ? { dir: textDir } : {}) };
@@ -600,8 +606,14 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       let out = base.current;
       const changed = Object.keys(values).length > 0;
       if (changed || (flatten && fields.length)) out = await fillFields(out, values, fonts, { flatten });
-      out = await writeMarks(out, marks, fonts, { flatten });
-      const s = await saveOutput(out, suffixName(src.name, "edited"), folderOf(src.ref), "application/pdf");
+      // Redaction first: what is under the black boxes leaves the file before anything is drawn.
+      const areas = new Map<number, Rect[]>();
+      for (const m of marks) if (m.kind === "rect" && m.redact) areas.set(m.page, [...(areas.get(m.page) ?? []), spanRect(m.a, m.b)]);
+      let pictured: number[] = [];
+      if (areas.size) ({ bytes: out, pictured } = await redactPdf(out, areas, rasterizePage));
+      out = await writeMarks(out, marks.filter((m) => !(m.kind === "rect" && m.redact)), fonts, { flatten });
+      const s = await saveOutput(out, suffixName(src.name, areas.size ? "redacted" : "edited"), folderOf(src.ref), "application/pdf");
+      if (pictured.length) onToast(t.edRedactPictured(pictured.map((i) => i + 1)));
       setSaved(s);
       setCleanAt({ marks, values });
       setSaveAsk(false);
@@ -623,6 +635,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["marker", <Brush size={ICON.md} />, t.edMarker],
     ["eraser", <Eraser size={ICON.md} />, t.edEraser],
     ["rect", <Square size={ICON.md} />, t.edRect],
+    ["redact", <EyeOff size={ICON.md} />, t.edRedact],
     ["ellipse", <Circle size={ICON.md} />, t.edEllipse],
     ["line", <Minus size={ICON.md} />, t.edLine],
     ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow],
@@ -631,8 +644,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["date", <CalendarDays size={ICON.md} />, t.edDate],
   ];
   // Controls follow what they would change: the tool in hand, or the selected mark.
-  const showColors = (tool !== "select" && tool !== "retext") || !!selColor || groupMarks.some((m) => "color" in m);
-  const showStroke = sel ? SIZED.includes(sel.kind) : SIZED.includes(tool);
+  const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact") || !!selColor || groupMarks.some((m) => "color" in m);
+  const showStroke = sel ? SIZED.includes(sel.kind) && !redactSel : SIZED.includes(tool);
   const showSize = sel ? sel.kind === "text" : tool === "text" || tool === "date";
   const curColor = selColor ?? color;
   // A highlighter stroke is wider than its button's size (see `markerWidth`).
@@ -646,7 +659,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           ? sel.width
           : stroke;
   const curSize = sel?.kind === "text" ? sel.size : textSize;
-  const lookKind = sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" ? null : (tool as Mark["kind"]);
+  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" ? null : (tool as Mark["kind"]);
   const showFill = !!lookKind && FILLED.includes(lookKind);
   const showLook = !!lookKind && STROKED.includes(lookKind) && !isMarker(sel);
   const showAlign = sel ? sel.kind === "text" : tool === "text" || tool === "date";
@@ -966,9 +979,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
       <div className="ed-body">
-        {(TEXT_TOOLS.includes(tool) || tool === "retext" || FILL_TOOLS.includes(tool)) && (
+        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || FILL_TOOLS.includes(tool)) && (
           <div key={tool} className="ed-hint" role="status">
-            {tool === "retext" ? t.edRetextHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
+            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
           </div>
         )}
         <div ref={scroller} className={`ed-pages${tool === "select" || tool === "retext" ? "" : " drawing"}`}>

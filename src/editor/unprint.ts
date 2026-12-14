@@ -394,6 +394,47 @@ export function removeText(src: string, areas: Rect[], widthsOf: (font: string) 
   return out + src.slice(at);
 }
 
+/**
+ * Where the content stream `src` paints XObjects (`/Name Do`) and inline images (BI … EI), as
+ * boxes in user space: the unit square under the current matrix. Text removal can't reach inside
+ * these, so redaction checks them. An inline image ends the walk (its raw data can't be read as
+ * tokens), reported with `box: null`: anywhere on the page.
+ */
+export function drawnObjects(src: string): { name: string | null; box: Rect | null }[] {
+  const out: { name: string | null; box: Rect | null }[] = [];
+  const stack: M[] = [];
+  let ctm: M = ID;
+  let ops: Tok[] = [];
+  for (const tok of tokens(src)) {
+    if (tok.t !== "op") {
+      ops.push(tok);
+      continue;
+    }
+    const a = ops;
+    ops = [];
+    const n = (k: number) => {
+      const o = a[a.length - k];
+      return o && o.t === "num" ? o.v : 0;
+    };
+    if (tok.v === "q") stack.push(ctm);
+    else if (tok.v === "Q") ctm = stack.pop() ?? ctm;
+    else if (tok.v === "cm") ctm = mul([n(6), n(5), n(4), n(3), n(2), n(1)], ctm);
+    else if (tok.v === "BI") {
+      out.push({ name: null, box: null });
+      break;
+    } else if (tok.v === "Do") {
+      const name = a[a.length - 1];
+      const pts = [apply(ctm, 0, 0), apply(ctm, 1, 0), apply(ctm, 0, 1), apply(ctm, 1, 1)];
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      out.push({ name: name && name.t === "name" ? name.v : null, box: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } });
+    }
+  }
+  return out;
+}
+
 // ---- on a page ----
 
 const toBytes = (s: string) => {
@@ -406,6 +447,17 @@ const fromBytes = (b: Uint8Array) => {
   for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
   return s;
 };
+
+/** The page's content stream, decoded, as a byte string (null when it can't be read). */
+export function pageContent(doc: PDFDocument, page: PDFPage): string | null {
+  const ctx = doc.context;
+  const raw = page.node.get(PDFName.of("Contents"));
+  if (!raw) return "";
+  const contents = raw instanceof PDFRef ? ctx.lookup(raw) : raw;
+  const parts = contents instanceof PDFArray ? contents.asArray().map((r) => ctx.lookup(r)) : [contents];
+  if (!parts.every((p) => p instanceof PDFRawStream)) return null;
+  return parts.map((p) => fromBytes(decodePDFRawStream(p as PDFRawStream).decode())).join("\n");
+}
 
 /** Removes the page's own glyphs inside `areas`. True when the page changed. */
 export function removePageText(doc: PDFDocument, page: PDFPage, areas: Rect[]): boolean {

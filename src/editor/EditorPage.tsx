@@ -13,11 +13,13 @@ import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | FillKind;
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
 export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike"];
-const SHAPES: Tool[] = ["rect", "ellipse", "line", "arrow"];
+const SHAPES: Tool[] = ["rect", "ellipse", "line", "arrow", "redact"];
+/** A redaction box: solid black, no outline. */
+const REDACT = { kind: "rect", color: [0, 0, 0], width: 0, fill: 1, redact: true } as const;
 /** Tools that write over marks (a pen stroke or highlight across one); every other tool picks a mark up when pressed on it. */
 const PASS_THROUGH: Tool[] = ["ink", "marker", "eraser", ...TEXT_TOOLS];
 const FREEHAND: Tool[] = ["ink", "marker"];
@@ -475,7 +477,8 @@ function EditorPage(p: Props) {
       else p.onAdd({ ...base, kind: "ink", paths: [pts], color: p.color, width: p.stroke });
     }
     else if (d.kind === "shape" && Math.hypot(d.a[0] - d.b[0], d.a[1] - d.b[1]) > 3) {
-      p.onAdd({ ...base, kind: p.tool as "rect", a: d.a, b: d.b, color: p.color, width: p.stroke });
+      if (p.tool === "redact") p.onAdd({ ...base, ...REDACT, color: [0, 0, 0], a: d.a, b: d.b });
+      else p.onAdd({ ...base, kind: p.tool as "rect", a: d.a, b: d.b, color: p.color, width: p.stroke });
       // The new shape comes up selected, ready to move, resize or recolour.
       p.onSelect(base.id);
     }
@@ -924,7 +927,11 @@ function EditorPage(p: Props) {
                 return <rect className="marquee" x={s.x} y={s.y} width={s.w} height={s.h} />;
               })()}
             {draft?.kind === "shape" &&
-              drawMark({ id: "draft", page: p.index, kind: p.tool as "rect", a: draft.a, b: draft.b, color: p.color, width: p.stroke })}
+              drawMark(
+                p.tool === "redact"
+                  ? { id: "draft", page: p.index, ...REDACT, color: [0, 0, 0], a: draft.a, b: draft.b }
+                  : { id: "draft", page: p.index, kind: p.tool as "rect", a: draft.a, b: draft.b, color: p.color, width: p.stroke },
+              )}
           </svg>
           {layers.slice(1).map((l, i) => (
             <Fragment key={i}>

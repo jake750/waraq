@@ -443,6 +443,10 @@ const en = {
     image: "Image",
   },
   edRect: "Rectangle",
+  edRedact: "Redact",
+  edRedactHint: "Draw a box over what must go. On saving, the words, pictures and comments under it are removed from the file, not just covered.",
+  edRedactPictured: (pages: number[]) =>
+    `${pages.length === 1 ? `Page ${pages[0]} was` : `Pages ${pages.join(", ")} were`} saved as a picture: something under a box couldn't be removed on its own.`,
   edEllipse: "Ellipse",
   edLine: "Line",
   edArrow: "Arrow",
@@ -920,6 +924,10 @@ const ar: typeof en = {
     image: "صورة",
   },
   edRect: "مستطيل",
+  edRedact: "حجب",
+  edRedactHint: "ارسم مربعاً فوق ما يجب إخفاؤه. عند الحفظ تُحذف الكلمات والصور والتعليقات التي تحته من الملف نفسه، لا تُغطّى فقط.",
+  edRedactPictured: (pages: number[]) =>
+    `${pages.length === 1 ? `حُفظت الصفحة ${pages[0]}` : `حُفظت الصفحات ${pages.join("، ")}`} كصورة: تعذّر حذف شيء تحت المربع وحده.`,
   edEllipse: "شكل بيضوي",
   edLine: "خط",
   edArrow: "سهم",

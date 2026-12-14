@@ -18,7 +18,8 @@ export type Mark = Base &
     /** `weight`: one of the stroke sizes (thin, middle, thick); missing = the middle. */
     | { kind: "highlight" | "underline" | "strike"; rects: Rect[]; color: Rgb; text?: string; weight?: number }
     | ({ kind: "ink"; paths: Pt[][]; color: Rgb; width: number } & Look)
-    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number } & Look)
+    /** `redact` (rect only): a redaction box; on saving, what is under it is removed from the file. */
+    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean } & Look)
     | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number } & Look)
     | { kind: "note"; at: Pt; text: string; color: Rgb }
     /**
