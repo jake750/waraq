@@ -58,6 +58,15 @@
 .ed-strip::-webkit-scrollbar {
   display: none;
 }
+/* Tablets and up: tools that don't fit go to a second row, rather than off the edge, where
+   nothing shows they can be scrolled to (phones keep the one scrolling row at the bottom). */
+@media (min-width: 720px) {
+  .ed-strip {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+    overflow-x: visible;
+  }
+}
 
 .ed-group {
   display: flex;

@@ -848,7 +848,7 @@ export default function Reader(p: Props) {
             {reveal && <SecretReveal x={reveal.x} y={reveal.y} onCovered={showSecret} onDone={endReveal} />}
           </div>
           <button
-            className="icon-btn desk-only"
+            className="icon-btn desk-only fold-md"
             onClick={() => setFull(true)}
             title={`${t.fullscreen} (F11)`}
             aria-label={t.fullscreen}
@@ -856,16 +856,16 @@ export default function Reader(p: Props) {
             <Maximize size={ICON.md} />
           </button>
           {p.onShare && (
-            <button className="icon-btn desk-only" onClick={p.onShare} title={t.share} aria-label={t.share}>
+            <button className="icon-btn desk-only fold-md" onClick={p.onShare} title={t.share} aria-label={t.share}>
               <Share2 size={ICON.md} />
             </button>
           )}
           {p.onConvert && (
-            <button className="icon-btn desk-only" onClick={p.onConvert} title={t.convertThis} aria-label={t.convertThis}>
+            <button className="icon-btn desk-only fold-md" onClick={p.onConvert} title={t.convertThis} aria-label={t.convertThis}>
               <FileOutput size={ICON.md} />
             </button>
           )}
-          <div className="tone-wrap phone-only">
+          <div className="tone-wrap phone-only more-md">
             <button
               className="icon-btn"
               aria-haspopup="menu"

@@ -10,6 +10,7 @@ import { reportUrl, systemName } from "./report";
 import { ICON } from "./icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
+import { startLayout } from "../ui/breakpoints";
 
 export type Route = "home" | "convert" | "tools" | "reader" | "editor";
 
@@ -240,14 +241,17 @@ export default function Layout(p: Props) {
   // The editor is reached from Tools (or the reader); Tools stays marked as where you are.
   const current: Route = p.route === "editor" ? "tools" : p.route;
   // While reading or editing, the sidebar folds to an icon rail so the page gets the room.
-  // Elsewhere the user can fold it by hand; the choice is remembered.
+  // Elsewhere the user can fold it by hand; the choice is remembered. Until they choose, narrow
+  // tablets start folded, so the content isn't squeezed beside a full sidebar.
   const autoRail = p.route === "reader" || p.route === "editor";
   const [folded, setFolded] = useState(() => {
     try {
-      return localStorage.getItem("waraq.sidebarFolded") === "1";
+      const saved = localStorage.getItem("waraq.sidebarFolded");
+      if (saved !== null) return saved === "1";
     } catch {
-      return false;
+      /* nothing saved */
     }
+    return startLayout(window.innerWidth).sidebarFolded;
   });
   const toggleFold = () => {
     setFolded(!folded);

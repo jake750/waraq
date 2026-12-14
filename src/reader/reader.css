@@ -1062,10 +1062,23 @@ kbd {
   line-height: var(--lh-body);
 }
 
-/* Phones zoom by pinching: the zoom buttons and percentage would only crowd the bottom bar. */
-@media (max-width: 719px) {
+/* Phones zoom by pinching: the zoom buttons and percentage would only crowd the bottom bar.
+   Touch tablets pinch too, so they drop them as well. */
+@media (max-width: 719px), (pointer: coarse) {
   .reader-bar .zoom-ctl {
     display: none;
+  }
+}
+/* Upright tablets: the bar is too narrow for every button. Full screen, share and convert go
+   under the ⋯ menu, as on phones; the zoom percentage and the file name (left a few letters wide) go. */
+@media (min-width: 720px) and (max-width: 1023px) {
+  .reader-bar .fold-md,
+  .reader-bar .zoom-value,
+  .reader-bar .reader-name {
+    display: none;
+  }
+  .reader-bar .more-md {
+    display: block;
   }
 }
 

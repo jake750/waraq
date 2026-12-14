@@ -14,6 +14,7 @@ import type { HighlightRect } from "./PageView";
 import { ICON } from "../shell/icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
+import { startLayout } from "../ui/breakpoints";
 
 type Tab = "thumbs" | "outline" | "search" | "info";
 
@@ -39,7 +40,8 @@ export default function ReaderScreen(p: Props) {
   const [backTo, setBackTo] = useState<number | null>(null);
   const goRef = useRef<((page: number) => void) | null>(null);
   const pageRef = useRef(p.initialPage ?? 1);
-  const [panelOpen, setPanelOpen] = useState(() => !isPhone());
+  // Open beside the page on wide screens; phones and upright tablets keep the page whole.
+  const [panelOpen, setPanelOpen] = useState(() => startLayout(window.innerWidth).readerPanel);
   const panelDrag = useSheetDrag(() => setPanelOpen(false));
   // On a phone the panel covers the page: back closes it first.
   useBack(panelOpen && isPhone(), () => setPanelOpen(false));
