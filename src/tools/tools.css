@@ -505,3 +505,11 @@
 .ol-page {
   inline-size: 64px;
 }
+
+.sign-cert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-block: var(--sp-2);
+}

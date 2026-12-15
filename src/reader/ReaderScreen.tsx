@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import InfoPanel from "./InfoPanel";
+import { SignatureBar } from "./Signatures";
+import { checkSignatures, hasSignatures, type SigInfo } from "../sign/verify";
 import { Undo2 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
@@ -67,6 +69,22 @@ export default function ReaderScreen(p: Props) {
   const [focusToken, setFocusToken] = useState(0);
   const layouts = useRef(new Map<number, PageLayout>());
   const [layersKey, setLayersKey] = useState(0);
+  // The document's digital signatures, checked once per document; the bar can be put away.
+  const [sigs, setSigs] = useState<SigInfo[]>([]);
+  const [sigBar, setSigBar] = useState(true);
+  useEffect(() => {
+    let live = true;
+    setSigs([]);
+    setSigBar(true);
+    doc
+      .getData()
+      .then((bytes) => (hasSignatures(bytes) ? checkSignatures(bytes) : []))
+      .then((s) => live && setSigs(s))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [doc]);
   // Read aloud: one narrator per document; it turns the pages as it reads.
   const [speech, setSpeech] = useState<{ status: NarratorStatus; page: number; error?: "no-voice" | "engine-failed" }>({ status: "idle", page: 1 });
   const voice = useMemo(
@@ -265,6 +283,18 @@ export default function ReaderScreen(p: Props) {
         layersKey={layersKey}
         highlights={shown}
         focus={focus}
+        notice={
+          sigs.length > 0 && sigBar ? (
+            <SignatureBar
+              sigs={sigs}
+              onClose={() => setSigBar(false)}
+              onDetails={() => {
+                setPanelOpen(true);
+                setTab("info");
+              }}
+            />
+          ) : undefined
+        }
         onSearchText={(text) => {
           setSearch((s) => ({ ...s, query: text, current: 0 }));
           openSearch();
@@ -307,7 +337,7 @@ export default function ReaderScreen(p: Props) {
                     onEdit={p.onEdit && ((page) => p.onEdit?.({ page, marks: [] }))}
                   />
                 )}
-                {tab === "info" && <InfoPanel doc={doc} name={p.name} onSaveFile={p.onSaveFile} onLayers={() => setLayersKey((k) => k + 1)} />}
+                {tab === "info" && <InfoPanel doc={doc} name={p.name} sigs={sigs} onSaveFile={p.onSaveFile} onLayers={() => setLayersKey((k) => k + 1)} />}
                 {tab === "marks" &&
                   (marks.length ? (
                     <ul className="bm-list">

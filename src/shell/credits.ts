@@ -6,6 +6,7 @@ export const CREDITS: { name: string; license: string; pkg?: string }[] = [
   { name: "pdf-lib", license: "MIT", pkg: "pdf-lib" },
   { name: "pdf-lib (Cantoo fork, encryption)", license: "MIT", pkg: "@cantoo/pdf-lib" },
   { name: "fontkit", license: "MIT", pkg: "@pdf-lib/fontkit" },
+  { name: "Forge (certificates and signing)", license: "BSD-3-Clause", pkg: "node-forge" },
   { name: "Tesseract.js (OCR)", license: "Apache-2.0", pkg: "tesseract.js" },
   { name: "Tesseract Arabic model", license: "Apache-2.0", pkg: "@tesseract.js-data/ara" },
   { name: "Tesseract English model", license: "Apache-2.0", pkg: "@tesseract.js-data/eng" },

@@ -45,6 +45,8 @@ import {
   IndentIncrease,
   IndentDecrease,
   Wrench,
+  Signature,
+  FileKey,
 } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import { PAPER, nUp, pageBackground, replacePages, resizePages } from "./layout";
@@ -55,7 +57,9 @@ import { writeMarks } from "../editor/write";
 import { editorFonts } from "../editor/fonts";
 import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
-import { folderOf, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
+import { folderOf, pickCertificate, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
+import { hasSignatures } from "../sign/verify";
+import type { SignErrorCode } from "../sign/sign";
 import { openPdf } from "../pdf/openPdf";
 import { renderPageImage, renderPagePixels } from "../convert/fromPdf";
 import { cleanPage, cleanedPdf, type CleanPage, type Pixels, type ScanMode } from "./scanClean";
@@ -85,7 +89,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair" | "outline" | "scan";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair" | "outline" | "scan" | "sign";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -150,6 +154,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <OutlineTool fail={fail} />
       ) : tool === "scan" ? (
         <ScanTool fail={fail} />
+      ) : tool === "sign" ? (
+        <SignTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -174,6 +180,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       repair: t.toolRepair,
       outline: t.toolOutline,
       scan: t.toolScan,
+      sign: t.toolSign,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -232,6 +239,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["compare", t.toolCompare, t.toolCompareSub, <GitCompareArrows size={ICON.md} />],
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
         ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
+        ["sign", t.toolSign, t.toolSignSub, <Signature size={ICON.md} />],
         ["repair", t.toolRepair, t.toolRepairSub, <Wrench size={ICON.md} />],
       ],
     ],
@@ -1925,6 +1933,128 @@ function Protect({ fail }: { fail(e: unknown): void }) {
         <Results saved={saved} />
         <button className="btn btn-primary" disabled={busy || !ready} onClick={go}>
           {busy ? t.working : adding ? t.protectBtn : t.unlockBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Sign with a certificate ----------
+
+function SignTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string; signed: boolean } | null>(null);
+  const [cert, setCert] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [pw, setPw] = useState("");
+  const [show, setShow] = useState(false);
+  const [reason, setReason] = useState("");
+  const [place, setPlace] = useState("");
+  const [error, setError] = useState<SignErrorCode | null>(null);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file)
+    return (
+      <Pick
+        label={t.choosePdf}
+        multiple={false}
+        onPicked={async (r) => {
+          if (!r[0]) return;
+          try {
+            const signed = hasSignatures(await readDocument(r[0]));
+            setFile({ ref: r[0], name: await resolveName(r[0]), signed });
+          } catch (e) {
+            fail(e);
+          }
+        }}
+      />
+    );
+  const chooseCert = async () => {
+    try {
+      const ref = await pickCertificate(isAndroid());
+      if (!ref) return;
+      setCert({ name: await resolveName(ref), bytes: await readDocument(ref) });
+      setError(null);
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const ready = !!cert && pw.length > 0;
+  const go = () =>
+    ready &&
+    run(async () => {
+      setError(null);
+      const { readIdentity, signPdf, SignError } = await import("../sign/sign");
+      try {
+        const id = readIdentity(cert.bytes, pw);
+        const out = await signPdf(await readDocument(file.ref), id, { reason: reason.trim() || undefined, location: place.trim() || undefined });
+        setSaved([await saveOutput(out, suffixName(file.name, "signed"), folderOf(file.ref), "application/pdf")]);
+        setPw("");
+      } catch (e) {
+        if (e instanceof SignError) setError(e.code);
+        else throw e;
+      }
+    }, fail);
+  const errorText = error && { "wrong-password": t.signWrongPassword, "unsupported-key": t.signUnsupportedKey, "bad-certificate": t.signBadCertificate, protected: t.signProtected, "too-large": t.signBadCertificate }[error];
+  const text = (value: string, set: (v: string) => void, label: string) => (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <span className="input-wrap">
+        <input dir="auto" value={value} onChange={(e) => set(e.target.value)} />
+      </span>
+    </label>
+  );
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{file.signed ? t.signAlreadySigned : t.signHint}</p>
+      <div className="sign-cert">
+        <button type="button" className="btn btn-ghost" onClick={chooseCert}>
+          <FileKey size={ICON.sm} aria-hidden />
+          {cert ? t.signOtherCertificate : t.signChooseCertificate}
+        </button>
+        {cert && (
+          <span className="job-name">
+            <FileName name={cert.name} />
+          </span>
+        )}
+      </div>
+      {cert && (
+        <>
+          <label className="field">
+            <span className="field-label">{t.signPassword}</span>
+            <span className="input-wrap">
+              <input
+                type={show ? "text" : "password"}
+                dir="auto"
+                autoComplete="off"
+                value={pw}
+                onChange={(e) => {
+                  setPw(e.target.value);
+                  setError(null);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && go()}
+              />
+            </span>
+          </label>
+          <button type="button" className="btn btn-ghost btn-sm protect-show" onClick={() => setShow((s) => !s)} aria-pressed={show}>
+            {show ? <EyeOff size={ICON.sm} /> : <Eye size={ICON.sm} />}
+            {show ? t.protectHide : t.protectShow}
+          </button>
+          {text(reason, setReason, t.signReason)}
+          {text(place, setPlace, t.signLocation)}
+        </>
+      )}
+      {errorText && (
+        <p className="field-error" role="alert">
+          {errorText}
+        </p>
+      )}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button className="btn btn-primary" disabled={busy || !ready} onClick={go}>
+          {busy ? t.working : t.signBtn}
         </button>
       </div>
     </>

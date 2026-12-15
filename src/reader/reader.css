@@ -1631,3 +1631,82 @@ kbd {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Digital signatures: the bar under the header, and the list in the Info panel. */
+.sig-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--success);
+  background: var(--success-soft);
+  border-bottom: var(--hairline);
+}
+.sig-bar.sig-changed,
+.sig-bar.sig-unsupported {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.sig-bar.sig-invalid {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.sig-bar > svg {
+  flex: none;
+}
+.sig-bar-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+.sig-bar .btn,
+.sig-bar .icon-btn {
+  flex: none;
+}
+:root[data-fullscreen] .sig-bar {
+  display: none;
+}
+.sig-list ul {
+  display: grid;
+  gap: var(--sp-3);
+}
+.sig-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.sig-item > svg {
+  flex: none;
+  margin-top: var(--sp-0-5);
+}
+.sig-item.sig-valid > svg {
+  color: var(--success);
+}
+.sig-item.sig-changed > svg,
+.sig-item.sig-unsupported > svg {
+  color: var(--warning);
+}
+.sig-item.sig-invalid > svg {
+  color: var(--danger);
+}
+.sig-item p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.sig-item .sig-who {
+  font-weight: 600;
+  color: var(--text);
+}
+.sig-org {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.sig-item .sig-status {
+  color: var(--text);
+}
+.sig-item .sig-warn {
+  color: var(--warning);
+}

@@ -7,13 +7,27 @@ import { listLayers, setLayer, type Layer } from "./layers";
 import { pageText } from "../text/search";
 import { Paperclip } from "lucide-react";
 import { ICON } from "../shell/icons";
+import { SignatureList } from "./Signatures";
+import type { SigInfo } from "../sign/verify";
 
 type Attachment = { id: string; name: string; content?: Uint8Array | null };
 
 type Row = [label: string, value: string];
 
 /** Title, author, dates, size and page format of the open document. */
-export default function InfoPanel({ doc, name, onSaveFile, onLayers }: { doc: PDFDocumentProxy; name: string; onSaveFile?(name: string, bytes: Uint8Array): void; onLayers?(): void }) {
+export default function InfoPanel({
+  doc,
+  name,
+  sigs = [],
+  onSaveFile,
+  onLayers,
+}: {
+  doc: PDFDocumentProxy;
+  name: string;
+  sigs?: SigInfo[];
+  onSaveFile?(name: string, bytes: Uint8Array): void;
+  onLayers?(): void;
+}) {
   const t = useT();
   const [rows, setRows] = useState<Row[] | null>(null);
   // Words and characters, counted page by page after the rest shows.
@@ -88,6 +102,7 @@ export default function InfoPanel({ doc, name, onSaveFile, onLayers }: { doc: PD
   const all: Row[] = count ? [...rows, [t.infoWords, `${nf.format(count.words)}${count.done ? "" : "…"}`], [t.infoChars, `${nf.format(count.chars)}${count.done ? "" : "…"}`]] : rows;
   return (
     <>
+      {sigs.length > 0 && <SignatureList sigs={sigs} />}
       <dl className="doc-info">
         {all.map(([k, v]) => (
           <div key={k}>

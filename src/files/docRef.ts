@@ -67,6 +67,15 @@ export async function pickPdf(): Promise<DocRef | null> {
   return typeof picked === "string" ? toDocRef(picked) : null;
 }
 
+/**
+ * Picks a certificate (.p12/.pfx) to sign with. Android's picker filters by MIME type, which
+ * certificate files seldom carry, so there every file is offered.
+ */
+export async function pickCertificate(android: boolean): Promise<DocRef | null> {
+  const picked = await open({ multiple: false, directory: false, filters: android ? undefined : [{ name: "Certificate", extensions: ["p12", "pfx"] }] });
+  return typeof picked === "string" ? toDocRef(picked) : null;
+}
+
 /** Every extension the app can open or convert (see convert/formats.ts). */
 
 /** Picks one or more files the app can open or convert. */

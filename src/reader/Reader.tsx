@@ -97,6 +97,8 @@ type Props = {
   highlights?: Map<number, HighlightRect[]>;
   /** Page to jump to when it changes (e.g. current search match). */
   focus?: Match | null;
+  /** A bar under the header (the document's signatures). */
+  notice?: ReactNode;
 };
 
 /** Holding the page-colour button this long opens its menu instead of switching the colour. */
@@ -1010,6 +1012,7 @@ export default function Reader(p: Props) {
           )}
         </div>
       </header>
+      {p.notice}
 
       <div className="reader-body">
         <Presence show={!!(p.panel && p.panelOpen)}>
