@@ -950,3 +950,17 @@
   display: inline-flex;
   gap: var(--sp-0-5);
 }
+
+/* Quick fill: what is kept, and a plain link to forget it. */
+.ed-forms-memory {
+  margin-block-start: var(--sp-4);
+}
+.ed-forms-memory .link-btn {
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}

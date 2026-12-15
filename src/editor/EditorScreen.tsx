@@ -69,6 +69,7 @@ import { emptyHistory, historyReduce } from "./history";
 import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit } from "./marks";
 import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
+import { MEMORY_KEY, quickFill, remember, type FormMemory } from "./formMemory";
 import { writeMarks } from "./write";
 import { redactPdf } from "./redact";
 import { redactionsFor } from "./findRedact";
@@ -202,7 +203,26 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [editing, setEditing] = useState<string | null>(null);
   const [fields, setFields] = useState<Field[]>([]);
   const [values, setValues] = useState<Record<string, FieldValue>>(NO_VALUES);
+  // Answers remembered on this device for quick fill (loaded when the form panel opens).
+  const [memory, setMemory] = useState<FormMemory>({});
+  const keepAnswers = () => {
+    const next = remember(memory, fields, values);
+    if (JSON.stringify(next) === JSON.stringify(memory)) return;
+    setMemory(next);
+    appKV().set(MEMORY_KEY, next).catch(() => {});
+  };
   const [formsOpen, setFormsOpen] = useState(false);
+  useEffect(() => {
+    if (!formsOpen) return;
+    let live = true;
+    appKV()
+      .get<FormMemory>(MEMORY_KEY)
+      .then((m) => live && m && setMemory(m))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [formsOpen]);
   const [marksOpen, setMarksOpen] = useState(false);
   const [stampMenu, setStampMenu] = useState<{ x: number; y: number } | null>(null);
   // How new shapes, lines and drawings look; the style buttons change these and the selected mark.
@@ -676,6 +696,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       let out = base.current;
       const changed = Object.keys(values).length > 0;
       if (changed || (flatten && fields.length)) out = await fillFields(out, values, fonts, { flatten });
+      if (changed) keepAnswers();
       // Redaction first: what is under the black boxes leaves the file before anything is drawn.
       const areas = new Map<number, Rect[]>();
       for (const m of marks) if (m.kind === "rect" && m.redact) areas.set(m.page, [...(areas.get(m.page) ?? []), spanRect(m.a, m.b)]);
@@ -1184,7 +1205,21 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               el.scrollTo({ top: y, behavior: "smooth" });
               if (isPhone()) setFormsOpen(false);
             }}
-            onClose={() => setFormsOpen(false)}
+            onClose={() => {
+              keepAnswers();
+              setFormsOpen(false);
+            }}
+            memory={memory}
+            onQuickFill={() => {
+              const got = quickFill(memory, fields, values);
+              setValues((old) => ({ ...old, ...got }));
+              onToast(t.edFormsFilled(Object.keys(got).length));
+            }}
+            onForget={() => {
+              setMemory({});
+              appKV().set(MEMORY_KEY, {}).catch(() => {});
+              onToast(t.edFormsForgot);
+            }}
             onExport={() =>
               saveOutput(new TextEncoder().encode(toXfdf(fields, values, src.name)), src.name.replace(/\.pdf$/i, "") + ".xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
                 (s) => onToast(t.savedAs(s.name)),

@@ -67,12 +67,13 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
   /** Takes (and clears) the files waiting to be opened. */
   @Command
   fun incoming(invoke: Invoke) {
-    val (uris, view) = IncomingFiles.take()
+    val (uris, view, shortcut) = IncomingFiles.take()
     val list = JSArray()
     uris.forEach { list.put(it) }
     val result = JSObject()
     result.put("uris", list)
     result.put("view", view)
+    if (shortcut != null) result.put("shortcut", shortcut)
     invoke.resolve(result)
   }
 

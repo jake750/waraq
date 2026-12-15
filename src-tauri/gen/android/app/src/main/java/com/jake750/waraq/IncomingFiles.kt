@@ -10,13 +10,22 @@ import android.net.Uri
  */
 object IncomingFiles {
   private const val QUEUED = "com.jake750.waraq.QUEUED"
+  /** Launcher shortcuts (res/xml/shortcuts.xml) use actions named after what they do. */
+  private const val SHORTCUT = "com.jake750.waraq.shortcut."
   private var uris: List<String> = emptyList()
   private var view = false
+  private var shortcut: String? = null
 
   /** Queues an intent's files. The newest request replaces one that was never taken. */
   @Synchronized
   fun offer(intent: Intent?) {
     if (intent == null || intent.getBooleanExtra(QUEUED, false)) return
+    val action = intent.action ?: ""
+    if (action.startsWith(SHORTCUT)) {
+      intent.putExtra(QUEUED, true)
+      shortcut = action.removePrefix(SHORTCUT)
+      return
+    }
     val found = urisOf(intent).map { it.toString() }
     if (found.isEmpty()) return
     intent.putExtra(QUEUED, true) // a recreated activity gets the same intent again
@@ -25,12 +34,14 @@ object IncomingFiles {
   }
 
   @Synchronized
-  fun isEmpty() = uris.isEmpty()
+  fun isEmpty() = uris.isEmpty() && shortcut == null
 
+  /** The files, whether to show them ("Open with"), and a launcher shortcut that was tapped. */
   @Synchronized
-  fun take(): Pair<List<String>, Boolean> {
-    val out = Pair(uris, view)
+  fun take(): Triple<List<String>, Boolean, String?> {
+    val out = Triple(uris, view, shortcut)
     uris = emptyList()
+    shortcut = null
     return out
   }
 

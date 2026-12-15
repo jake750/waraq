@@ -4,7 +4,16 @@ import { docKey, type DocRef } from "./docRef";
  * `thumb`: a small JPEG data URL of page 1 (never kept for password-protected files); `thumbOf`:
  * the PDF fingerprint it was drawn from, so it is redrawn only when the file changed.
  */
-export type RecentItem = { key: string; name: string; ref: DocRef; openedAt: number; lastPage: number; thumb?: string; thumbOf?: string; locked?: boolean };
+export type RecentItem = { key: string; name: string; ref: DocRef; openedAt: number; lastPage: number; thumb?: string; thumbOf?: string; locked?: boolean; starred?: boolean };
+
+/** Starred files first (each group most recent first). */
+export const starredFirst = (items: RecentItem[]): RecentItem[] => [...items.filter((i) => i.starred), ...items.filter((i) => !i.starred)];
+
+/** Keeps at most `max` files, but never drops a starred one. */
+function trim(items: RecentItem[], max: number): RecentItem[] {
+  let room = Math.max(0, max - items.filter((i) => i.starred).length);
+  return items.filter((i) => i.starred || room-- > 0);
+}
 
 export interface KV {
   get<T>(k: string): Promise<T | undefined>;
@@ -57,8 +66,8 @@ export class RecentStore {
     // Android gives the same file a new content:// URI each time another app shares it: one entry per name.
     const same = (i: RecentItem) => i.key === key || (ref.kind === "uri" && i.ref.kind === "uri" && i.name === name);
     const old = items.find((i) => i.key === key) ?? items.find(same);
-    const item: RecentItem = { key, name, ref, openedAt: this.now(), lastPage: old?.lastPage ?? 1, ...(old?.thumb ? { thumb: old.thumb, ...(old.thumbOf ? { thumbOf: old.thumbOf } : {}) } : {}), ...(old?.locked ? { locked: true } : {}) };
-    await this.save([item, ...items.filter((i) => !same(i))].slice(0, this.max));
+    const item: RecentItem = { key, name, ref, openedAt: this.now(), lastPage: old?.lastPage ?? 1, ...(old?.thumb ? { thumb: old.thumb, ...(old.thumbOf ? { thumbOf: old.thumbOf } : {}) } : {}), ...(old?.locked ? { locked: true } : {}), ...(old?.starred ? { starred: true } : {}) };
+    await this.save(trim([item, ...items.filter((i) => !same(i))], this.max));
     return item;
   }
 
@@ -101,6 +110,18 @@ export class RecentStore {
     await this.save(items);
   }
 
+  /** Stars a file (kept at the top, never dropped) or takes its star away. */
+  setStarred(key: string, on: boolean): Promise<void> {
+    return this.serial(async () => {
+      const items = await this.read();
+      const item = items.find((i) => i.key === key);
+      if (!item || !!item.starred === on) return;
+      if (on) item.starred = true;
+      else delete item.starred;
+      await this.save(trim(items, this.max));
+    });
+  }
+
   remove(key: string): Promise<void> {
     return this.serial(async () => this.save((await this.read()).filter((i) => i.key !== key)));
   }
@@ -111,7 +132,7 @@ export class RecentStore {
       const items = (await this.read()).filter((i) => i.key !== item.key);
       items.push(item);
       items.sort((a, b) => b.openedAt - a.openedAt);
-      await this.save(items.slice(0, this.max));
+      await this.save(trim(items, this.max));
     });
   }
 }

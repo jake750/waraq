@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { RECENT_MAX } from "../files/recent";
-import { Search, X, Lock } from "lucide-react";
+import { searchFiles, type FileHit, type TextOf } from "../files/searchAll";
+import { RECENT_MAX, starredFirst } from "../files/recent";
+import { Search, X, Lock, Star, FileSearch } from "lucide-react";
 import { EXIT_MS } from "../ui/Presence";
 import { useT } from "../i18n";
 import type { RecentItem } from "../files/recent";
@@ -9,7 +10,15 @@ import { ICON } from "./icons";
 import Illustration from "./Illustration";
 import FileName from "../ui/FileName";
 
-type Props = { items: RecentItem[]; onOpen(item: RecentItem): void; onRemove(item: RecentItem): void };
+type Props = {
+  items: RecentItem[];
+  onOpen(item: RecentItem): void;
+  onRemove(item: RecentItem): void;
+  onStar?(item: RecentItem): void;
+  /** Reads a file's text, to search inside all the files; and opens a file at a page. */
+  textOf?: TextOf;
+  onOpenAt?(item: RecentItem, page: number): void;
+};
 
 function folderOf(item: RecentItem): string {
   if (item.ref.kind !== "path" || item.ref.path.startsWith("dev:")) return "";
@@ -24,12 +33,34 @@ export function matchesName(name: string, query: string): boolean {
   return norm(name).includes(norm(query.trim()));
 }
 
-// The filter appears once the list is long enough to need it.
-const FILTER_FROM = 7;
+// The filter (and searching inside the files) appears once there is more than one file.
+const FILTER_FROM = 2;
 
-export default function RecentList({ items, onOpen, onRemove }: Props) {
+export default function RecentList({ items, onOpen, onRemove, onStar, textOf, onOpenAt }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
+  // Searching inside the files: what was asked, what came back, and whether it is still running.
+  const [inside, setInside] = useState<{ q: string; hits: FileHit[]; done: boolean; failed: number } | null>(null);
+  const searching = useRef<AbortController | null>(null);
+  useEffect(() => {
+    // A new query (or none) ends a search for the old one.
+    if (inside && inside.q !== query.trim()) {
+      searching.current?.abort();
+      setInside(null);
+    }
+  }, [query, inside]);
+  useEffect(() => () => searching.current?.abort(), []);
+  const searchInside = () => {
+    if (!textOf) return;
+    const q = query.trim();
+    searching.current?.abort();
+    const ctl = new AbortController();
+    searching.current = ctl;
+    setInside({ q, hits: [], done: false, failed: 0 });
+    searchFiles(items, q, textOf, (hit) => !ctl.signal.aborted && setInside((s) => (s && s.q === q ? { ...s, hits: [...s.hits, hit] } : s)), ctl.signal).then(
+      (r) => !ctl.signal.aborted && setInside((s) => (s && s.q === q ? { ...s, done: true, failed: r.failed } : s)),
+    );
+  };
   // A removed row folds away before it leaves the list; a row that comes back (Undo) flashes once.
   const [removing, setRemoving] = useState<string | null>(null);
   const seen = useRef<Set<string> | null>(null);
@@ -67,7 +98,7 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
           ? t.hoursAgo(a.n)
           : t.daysAgo(a.n);
   };
-  const shown = query.trim() ? items.filter((i) => matchesName(i.name, query)) : items;
+  const shown = starredFirst(query.trim() ? items.filter((i) => matchesName(i.name, query)) : items);
   return (
     <>
     {items.length >= FILTER_FROM && (
@@ -91,7 +122,7 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
       {shown.map((item) => {
         const folder = folderOf(item);
         return (
-          <li key={item.key} className={`recent-item${removing === item.key ? " removing" : fresh.has(item.key) ? " flash" : ""}`}>
+          <li key={item.key} className={`recent-item${item.starred ? " starred" : ""}${removing === item.key ? " removing" : fresh.has(item.key) ? " flash" : ""}`}>
             <button className="recent-open" onClick={() => onOpen(item)} title={item.key}>
               {item.thumb ? (
                 <img className="recent-thumb" src={item.thumb} alt="" aria-hidden="true" />
@@ -112,6 +143,17 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
                 </span>
               </span>
             </button>
+            {onStar && (
+              <button
+                className="icon-btn recent-star"
+                onClick={() => onStar(item)}
+                aria-pressed={!!item.starred}
+                aria-label={item.starred ? t.unstar : t.star}
+                title={item.starred ? t.unstar : t.star}
+              >
+                <Star size={ICON.sm} fill={item.starred ? "currentColor" : "none"} />
+              </button>
+            )}
             <button
               className="icon-btn recent-remove"
               onClick={() => remove(item)}
@@ -125,6 +167,40 @@ export default function RecentList({ items, onOpen, onRemove }: Props) {
         );
       })}
     </ul>
+    {textOf && query.trim().length >= 2 && !inside && (
+      <button type="button" className="btn btn-sm recent-inside-btn" onClick={searchInside}>
+        <FileSearch size={ICON.sm} />
+        <span>{t.recentSearchInside(query.trim())}</span>
+      </button>
+    )}
+    {inside && (
+      <section className="recent-inside" aria-live="polite">
+        <h3>{t.recentInside}</h3>
+        {inside.hits.length > 0 && (
+          <ul className="recent-hits">
+            {inside.hits.map((h) => (
+              <li key={h.item.key}>
+                <button className="recent-hit" onClick={() => onOpenAt?.(h.item, h.page)}>
+                  <span className="recent-name">
+                    <FileName name={h.item.name} />
+                  </span>
+                  <span className="recent-meta">{[t.recentPage(h.page), t.recentHitCount(h.count)].join(" · ")}</span>
+                  <span className="recent-snippet" dir="auto">
+                    {h.snippet[0]}
+                    <mark>{h.snippet[1]}</mark>
+                    {h.snippet[2]}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="settings-hint" role="status">
+          {!inside.done ? t.recentSearching : inside.hits.length ? "" : t.recentInsideNone}
+          {inside.done && inside.failed > 0 ? ` ${t.recentInsideFailed(inside.failed)}` : ""}
+        </p>
+      </section>
+    )}
     {items.length >= RECENT_MAX && <p className="recent-cap">{t.recentCap(RECENT_MAX)}</p>}
     </>
   );

@@ -121,6 +121,9 @@ pub async fn android_view(app: tauri::AppHandle, uri: String, mime: String) -> R
 pub struct Incoming {
     uris: Vec<String>,
     view: bool,
+    /// A launcher shortcut that was tapped: "open", "last" or "convert".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shortcut: Option<String>,
 }
 
 /// Files another app asked us to open or shared with us, not yet handled.

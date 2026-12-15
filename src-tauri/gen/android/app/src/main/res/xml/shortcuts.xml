@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+      android:shortcutId="open"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_open"
+      android:shortcutShortLabel="@string/shortcut_open">
+    <intent
+        android:action="com.jake750.waraq.shortcut.open"
+        android:targetPackage="com.jake750.waraq"
+        android:targetClass="com.jake750.waraq.MainActivity" />
+  </shortcut>
+  <shortcut
+      android:shortcutId="last"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_last"
+      android:shortcutShortLabel="@string/shortcut_last">
+    <intent
+        android:action="com.jake750.waraq.shortcut.last"
+        android:targetPackage="com.jake750.waraq"
+        android:targetClass="com.jake750.waraq.MainActivity" />
+  </shortcut>
+  <shortcut
+      android:shortcutId="convert"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_convert"
+      android:shortcutShortLabel="@string/shortcut_convert">
+    <intent
+        android:action="com.jake750.waraq.shortcut.convert"
+        android:targetPackage="com.jake750.waraq"
+        android:targetClass="com.jake750.waraq.MainActivity" />
+  </shortcut>
+</shortcuts>

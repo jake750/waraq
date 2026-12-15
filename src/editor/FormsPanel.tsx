@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { Download, Upload } from "lucide-react";
+import { Download, Upload, UserPen } from "lucide-react";
 import { ICON } from "../shell/icons";
 import { useT } from "../i18n";
 import type { Field, FieldValue } from "./forms";
+import { suggestionsFor, type FormMemory } from "./formMemory";
 
 type Props = {
   fields: Field[];
@@ -15,10 +16,14 @@ type Props = {
   /** Saves the answers as an XFDF file, and fills the form from one. */
   onExport?(): void;
   onImport?(xml: string): void;
+  /** Answers remembered on this device: suggested in their fields, and filling the empty ones. */
+  memory?: FormMemory;
+  onQuickFill?(): void;
+  onForget?(): void;
 };
 
 /** Every fillable field of the PDF, in a side panel (a bottom sheet on phones). */
-export default function FormsPanel({ fields, values, onChange, onPage, onClose, focus, onExport, onImport }: Props) {
+export default function FormsPanel({ fields, values, onChange, onPage, onClose, focus, onExport, onImport, memory = {}, onQuickFill, onForget }: Props) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
   const importFile = async (f: File | undefined) => f && onImport?.(await f.text());
@@ -36,6 +41,11 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
       <header className="ed-forms-head">
         <h2>{t.edForms}</h2>
         <span className="ed-forms-acts">
+          {onQuickFill && (
+            <button className="icon-btn" onClick={onQuickFill} disabled={!Object.keys(memory).length} title={t.edFormsQuickFill} aria-label={t.edFormsQuickFill}>
+              <UserPen size={ICON.sm} />
+            </button>
+          )}
           {onImport && (
             <>
               <input ref={file} type="file" accept=".xfdf,.xml,application/vnd.adobe.xfdf,text/xml" hidden onChange={(e) => importFile(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
@@ -55,9 +65,11 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
         </span>
       </header>
       <div className="ed-forms-body">
-        {fields.map((f) => {
+        {fields.map((f, i) => {
           const v = val(f);
           const id = `fld-${f.name}`;
+          const said = f.kind === "text" && !f.readOnly ? suggestionsFor(memory, f.name) : [];
+          const list = said.length ? `fld-said-${i}` : undefined;
           const label = (
             <span className="ed-field-label">
               <bdi>{f.name}</bdi>
@@ -80,8 +92,15 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
                 (f.multiline ? (
                   <textarea id={id} dir="auto" rows={3} maxLength={f.maxLength} value={String(v)} readOnly={f.readOnly} onChange={(e) => onChange(f.name, e.target.value)} />
                 ) : (
-                  <input id={id} dir="auto" maxLength={f.maxLength} value={String(v)} readOnly={f.readOnly} onChange={(e) => onChange(f.name, e.target.value)} />
+                  <input id={id} dir="auto" list={list} autoComplete="off" maxLength={f.maxLength} value={String(v)} readOnly={f.readOnly} onChange={(e) => onChange(f.name, e.target.value)} />
                 ))}
+              {list && (
+                <datalist id={list}>
+                  {said.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+              )}
               {(f.kind === "dropdown" || f.kind === "radio") && (
                 <select id={id} dir="auto" value={String(v)} disabled={f.readOnly} onChange={(e) => onChange(f.name, e.target.value)}>
                   <option value="">—</option>
@@ -111,6 +130,14 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
             </div>
           );
         })}
+        {onForget && Object.keys(memory).length > 0 && (
+          <p className="settings-hint ed-forms-memory">
+            {t.edFormsMemory}{" "}
+            <button type="button" className="link-btn" onClick={onForget}>
+              {t.edFormsForget}
+            </button>
+          </p>
+        )}
       </div>
     </aside>
   );

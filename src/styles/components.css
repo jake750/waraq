@@ -178,15 +178,24 @@
 
 /* Recent: the remove button stays quiet until the row is hovered or focused (mouse); on touch it stays
    visible but faint, so it is still reachable without a long press. */
-.recent-remove {
+.recent-remove,
+.recent-star {
   opacity: 0.55;
 }
+/* A starred file keeps its star in sight, in the accent. */
+.recent-item.starred .recent-star {
+  color: var(--accent);
+  opacity: 1;
+}
 @media (hover: hover) {
-  .recent-remove {
+  .recent-remove,
+  .recent-star {
     opacity: 0;
   }
   li:hover > .recent-remove,
-  .recent-remove:focus-visible {
+  li:hover > .recent-star,
+  .recent-remove:focus-visible,
+  .recent-star:focus-visible {
     opacity: 1;
   }
 }
@@ -482,4 +491,60 @@ svg.lucide {
   ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+/* Searching inside the recent files: a button under the filtered list, then the files that match. */
+.recent-inside-btn {
+  align-self: flex-start;
+  max-inline-size: 100%;
+  margin-block-start: var(--sp-3);
+}
+.recent-inside-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-inside {
+  margin-block-start: var(--sp-5);
+}
+.recent-inside h3 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.recent-hits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recent-hit {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+  inline-size: 100%;
+  padding: var(--sp-3);
+  text-align: start;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.recent-hit:hover {
+  border-color: var(--accent);
+}
+.recent-snippet {
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.recent-snippet mark {
+  color: inherit;
+  background: var(--highlight);
+  border-radius: var(--r-2xs);
 }

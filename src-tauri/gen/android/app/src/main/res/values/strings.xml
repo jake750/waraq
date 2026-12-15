@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">"Waraq"</string>
     <string name="main_activity_title">"Waraq"</string>
+    <string name="shortcut_open">Open a file</string>
+    <string name="shortcut_last">Last file</string>
+    <string name="shortcut_convert">Convert</string>
 </resources>

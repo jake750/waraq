@@ -1,4 +1,5 @@
-import { RecentStore } from "../src/files/recent";
+import { RecentStore, starredFirst } from "../src/files/recent";
+import { docKey } from "../src/files/docRef";
 import { memKV } from "./helpers";
 
 test("most recent first, deduped, capped", async () => {
@@ -94,4 +95,22 @@ test("a failed change doesn't block the ones after it", async () => {
   const s = new RecentStore({ get: kv.get, set: () => Promise.reject(new Error("disk full")) });
   await expect(s.touch({ kind: "path", path: "x" }, "x")).rejects.toThrow("disk full");
   await expect(s.list()).resolves.toEqual([]);
+});
+
+test("starred files come first and never drop off the end", async () => {
+  let t = 0;
+  const s = new RecentStore(memKV(), () => ++t, 3);
+  const ref = (n: string) => ({ kind: "path" as const, path: `/d/${n}.pdf` });
+  await s.touch(ref("a"), "a.pdf");
+  await s.touch(ref("b"), "b.pdf");
+  await s.setStarred(docKey(ref("a")), true);
+  for (const n of ["c", "d", "e", "f"]) await s.touch(ref(n), `${n}.pdf`);
+  const list = await s.list();
+  expect(list.map((i) => i.name)).toEqual(["f.pdf", "e.pdf", "a.pdf"]);
+  expect(starredFirst(list).map((i) => i.name)).toEqual(["a.pdf", "f.pdf", "e.pdf"]);
+  // Opening it again keeps the star.
+  await s.touch(ref("a"), "a.pdf");
+  expect((await s.list())[0]).toMatchObject({ name: "a.pdf", starred: true });
+  await s.setStarred(docKey(ref("a")), false);
+  expect((await s.list()).some((i) => i.starred)).toBe(false);
 });

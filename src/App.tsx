@@ -20,6 +20,8 @@ import { fmtOf, targetsFor } from "./convert/formats";
 import { asConvertError } from "./convert/errors";
 import { openPdf, PdfError, type PdfErrorCode } from "./pdf/openPdf";
 import { RecentStore, type RecentItem } from "./files/recent";
+import { cachedText } from "./files/searchAll";
+import { pageText } from "./text/search";
 import { appKV } from "./files/kv";
 import { toastKind, type ToastKind } from "./shell/toast";
 import Toast from "./shell/ToastSlip";
@@ -87,6 +89,22 @@ export default function App() {
   const openAsPdfAbort = useRef<AbortController | null>(null);
   const [edit, setEdit] = useState<{ src: EditSource; from: Route } | null>(null);
   const recentStore = useMemo(() => new RecentStore(appKV()), []);
+  // The text of recent files, for searching inside all of them (read once a session, at most 300 pages each).
+  const recentText = useMemo(
+    () =>
+      cachedText(async (item) => {
+        const doc = await openPdf(await readDocument(item.ref)).catch(() => null);
+        if (!doc) return null;
+        try {
+          const pages: string[] = [];
+          for (let i = 0; i < Math.min(doc.numPages, 300); i++) pages.push(await pageText(doc, i).catch(() => ""));
+          return pages;
+        } finally {
+          await doc.loadingTask.destroy().catch(() => {});
+        }
+      }),
+    [],
+  );
   const [recent, setRecent] = useState<RecentItem[]>([]);
   const refreshRecent = useCallback(() => recentStore.list().then(setRecent).catch(() => {}), [recentStore]);
   useEffect(() => {
@@ -262,8 +280,18 @@ export default function App() {
         true,
       );
 
-  const latest = useRef({ openDocument, t, handleFiles, route });
-  latest.current = { openDocument, t, handleFiles, route };
+  // Launcher shortcuts (Android): open a file, the last one, or the converter.
+  const onShortcut = async (which: "open" | "last" | "convert") => {
+    if (which === "convert") return go("convert");
+    if (which === "last") {
+      const [last] = await recentStore.list().catch(() => []);
+      if (last) return openDocument(last.ref);
+    }
+    const [ref] = await pickPdfs(false);
+    if (ref) openDocument(ref);
+  };
+  const latest = useRef({ openDocument, t, handleFiles, route, onShortcut });
+  latest.current = { openDocument, t, handleFiles, route, onShortcut };
   useEffect(() => {
     if (!inTauri()) return;
     const openDocument = (ref: DocRef) => latest.current.openDocument(ref);
@@ -281,7 +309,8 @@ export default function App() {
     // Android: files from "Open with" / "Share", at launch and whenever we come back to the front.
     const takeIncoming = incomingTaker(
       () => invoke<Incoming>("android_incoming"),
-      ({ uris, view }) => {
+      ({ uris, view, shortcut }) => {
+        if (shortcut) return alive && latest.current.onShortcut(shortcut);
         const { handleFiles, route } = latest.current;
         // "Open with" always shows the file; only a shared one joins an open conversion list.
         if (alive) handleFiles(keepAccess(uris.map((uri) => ({ kind: "uri", uri }))), !view && route === "convert");
@@ -520,6 +549,9 @@ export default function App() {
             dragOver={dragOver}
             recent={
               <RecentList
+                textOf={recentText}
+                onOpenAt={(item, page) => recentStore.setLastPage(item.key, page).finally(() => openDocument(item.ref))}
+                onStar={(item) => recentStore.setStarred(item.key, !item.starred).then(refreshRecent, () => showToast(t.recentFailed))}
                 items={recent}
                 onOpen={(item) => {
                   setOpeningName(item.name);

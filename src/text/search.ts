@@ -317,3 +317,15 @@ export function findMatches(pages: string[], query: string, opts: SearchOpts): M
   });
   return out;
 }
+
+/** The words around a match: before, the match itself, after (cut with "…"). */
+export function snippet(text: string, m: Match): [string, string, string] {
+  const from = Math.max(0, m.start - 32);
+  const to = Math.min(text.length, m.end + 32);
+  const flat = (s: string) => s.replace(/\s+/g, " ");
+  return [
+    (from > 0 ? "…" : "") + flat(text.slice(from, m.start)),
+    flat(text.slice(m.start, m.end)),
+    flat(text.slice(m.end, to)) + (to < text.length ? "…" : ""),
+  ];
+}

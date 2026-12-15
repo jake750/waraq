@@ -32,3 +32,10 @@ test("gives up in the end", async () => {
   await incomingTaker(() => (calls++, Promise.reject(new Error("no"))), () => {}, now, 4)();
   expect(calls).toBe(4);
 });
+
+test("a launcher shortcut with no files is passed on too", async () => {
+  const got: Incoming[] = [];
+  await incomingTaker(async () => ({ uris: [], view: false, shortcut: "last" }), (g) => got.push(g))();
+  await incomingTaker(async () => ({ uris: [], view: false }), (g) => got.push(g))();
+  expect(got).toEqual([{ uris: [], view: false, shortcut: "last" }]);
+});

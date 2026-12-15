@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp, LoaderCircle, Search, X } from "lucide-react";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
-import type { Match, PageLayout } from "../text/search";
+import { snippet, type Match, type PageLayout } from "../text/search";
 import { ICON } from "../shell/icons";
 
 export type SearchState = {
@@ -22,17 +22,6 @@ type Props = {
   onChange(patch: Partial<SearchState>): void;
   onPick(index: number): void;
 };
-
-function snippet(text: string, m: Match): [string, string, string] {
-  const from = Math.max(0, m.start - 32);
-  const to = Math.min(text.length, m.end + 32);
-  const flat = (s: string) => s.replace(/\s+/g, " ");
-  return [
-    (from > 0 ? "…" : "") + flat(text.slice(from, m.start)),
-    flat(text.slice(m.start, m.end)),
-    flat(text.slice(m.end, to)) + (to < text.length ? "…" : ""),
-  ];
-}
 
 export default function SearchPanel({ state, layouts, focusToken, onChange, onPick }: Props) {
   const t = useT();
