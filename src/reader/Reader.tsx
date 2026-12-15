@@ -80,6 +80,8 @@ type Props = {
   onSnapshot?(png: Uint8Array, page: number, copied: boolean): void;
   /** Says why a snapshot came to nothing. */
   onSnapshotMiss?(): void;
+  /** Shown over the reader's bar: the open files as tabs. */
+  tabs?: ReactNode;
   /** Starts reading aloud from `page`. */
   onReadAloud?(page: number): void;
   /** Changes when a layer is shown or hidden. */
@@ -765,6 +767,7 @@ export default function Reader(p: Props) {
           }}
         />
       )}
+      {!full && p.tabs}
       <Presence show={keysHelp} modal>
         <ShortcutsDialog onClose={() => setKeysHelp(false)} />
       </Presence>

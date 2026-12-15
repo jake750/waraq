@@ -21,6 +21,8 @@ import { asConvertError } from "./convert/errors";
 import { openPdf, PdfError, type PdfErrorCode } from "./pdf/openPdf";
 import { RecentStore, type RecentItem } from "./files/recent";
 import { cachedText } from "./files/searchAll";
+import { addTab, closeTab, type Tab } from "./files/tabs";
+import DocTabs from "./reader/DocTabs";
 import { pageText } from "./text/search";
 import { appKV } from "./files/kv";
 import { toastKind, type ToastKind } from "./shell/toast";
@@ -68,6 +70,10 @@ export default function App() {
   // A tool picked from Home's quick actions; the Tools screen opens straight into it.
   const [toolStart, setToolStart] = useState<{ tool: Tool; n: number } | null>(null);
   const [open, setOpen] = useState<OpenDoc | null>(null);
+  // The files opened this session, as tabs (only the one shown is loaded).
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
   const openRef = useRef<OpenDoc | null>(null);
   const openSeq = useRef(0);
   // The open in progress (its openSeq): a big file takes a moment, and Home alone looks like nothing happened.
@@ -191,6 +197,7 @@ export default function App() {
         }
         openRef.current = { id: seq, ref, key: docKey(ref), name, doc, initialPage };
         setOpen(openRef.current);
+        if (!temp) setTabs((ts) => addTab(ts, { key: docKey(ref), ref, name }, docKey(ref)));
         setLocked(null);
         // Page 1 as a small picture for Recent; a password-protected file keeps the plain icon.
         // Side work waits until the first pages are drawn, so it doesn't slow the opening down.
@@ -427,12 +434,18 @@ export default function App() {
   );
   const onClose = useCallback(() => {
     const prev = openRef.current;
+    // Closing a file that has other tabs open shows the next one instead of going Home.
+    if (prev) {
+      const { tabs: rest, next } = closeTab(tabsRef.current, prev.key, prev.key);
+      setTabs(rest);
+      if (next) return void openDocument(next.ref);
+    }
     openRef.current = null;
     setOpen(null);
     go("home");
     prev?.doc.loadingTask.destroy().catch(() => {});
     refreshRecent();
-  }, [refreshRecent, go]);
+  }, [refreshRecent, go, openDocument]);
 
   // Android back: the reader closes like its close button; other screens go back to Home.
   // The editor handles back itself (it asks before dropping unsaved changes).
@@ -507,6 +520,19 @@ export default function App() {
             initialPage={open.initialPage}
             onPageChange={(page) => onPageChange(open.key, page)}
             onClose={onClose}
+            tabs={
+              tabs.length > 1 && (
+                <DocTabs
+                  tabs={tabs}
+                  active={open.key}
+                  onPick={(tab) => openDocument(tab.ref)}
+                  onClose={(tab) => {
+                    if (tab.key === open.key) return onClose();
+                    setTabs((ts) => closeTab(ts, tab.key, open.key).tabs);
+                  }}
+                />
+              )
+            }
             onEdit={() => editDocument(open.ref, open.name)}
             onConvert={async () => {
               const skipped = await conv.add([open.ref]);

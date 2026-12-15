@@ -58,6 +58,10 @@
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+.field > select.text-input {
+  max-inline-size: none;
+  inline-size: 100%;
+}
 
 .input-wrap {
   display: flex;

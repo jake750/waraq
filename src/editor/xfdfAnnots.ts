@@ -35,7 +35,7 @@ function annotXml(m: Mark, date: string): string {
     }
     case "rect":
     case "ellipse": {
-      if (m.kind === "rect" && (m.redact || m.link)) return "";
+      if (m.kind === "rect" && (m.redact || m.link || m.field)) return "";
       const tag = m.kind === "rect" ? "square" : "circle";
       const r = { x: Math.min(m.a[0], m.b[0]), y: Math.min(m.a[1], m.b[1]), w: Math.abs(m.a[0] - m.b[0]), h: Math.abs(m.a[1] - m.b[1]) };
       const fill = m.fill ? ` interior-color="${hexOf(m.color)}"` : "";

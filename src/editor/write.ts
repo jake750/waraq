@@ -4,6 +4,7 @@
 // `flatten` draws the annotation appearances into the page instead (notes stay notes).
 
 import { jpegOrientation, orientMatrix } from "../convert/exif";
+import { addFields } from "./newFields";
 import {
   PDFArray,
   PDFDocument,
@@ -461,6 +462,7 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
     const ef = ctx.register(ctx.flateStream(bytes, { Type: "EmbeddedFile", Params: { Size: bytes.length } }));
     return ctx.register(ctx.obj({ Type: "Filespec", F: PDFString.of(name.replace(/[^\x20-\x7e]/g, "_")), UF: PDFHexString.fromText(name), EF: { F: ef, UF: ef } } as never));
   };
+  const newFields: Parameters<typeof addFields>[1] = [];
   const isolated = new Set<number>();
   const prepare = (i: number) => {
     if (!isolated.has(i)) isolate(pdf, pages[i]);
@@ -481,6 +483,13 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       // The original text it replaces, painted over in the paper's colour.
       for (const r of m.cover ?? []) page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: rgb(...(m.paper ?? [1, 1, 1])) });
       drawTextBox(page, m, await textFonts(faceKey(m)));
+      continue;
+    }
+    if (m.kind === "rect" && m.field) {
+      // A new form field: made below, after the marks, as a real field (never flattened).
+      const [x1, x2] = [Math.min(m.a[0], m.b[0]), Math.max(m.a[0], m.b[0])];
+      const [y1, y2] = [Math.min(m.a[1], m.b[1]), Math.max(m.a[1], m.b[1])];
+      newFields.push({ page, box: { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }, field: m.field });
       continue;
     }
     if (m.kind === "rect" && m.link) {
@@ -542,6 +551,7 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       if (m.status) thread({ F: 30, StateModel: PDFString.of("Review"), State: PDFString.of(STATE_NAMES[m.status]), Contents: PDFHexString.fromText(STATE_NAMES[m.status]) });
     }
   }
+  if (newFields.length) addFields(pdf, newFields);
   return pdf.save({ useObjectStreams: true });
 }
 

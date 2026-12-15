@@ -1331,3 +1331,58 @@ kbd {
   flex: 1;
   font-size: var(--fs-sm);
 }
+
+/* Open files as tabs, over the reader's bar. */
+.doc-tabs {
+  flex: none;
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-1-5) var(--sp-2) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: var(--hairline);
+}
+.doc-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-inline-size: 200px;
+  border: var(--hairline);
+  border-bottom: 0;
+  border-start-start-radius: var(--r-sm);
+  border-start-end-radius: var(--r-sm);
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+.doc-tab.on {
+  color: var(--text);
+  background: var(--surface);
+}
+.doc-tab-name {
+  min-inline-size: 0;
+  padding: var(--sp-1-5) var(--sp-1) var(--sp-1-5) var(--sp-3);
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.doc-tab-close {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  margin-inline-end: var(--sp-1);
+  color: var(--text-3);
+  background: none;
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+.doc-tab-close:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}

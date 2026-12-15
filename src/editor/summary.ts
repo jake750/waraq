@@ -15,7 +15,7 @@ export type SummaryStrings = { title: string; page(n: number): string; more: str
 export function commentsOf(marks: Mark[]): Mark[] {
   return marks.filter((m) => {
     if (m.kind === "image") return false;
-    if (m.kind === "rect" && (m.redact || m.link)) return false;
+    if (m.kind === "rect" && (m.redact || m.link || m.field)) return false;
     if (m.kind === "text" && (m.invisible || m.cover)) return false;
     return true;
   });

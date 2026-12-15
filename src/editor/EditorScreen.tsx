@@ -39,10 +39,11 @@ import {
   Link2,
   MessageSquareQuote,
   Ruler,
+  TextCursorInput,
+  RectangleEllipsis,
   Paperclip,
   ChevronUp,
   Trash2,
-  TextCursorInput,
   Type,
   Underline,
   Undo2,
@@ -81,6 +82,7 @@ import { editorFonts } from "./fonts";
 import EditorPage, { FILL_TOOLS, TEXT_TOOLS, markerWidth, type Tool } from "./EditorPage";
 import SignaturePad, { type Signature as Sig } from "./SignaturePad";
 import LinkDialog from "./LinkDialog";
+import FieldDialog from "./FieldDialog";
 import { marksToXfdf, xfdfToMarks } from "./xfdfAnnots";
 import { commentSummary, type PageShot } from "./summary";
 import { kindLabel } from "./MarksPanel";
@@ -138,6 +140,7 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   link: COLORS.blue,
   callout: COLORS.black,
   measure: COLORS.blue,
+  field: [0.45, 0.3, 0.8],
   ink: COLORS.blue,
   marker: COLORS.yellow,
   eraser: COLORS.black,
@@ -461,8 +464,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   // A redaction box is always black: no colour or style to choose.
   // The link area whose target is being typed.
   const linkMark = marks.find((m): m is Extract<Mark, { kind: "rect" | "ellipse" }> => m.id === editing && m.kind === "rect" && !!m.link);
+  // The new form field whose kind and name are being chosen.
+  const fieldMark = marks.find((m): m is Extract<Mark, { kind: "rect" | "ellipse" }> => m.id === editing && m.kind === "rect" && !!m.field);
   // Redaction boxes and link areas have no look of their own to change.
-  const redactSel = sel?.kind === "rect" && (!!sel.redact || !!sel.link);
+  const redactSel = sel?.kind === "rect" && (!!sel.redact || !!sel.link || !!sel.field);
   const selColor = sel && "color" in sel && !redactSel ? sel.color : null;
 
   const chooseColor = (c: Rgb) => {
@@ -532,7 +537,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   };
   /** A new mark with the look chosen in the bar (fill, dash, opacity, alignment). */
   const withLook = (m: Mark): Mark => {
-    if ((m.kind === "rect" && !m.redact && !m.link) || m.kind === "ellipse") return { ...m, fill, dash, opacity };
+    if ((m.kind === "rect" && !m.redact && !m.link && !m.field) || m.kind === "ellipse") return { ...m, fill, dash, opacity };
     if (m.kind === "line" || m.kind === "arrow" || (m.kind === "ink" && m.opacity === undefined)) return { ...m, dash, opacity };
     // A box made from the page's text keeps the paragraph's own alignment.
     if (m.kind === "text" && !m.cover) return { ...m, align, ...(textDir ? { dir: textDir } : {}) };
@@ -730,6 +735,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["cloud", <Cloud size={ICON.md} />, t.edCloud],
     ["redact", <EyeOff size={ICON.md} />, t.edRedact],
     ["link", <Link2 size={ICON.md} />, t.edLink],
+    ["field", <RectangleEllipsis size={ICON.md} />, t.edField],
     ["ellipse", <Circle size={ICON.md} />, t.edEllipse],
     ["line", <Minus size={ICON.md} />, t.edLine],
     ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow],
@@ -741,7 +747,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["date", <CalendarDays size={ICON.md} />, t.edDate],
   ];
   // Controls follow what they would change: the tool in hand, or the selected mark.
-  const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact" && tool !== "link") || !!selColor || groupMarks.some((m) => "color" in m);
+  const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact" && tool !== "link" && tool !== "field") || !!selColor || groupMarks.some((m) => "color" in m);
   const showStroke = sel ? SIZED.includes(sel.kind) && !redactSel : SIZED.includes(tool);
   const showSize = sel ? sel.kind === "text" : tool === "text" || tool === "date";
   const curColor = selColor ?? color;
@@ -756,7 +762,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           ? sel.width
           : stroke;
   const curSize = sel?.kind === "text" ? sel.size : textSize;
-  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" || tool === "caret" || tool === "link" ? null : tool === "cloud" ? "rect" : (tool as Mark["kind"]);
+  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" || tool === "caret" || tool === "link" || tool === "field" ? null : tool === "cloud" ? "rect" : (tool as Mark["kind"]);
   const showFill = !!lookKind && FILLED.includes(lookKind);
   const showLook = !!lookKind && STROKED.includes(lookKind) && !isMarker(sel);
   const showAlign = sel ? sel.kind === "text" : tool === "text" || tool === "date";
@@ -1082,9 +1088,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
       <div className="ed-body">
-        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "callout" || tool === "measure" || FILL_TOOLS.includes(tool)) && (
+        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "field" || tool === "callout" || tool === "measure" || FILL_TOOLS.includes(tool)) && (
           <div key={tool} className={(tool === "redact" && doc) || tool === "measure" ? "ed-hint has-find" : "ed-hint"} role="status">
-            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? t.edMeasureHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
+            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "field" ? t.edFieldHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? t.edMeasureHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
             {tool === "redact" && doc && (
               <form
                 className="ed-find"
@@ -1315,6 +1321,27 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           onUse={(s: Sig) => {
             setSigning(false);
             place({ ...s, fmt: "png", w: s.w / 2, h: s.h / 2 }, signing === "initials" ? [64, 32] : [180, 70]);
+          }}
+        />
+      )}
+      </Presence>
+
+      <Presence show={!!fieldMark} modal>
+      {fieldMark && (
+        <FieldDialog
+          value={fieldMark.field!}
+          onDone={(field) => {
+            dispatch({ type: "update", id: fieldMark.id, patch: { field } as Partial<Mark> });
+            setEditing(null);
+          }}
+          onRemove={() => {
+            setEditing(null);
+            dispatch({ type: "remove", id: fieldMark.id });
+          }}
+          onCancel={() => {
+            setEditing(null);
+            // A new field that was never named goes away.
+            if (!fieldMark.field!.name) dispatch({ type: "remove", id: fieldMark.id });
           }}
         />
       )}

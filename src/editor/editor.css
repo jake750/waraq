@@ -964,3 +964,10 @@
   border: 0;
   cursor: pointer;
 }
+
+/* A new form field's name, inside its box. */
+.ed-field-name {
+  font-size: var(--fs-xs);
+  pointer-events: none;
+  user-select: none;
+}

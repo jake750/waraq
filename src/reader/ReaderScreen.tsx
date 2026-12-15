@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import InfoPanel from "./InfoPanel";
 import { Undo2 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -39,6 +39,8 @@ type Props = {
   /** A part of a page copied as a picture (saved when it couldn't go on the clipboard). */
   onSnapshot?(png: Uint8Array, page: number, copied: boolean): void;
   onSnapshotMiss?(): void;
+  /** The open files as tabs, shown over the reader. */
+  tabs?: ReactNode;
 };
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
@@ -224,6 +226,7 @@ export default function ReaderScreen(p: Props) {
         onPrint={p.onPrint}
         onSnapshot={p.onSnapshot}
         onSnapshotMiss={p.onSnapshotMiss}
+        tabs={p.tabs}
         bookmarks={markedPages}
         onBookmark={toggleMark}
         onReadAloud={voice ? readAloud : undefined}

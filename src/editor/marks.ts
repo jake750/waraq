@@ -1,5 +1,7 @@
 // Editor marks, in PDF user space (points, y up) of their page.
 
+import type { NewField } from "./newFields";
+
 export type Pt = [number, number];
 export type Rgb = [number, number, number]; // 0..1
 /** x, y = bottom-left corner. */
@@ -22,8 +24,9 @@ export type Mark = Base &
      * `redact` (rect only): a redaction box; on saving, what is under it is removed from the file.
      * `cloud` (rect only): a scalloped edge, the reviewer's cloud around a passage.
      * `link` (rect only): a link area, written as a Link annotation (to a page or a web address).
+     * `field` (rect only): a new form field to fill in (text, check box, list, radio, signature).
      */
-    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean; cloud?: boolean; link?: LinkTarget } & Look)
+    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean; cloud?: boolean; link?: LinkTarget; field?: NewField } & Look)
     /** `measure`: a dimension line labelled with its length in that unit. */
     | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number; measure?: Unit } & Look)
     /**

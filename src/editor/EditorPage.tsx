@@ -18,14 +18,17 @@ import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | FillKind;
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
 export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike", "squiggly"];
-const SHAPES: Tool[] = ["rect", "cloud", "ellipse", "line", "arrow", "redact", "link", "callout", "measure"];
+const SHAPES: Tool[] = ["rect", "cloud", "ellipse", "line", "arrow", "redact", "link", "callout", "measure", "field"];
 /** A new link area: a thin dashed blue box (seen only in the editor), its target asked for next. */
 const LINK_LOOK = { kind: "rect", color: [0.12, 0.4, 0.85], width: 1, dash: true } as const;
-const isLink = (m: Mark) => m.kind === "rect" && !!m.link;
+/** A new form field: a dashed violet box with its name, its kind and name asked for next. */
+const FIELD_LOOK = { kind: "rect", color: [0.45, 0.3, 0.8], width: 1, dash: true } as const;
+/** Link areas and new fields open their dialog when tapped again. */
+const isLink = (m: Mark) => m.kind === "rect" && (!!m.link || !!m.field);
 /** A redaction box: solid black, no outline. */
 const REDACT = { kind: "rect", color: [0, 0, 0], width: 0, fill: 1, redact: true } as const;
 /** Tools that write over marks (a pen stroke or highlight across one); every other tool picks a mark up when pressed on it. */
@@ -514,6 +517,12 @@ function EditorPage(p: Props) {
         p.onSelect(base.id);
         return;
       }
+      else if (p.tool === "field") {
+        p.onAdd({ ...base, ...FIELD_LOOK, color: [...FIELD_LOOK.color], a: d.a, b: d.b, field: { kind: "text", name: "" } });
+        p.onSelect(base.id);
+        p.onEdit(base.id);
+        return;
+      }
       else if (p.tool === "link") {
         p.onAdd({ ...base, ...LINK_LOOK, color: [...LINK_LOOK.color], a: d.a, b: d.b, link: { url: "" } });
         p.onSelect(base.id);
@@ -770,6 +779,11 @@ function EditorPage(p: Props) {
             <g fill="none" stroke={c} strokeWidth={sw(m.width)} strokeDasharray={dash} opacity={m.opacity}>
               {shape}
             </g>
+            {m.kind === "rect" && m.field?.name && (
+              <text className="ed-field-name" x={s.x + 4} y={s.y + Math.min(s.h - 4, 12)} fill={c}>
+                {m.field.kind === "radio" && m.field.choice ? `${m.field.name}: ${m.field.choice}` : m.field.name}
+              </text>
+            )}
           </>
         );
         box = s;
