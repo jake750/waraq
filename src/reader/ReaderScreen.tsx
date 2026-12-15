@@ -20,8 +20,11 @@ import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
 import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadBookmarks, saveBookmarks } from "../prefs";
 import { pageText } from "../text/search";
+import CommentsPanel, { type CommentsState } from "./CommentsPanel";
+import { documentComments, type Comment } from "./comments";
+import type { Mark } from "../editor/marks";
 
-type Tab = "thumbs" | "outline" | "search" | "marks" | "info";
+type Tab = "thumbs" | "outline" | "search" | "comments" | "marks" | "info";
 
 type Props = {
   doc: PDFDocumentProxy;
@@ -30,7 +33,8 @@ type Props = {
   initialPage?: number;
   onPageChange(page: number): void;
   onClose(): void;
-  onEdit?(): void;
+  /** Opens the editor, at `page` (1-based) with `marks` already added. */
+  onEdit?(start?: { page: number; marks: Mark[] }): void;
   onConvert?(): void;
   onShare?(): void;
   onPrint?(): void;
@@ -176,6 +180,32 @@ export default function ReaderScreen(p: Props) {
 
   const focus = search.results[search.current] ?? null;
 
+  // The file's own comments, read once the Comments tab is first opened.
+  const [comments, setComments] = useState<CommentsState | null>(null);
+  const [picked, setPicked] = useState<Comment | null>(null);
+  useEffect(() => {
+    if (tab !== "comments" || comments) return;
+    let cancelled = false;
+    setComments({ list: [], done: 0, total: doc.numPages });
+    documentComments(
+      doc,
+      (found, done) => !cancelled && setComments({ list: [...found], done, total: doc.numPages }),
+      () => cancelled,
+    ).catch(() => !cancelled && setComments((c) => c && { ...c, done: c.total }));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per document
+  }, [tab, doc]);
+  // A picked comment is outlined on its page (and scrolled to), on top of any search hits.
+  const shown = useMemo(() => {
+    if (!picked) return highlights;
+    const [x1, y1, x2, y2] = picked.rect;
+    const map = new Map(highlights);
+    map.set(picked.page, [...(map.get(picked.page) ?? []).map((h) => ({ ...h, current: false })), { x: x1, y: y1, w: x2 - x1, h: y2 - y1, current: true }]);
+    return map;
+  }, [highlights, picked]);
+
   // Stable callbacks: a new function each render would restart the reader's page-save
   // debounce and re-render every (memoized) thumbnail.
   const props = useRef(p);
@@ -204,6 +234,7 @@ export default function ReaderScreen(p: Props) {
     ["thumbs", t.tabThumbs],
     ["outline", t.tabOutline],
     ["search", t.tabSearch],
+    ["comments", t.tabComments],
     ["marks", t.tabBookmarks],
     ["info", t.tabInfo],
   ];
@@ -231,8 +262,13 @@ export default function ReaderScreen(p: Props) {
         onBookmark={toggleMark}
         onReadAloud={voice ? readAloud : undefined}
         layersKey={layersKey}
-        highlights={highlights}
+        highlights={shown}
         focus={focus}
+        onSearchText={(text) => {
+          setSearch((s) => ({ ...s, query: text, current: 0 }));
+          openSearch();
+        }}
+        onSpeakText={voice ? (page, text) => voice.say(page, text) : undefined}
         panel={(a) => {
           goRef.current = a.goTo;
           api.current = a;
@@ -241,7 +277,15 @@ export default function ReaderScreen(p: Props) {
               <div className="sheet-handle phone-only" {...panelDrag} />
               <div className="panel-tabs" role="tablist">
                 {tabs.map(([k, label]) => (
-                  <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
+                  <button
+                    key={k}
+                    role="tab"
+                    aria-selected={tab === k}
+                    onClick={(e) => {
+                      setTab(k);
+                      e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    }}
+                  >
                     {label}
                   </button>
                 ))}
@@ -249,6 +293,19 @@ export default function ReaderScreen(p: Props) {
               <div className="panel-body">
                 {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} onPick={pick} />}
                 {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
+                {tab === "comments" && (
+                  <CommentsPanel
+                    state={comments}
+                    selected={picked?.id ?? null}
+                    current={a.page}
+                    onPick={(c) => {
+                      setPicked(c);
+                      if (c.page !== a.page) pick(c.page);
+                      else if (isPhone()) setPanelOpen(false);
+                    }}
+                    onEdit={p.onEdit && ((page) => p.onEdit?.({ page, marks: [] }))}
+                  />
+                )}
                 {tab === "info" && <InfoPanel doc={doc} name={p.name} onSaveFile={p.onSaveFile} onLayers={() => setLayersKey((k) => k + 1)} />}
                 {tab === "marks" &&
                   (marks.length ? (

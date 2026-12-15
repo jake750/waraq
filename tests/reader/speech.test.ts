@@ -80,3 +80,21 @@ test("no voice for the document's language: it says so and stops", async () => {
   expect(errors).toEqual(["no-voice"]);
   expect(n.status).toBe("idle");
 });
+
+test("say reads only the selected text, then stops instead of going on to the next page", async () => {
+  const said: string[] = [];
+  const voice = fakeVoice(said);
+  const n = narrator({ pageCount: 3, text: async () => "صفحة كاملة.", voice, onPage: () => {}, onStatus: () => {}, onError: () => {} });
+  n.say(2, "المقطع المحدد. وجملة ثانية.");
+  await tick();
+  expect(said).toEqual(["المقطع المحدد."]);
+  await voice.finish();
+  await voice.finish();
+  expect(said).toEqual(["المقطع المحدد.", "وجملة ثانية."]);
+  expect(n.status).toBe("idle");
+  // Reading the pages afterwards reads the pages again, not the old selection.
+  n.start(1);
+  await tick();
+  expect(said.at(-1)).toBe("صفحة كاملة.");
+  n.stop();
+});

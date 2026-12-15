@@ -139,13 +139,16 @@ export type NarratorDeps = {
 export function narrator(d: NarratorDeps) {
   let run = 0;
   let at = { page: 1, piece: 0 };
+  /** Reading only this text (a selection) on its page, not the pages from there to the end. */
+  let only: { page: number; text: string } | null = null;
   let status: NarratorStatus = "idle";
   const set = (s: NarratorStatus) => d.onStatus((status = s));
 
   async function play(token: number) {
     set("loading");
-    for (let page = at.page; page <= d.pageCount; page++) {
-      const ps = pieces(await d.text(page).catch(() => ""));
+    const last = only ? at.page : d.pageCount;
+    for (let page = at.page; page <= last; page++) {
+      const ps = pieces(only ? only.text : await d.text(page).catch(() => ""));
       if (token !== run) return;
       if (page !== at.page) at = { page, piece: 0 };
       d.onPage(page);
@@ -171,6 +174,7 @@ export function narrator(d: NarratorDeps) {
     }
     if (token === run) {
       at = { page: 1, piece: 0 };
+      only = null;
       set("idle");
     }
   }
@@ -179,6 +183,14 @@ export function narrator(d: NarratorDeps) {
     /** Starts reading at the top of `page`. */
     start(page: number) {
       d.voice.stop();
+      only = null;
+      at = { page, piece: 0 };
+      void play(++run);
+    },
+    /** Reads only `text` (on `page`), then stops. */
+    say(page: number, text: string) {
+      d.voice.stop();
+      only = { page, text };
       at = { page, piece: 0 };
       void play(++run);
     },
@@ -195,6 +207,7 @@ export function narrator(d: NarratorDeps) {
     stop() {
       run++;
       d.voice.stop();
+      only = null;
       set("idle");
     },
     get status() {

@@ -1165,6 +1165,9 @@ select:focus-visible {
 .tone-check {
   animation: scale-in var(--t-fast) var(--ease-spring);
 }
+.sel-menu {
+  animation: scale-in var(--t-fast) var(--ease-spring);
+}
 .reader-back-chip {
   animation: rise var(--t-med) var(--ease-emph);
   transition: transform var(--t-instant) var(--ease-out);

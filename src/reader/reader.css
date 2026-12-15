@@ -724,12 +724,16 @@ canvas.sepia-fallback {
   display: flex;
   gap: var(--sp-0-5);
   padding: var(--sp-2);
+  overflow-x: auto;
   border-bottom: var(--hairline);
+  scrollbar-width: none;
 }
 
 .panel-tabs button {
-  flex: 1;
+  flex: 1 0 auto;
   min-height: 34px;
+  padding-inline: var(--sp-2);
+  white-space: nowrap;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
@@ -1385,4 +1389,144 @@ kbd {
 .doc-tab-close:hover {
   color: var(--text);
   background: var(--surface-2);
+}
+
+/* Selected text: a small bar to mark, copy, search or read it. */
+.sel-menu {
+  position: fixed;
+  /* Laid out from the corner so its full width is measured before it is placed. */
+  top: 0;
+  left: 0;
+  max-inline-size: calc(100vw - var(--sp-4));
+  overflow-x: auto;
+  z-index: var(--z-scrim);
+  display: flex;
+  gap: var(--sp-0-5);
+  padding: var(--sp-1);
+  color: var(--toast-fg);
+  background: var(--toast-bg);
+  border: 1px solid var(--toast-stroke);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+  user-select: none;
+}
+.sel-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-0-5);
+  min-inline-size: 48px;
+  min-block-size: 44px;
+  padding: var(--sp-1) var(--sp-1-5);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sel-btn:hover,
+.sel-btn:focus-visible {
+  background: var(--toast-stroke);
+}
+
+/* Comments already in the file. */
+.cm-panel {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100%;
+}
+.cm-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3);
+  background: var(--surface);
+}
+.cm-count {
+  flex: 1;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.cm-list,
+.cm-replies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cm-list {
+  flex: 1;
+  padding: var(--sp-1) var(--sp-2);
+}
+.cm-list > li {
+  border-radius: var(--r-sm);
+}
+.cm-list > li.current {
+  background: var(--accent-soft);
+}
+.cm-go {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  inline-size: 100%;
+  padding: var(--sp-2) var(--sp-2-5);
+  text-align: start;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.cm-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.cm-quote {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.cm-text {
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cm-empty,
+.cm-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+.cm-replies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-inline-start: var(--sp-4);
+  padding: 0 var(--sp-2) var(--sp-2);
+  border-inline-start: 2px solid var(--accent-soft);
+}
+.cm-replies li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-0-5);
+  padding-inline-start: var(--sp-2);
+}
+.cm-edit {
+  position: sticky;
+  bottom: 0;
+  align-self: stretch;
+  justify-content: center;
+  margin: var(--sp-2);
+  background: var(--surface);
 }

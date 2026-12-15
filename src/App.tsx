@@ -411,11 +411,11 @@ export default function App() {
     go("tools");
   };
 
-  const editDocument = async (ref: DocRef, name?: string) => {
+  const editDocument = async (ref: DocRef, name?: string, start?: EditSource["start"]) => {
     try {
       const bytes = await readDocument(ref);
       const pdf = await (await import("./tools/pages")).loadPdf(bytes); // refuses protected files early
-      setEdit({ src: { ref, name: name ?? (await resolveName(ref)), bytes, pdf }, from: route === "editor" ? "tools" : route });
+      setEdit({ src: { ref, name: name ?? (await resolveName(ref)), bytes, pdf, start }, from: route === "editor" ? "tools" : route });
       go("editor");
     } catch (e) {
       showToast(t.convertErrors[asConvertError(e, "bad-input").code]);
@@ -533,7 +533,7 @@ export default function App() {
                 />
               )
             }
-            onEdit={() => editDocument(open.ref, open.name)}
+            onEdit={(start) => editDocument(open.ref, open.name, start && { page: start.page - 1, marks: start.marks })}
             onConvert={async () => {
               const skipped = await conv.add([open.ref]);
               if (skipped.length) showToast(skippedText(t, skipped));

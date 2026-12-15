@@ -98,7 +98,14 @@ import { ICON } from "../shell/icons";
 import FileName from "../ui/FileName";
 
 /** `pdf`: `bytes` already parsed by pdf-lib (the opener checks them), used once instead of a new parse. */
-export type EditSource = { ref: DocRef; name: string; bytes: Uint8Array; pdf?: PDFDocument };
+export type EditSource = {
+  ref: DocRef;
+  name: string;
+  bytes: Uint8Array;
+  pdf?: PDFDocument;
+  /** Coming from the reader: the page to show (0-based) and marks made there, added as unsaved work. */
+  start?: { page: number; marks: Mark[] };
+};
 
 // A parsed source is changed by importAnnots, so it may be used only once (StrictMode runs effects twice).
 const usedParses = new WeakSet<PDFDocument>();
@@ -281,7 +288,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   const restoreDraft = () => {
     if (!draft) return;
-    dispatch({ type: "reset", marks: draft.marks });
+    // Marks just made in the reader stay on top of the restored work.
+    dispatch({ type: "reset", marks: [...draft.marks, ...(src.start?.marks ?? [])] });
     setValues(draft.values);
     setDraft(null);
   };
@@ -309,6 +317,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         dispatch({ type: "reset", marks: imp.marks });
         setCleanAt((c) => ({ marks: imp.marks, values: c.values }));
       }
+      if (src.start?.marks.length) dispatch({ type: "addMany", marks: src.start.marks });
       setDoc(d);
       setSizes(s);
       const f = await listFields(src.bytes, imp.pdf).catch(() => []);
@@ -790,6 +799,21 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     if (keep) setAlign(keep);
     if (sel?.kind === "text") dispatch({ type: "update", id: sel.id, patch: { dir: d, ...(keep ? { align: keep } : {}) } as Partial<Mark> });
   };
+
+  // Opened from the reader: start on the page it was showing (once the pages are laid out).
+  const startedAt = useRef(false);
+  useEffect(() => {
+    const page = src.start?.page ?? 0;
+    if (!doc || startedAt.current || page <= 0) return;
+    startedAt.current = true;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = scroller.current;
+        const pageEl = el?.querySelectorAll<HTMLElement>(".ed-page")[page];
+        if (el && pageEl) el.scrollTop += pageEl.getBoundingClientRect().top - el.getBoundingClientRect().top - GAP;
+      }),
+    );
+  }, [doc, src.start]);
 
   const scrollToPage = (page: number) => {
     const el = scroller.current;

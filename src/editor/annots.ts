@@ -7,13 +7,8 @@ import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFR
 import { loadPdf } from "../tools/pages";
 import { STATE_NAMES, newId, type Mark, type NoteStatus, type Pt, type Rect, type Rgb } from "./marks";
 
-/** A PDF date ("D:20261215093000+03'00'") as ms, reading the date and time only. */
-export function pdfDate(s: string): number | undefined {
-  const m = /^D?:?(\d{4})(\d\d)?(\d\d)?(\d\d)?(\d\d)?(\d\d)?/.exec(s);
-  if (!m) return undefined;
-  const [y, mo = "01", d = "01", h = "00", mi = "00", se = "00"] = m.slice(1);
-  return Date.UTC(+y, +mo - 1, +d, +h, +mi, +se);
-}
+import { pdfDate } from "../text/pdfDate";
+export { pdfDate };
 
 /** Our own entry on filled shapes: how strongly the inside is painted (0..1). Other readers ignore it. */
 export const FILL_KEY = "WaraqFill";

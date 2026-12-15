@@ -40,6 +40,8 @@ import "./reader.css";
 import Presence, { EXIT_MS } from "../ui/Presence";
 import { ICON } from "../shell/icons";
 import FileName from "../ui/FileName";
+import SelectionMenu from "./SelectionMenu";
+import type { Mark } from "../editor/marks";
 
 export type ViewMode = "continuous" | "single" | "spread";
 type Size = { w: number; h: number };
@@ -65,8 +67,12 @@ type Props = {
   panelOpen?: boolean;
   onPanelToggle?(): void;
   onFind?(): void;
-  /** Opens this document in the editor. */
-  onEdit?(): void;
+  /** Opens this document in the editor, at `page` (1-based) and with `marks` already added. */
+  onEdit?(start?: { page: number; marks: Mark[] }): void;
+  /** Searches the document for selected text. */
+  onSearchText?(text: string): void;
+  /** Reads selected text aloud. */
+  onSpeakText?(page: number, text: string): void;
   /** Queues this document for conversion (to Word, images, text…). */
   onConvert?(): void;
   /** Hands the file to another app (Android). */
@@ -990,7 +996,7 @@ export default function Reader(p: Props) {
             </Presence>
           </div>
           {p.onEdit && (
-            <button className="btn btn-ghost btn-sm reader-edit" onClick={p.onEdit} title={t.edit} aria-label={t.edit}>
+            <button className="btn btn-ghost btn-sm reader-edit" onClick={() => p.onEdit?.({ page: current, marks: [] })} title={t.edit} aria-label={t.edit}>
               <PenLine size={ICON.sm} />
               <span>{t.edit}</span>
             </button>
@@ -1064,6 +1070,14 @@ export default function Reader(p: Props) {
           )}
         </div>
       </div>
+      <SelectionMenu
+        host={pagesEl}
+        doc={doc}
+        turn={turn}
+        onMark={p.onEdit && ((m) => p.onEdit?.({ page: m.page + 1, marks: [m] }))}
+        onSearch={p.onSearchText}
+        onSpeak={p.onSpeakText}
+      />
     </div>
   );
 }
