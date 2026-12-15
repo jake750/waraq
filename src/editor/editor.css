@@ -132,6 +132,23 @@
   pointer-events: none;
   animation: hint-out 4s var(--ease-out) forwards;
 }
+/* Redaction: the hint stays, with a box to find words and mark them all. */
+.ed-hint.has-find {
+  display: grid;
+  gap: var(--sp-2);
+  inline-size: min(420px, calc(100% - 32px));
+  border-radius: var(--r-lg);
+  pointer-events: auto;
+  animation: none;
+}
+.ed-find {
+  display: flex;
+  gap: var(--sp-2);
+}
+.ed-find input {
+  flex: 1;
+  min-inline-size: 0;
+}
 @keyframes hint-out {
   0%,
   75% {
@@ -516,6 +533,24 @@
   touch-action: none;
   cursor: crosshair;
 }
+/* A photographed signature: the ink taken from it, on the page colour. */
+.sig-photo {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-2);
+  min-height: 180px;
+  align-content: center;
+  margin: var(--sp-1) 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--page-bg);
+  border: 1px dashed var(--stroke-strong);
+  border-radius: var(--r-md);
+  text-align: center;
+}
+.sig-photo-ink {
+  max-width: 100%;
+  max-height: 120px;
+}
 .ed-fill-row {
   display: flex;
   justify-content: center;
@@ -687,6 +722,11 @@
 
 /* The marks list */
 /* Which marks the list shows, and in what order. */
+.ed-forms-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
 .ed-marks-tools {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,5 @@
-import { PDFDocument } from "pdf-lib";
-import { labelRanges, numberPages, pageLabel, stripMetadata, toRoman } from "../../src/tools/stamp";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from "pdf-lib";
+import { labelRanges, numberPages, pageLabel, sanitizePdf, stripMetadata, toRoman } from "../../src/tools/stamp";
 import { openPdf } from "../../src/pdf/openPdf";
 import { pageText } from "../../src/text/search";
 
@@ -55,4 +55,27 @@ test("front pages in Roman numerals, Bates numbers, and matching page labels", a
   for (let i = 0; i < 4; i++) pdf.addPage([300, 400]);
   const doc = await openPdf(await numberPages(await pdf.save(), { ...o, roman: 2 }));
   expect(await doc.getPageLabels()).toEqual(["i", "ii", "1", "2"]);
+});
+
+test("sanitizing removes scripts, attached files and automatic actions, and keeps web links", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([300, 400]);
+  page.drawText("Hello", { x: 20, y: 20 });
+  const ctx = pdf.context;
+  pdf.catalog.set(PDFName.of("OpenAction"), ctx.obj({ S: "JavaScript", JS: PDFString.of("app.alert(1)") }));
+  await pdf.attach(new Uint8Array([1, 2, 3]), "x.bin", { mimeType: "application/octet-stream" });
+  const web = ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: [0, 0, 10, 10], A: { S: "URI", URI: PDFString.of("https://example.org") } }));
+  const js = ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: [0, 20, 10, 30], A: { S: "JavaScript", JS: PDFString.of("x()") } }));
+  page.node.set(PDFName.of("Annots"), ctx.obj([web, js]));
+  const { bytes, removed } = await sanitizePdf(await pdf.save());
+  expect(removed).toEqual({ scripts: 1, files: 1, actions: 1 });
+  const back = await PDFDocument.load(bytes);
+  expect(back.catalog.has(PDFName.of("OpenAction"))).toBe(false);
+  const names = back.catalog.lookup(PDFName.of("Names"));
+  expect(names instanceof PDFDict && names.has(PDFName.of("EmbeddedFiles"))).toBe(false);
+  const annots = back.getPage(0).node.lookup(PDFName.of("Annots")) as PDFArray;
+  expect(annots.size()).toBe(2);
+  expect((annots.lookup(0) as PDFDict).has(PDFName.of("A"))).toBe(true);
+  expect((annots.lookup(1) as PDFDict).has(PDFName.of("A"))).toBe(false);
+  expect((await pageText(await openPdf(bytes), 0)).trim()).toBe("Hello");
 });

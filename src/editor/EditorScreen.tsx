@@ -66,6 +66,8 @@ import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { writeMarks } from "./write";
 import { redactPdf } from "./redact";
+import { redactionsFor } from "./findRedact";
+import { fromXfdf, toXfdf } from "./xfdf";
 import { rasterizePage } from "./rasterize";
 import { paragraphRtl } from "./bidi";
 import { importAnnots } from "./annots";
@@ -193,6 +195,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   // How new shapes, lines and drawings look; the style buttons change these and the selected mark.
   const [fill, setFill] = useState(0);
   const [dash, setDash] = useState(false);
+  const [findQ, setFindQ] = useState("");
   const [opacity, setOpacity] = useState(1);
   const [align, setAlign] = useState<Align>("start");
   /** Writing direction for new text boxes (null: from what is typed). */
@@ -989,8 +992,25 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       )}
       <div className="ed-body">
         {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || FILL_TOOLS.includes(tool)) && (
-          <div key={tool} className="ed-hint" role="status">
+          <div key={tool} className={tool === "redact" && doc ? "ed-hint has-find" : "ed-hint"} role="status">
             {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
+            {tool === "redact" && doc && (
+              <form
+                className="ed-find"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const layouts = await Promise.all(sizes.map((_, i) => layout(i).catch(() => ({ text: "", boxes: [] }))));
+                  const found = redactionsFor(layouts, findQ);
+                  if (found.length) dispatch({ type: "addMany", marks: found });
+                  onToast(found.length ? t.edFoundRedact(found.length) : t.edFoundNone);
+                }}
+              >
+                <input className="text-input" dir="auto" value={findQ} onChange={(e) => setFindQ(e.target.value)} placeholder={t.edFindRedact} aria-label={t.edFindRedact} />
+                <button className="btn btn-sm" disabled={!findQ.trim()}>
+                  {t.edFindMark}
+                </button>
+              </form>
+            )}
           </div>
         )}
         <div ref={scroller} className={`ed-pages${tool === "select" || tool === "retext" ? "" : " drawing"}`}>
@@ -1065,6 +1085,18 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               if (isPhone()) setFormsOpen(false);
             }}
             onClose={() => setFormsOpen(false)}
+            onExport={() =>
+              saveOutput(new TextEncoder().encode(toXfdf(fields, values, src.name)), src.name.replace(/\.pdf$/i, "") + ".xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
+                (s) => onToast(t.savedAs(s.name)),
+                (e) => onToast(String(e)),
+              )
+            }
+            onImport={(xml) => {
+              const got = fromXfdf(xml, fields);
+              if (!got) return onToast(t.edFormsImportBad);
+              setValues((old) => ({ ...old, ...got }));
+              onToast(t.edFormsImported(Object.keys(got).length));
+            }}
           />
         )}
       </div>

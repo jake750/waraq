@@ -1,4 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { Download, Upload } from "lucide-react";
+import { ICON } from "../shell/icons";
 import { useT } from "../i18n";
 import type { Field, FieldValue } from "./forms";
 
@@ -10,11 +12,16 @@ type Props = {
   onClose(): void;
   /** A field tapped on the page; a new object each tap, so tapping the same field again refocuses it. */
   focus?: { name: string } | null;
+  /** Saves the answers as an XFDF file, and fills the form from one. */
+  onExport?(): void;
+  onImport?(xml: string): void;
 };
 
 /** Every fillable field of the PDF, in a side panel (a bottom sheet on phones). */
-export default function FormsPanel({ fields, values, onChange, onPage, onClose, focus }: Props) {
+export default function FormsPanel({ fields, values, onChange, onPage, onClose, focus, onExport, onImport }: Props) {
   const t = useT();
+  const file = useRef<HTMLInputElement>(null);
+  const importFile = async (f: File | undefined) => f && onImport?.(await f.text());
   useEffect(() => {
     if (!focus) return;
     const el = document.getElementById(`fld-${focus.name}`) as HTMLInputElement | null;
@@ -28,9 +35,24 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
       <div className="sheet-handle phone-only" />
       <header className="ed-forms-head">
         <h2>{t.edForms}</h2>
-        <button className="btn btn-ghost btn-sm" onClick={onClose}>
-          {t.edDone}
-        </button>
+        <span className="ed-forms-acts">
+          {onImport && (
+            <>
+              <input ref={file} type="file" accept=".xfdf,.xml,application/vnd.adobe.xfdf,text/xml" hidden onChange={(e) => importFile(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+              <button className="icon-btn" onClick={() => file.current?.click()} title={t.edFormsImport} aria-label={t.edFormsImport}>
+                <Upload size={ICON.sm} />
+              </button>
+            </>
+          )}
+          {onExport && (
+            <button className="icon-btn" onClick={onExport} title={t.edFormsExport} aria-label={t.edFormsExport}>
+              <Download size={ICON.sm} />
+            </button>
+          )}
+          <button className="btn btn-ghost btn-sm" onClick={onClose}>
+            {t.edDone}
+          </button>
+        </span>
       </header>
       <div className="ed-forms-body">
         {fields.map((f) => {

@@ -51,8 +51,8 @@ import type { Saved } from "../convert/queue";
 import { assemble, loadPdf, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
 import { compressPdf, type Reencode } from "./compress";
-import { latinPrefix, numberPages, stripMetadata, type NumberOpts } from "./stamp";
-import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf } from "./protect";
+import { latinPrefix, numberPages, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
+import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
 import { pageCanvas } from "../pdf/pageCanvas";
@@ -762,6 +762,9 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
 function Clean({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  // Also take out scripts, attached files and actions that run by themselves.
+  const [deep, setDeep] = useState(true);
+  const [note, setNote] = useState("");
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
@@ -771,6 +774,11 @@ function Clean({ fail }: { fail(e: unknown): void }) {
         <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <p className="settings-hint">{t.cleanHint}</p>
+      <label className="check">
+        <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
+        <span>{t.cleanDeep}</span>
+      </label>
+      {note && <p className="settings-hint" role="status">{note}</p>}
       <div className="convert-actions">
         <Results saved={saved} />
         <button
@@ -778,7 +786,13 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const out = await stripMetadata(await readDocument(file.ref));
+              const bytes = await readDocument(file.ref);
+              let out: Uint8Array;
+              if (deep) {
+                const r = await sanitizePdf(bytes);
+                out = r.bytes;
+                setNote(t.cleanRemoved(r.removed.scripts, r.removed.files, r.removed.actions));
+              } else out = await stripMetadata(bytes);
               setSaved([await saveOutput(out, suffixName(file.name, "clean"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -1328,6 +1342,9 @@ function Protect({ fail }: { fail(e: unknown): void }) {
   const [again, setAgain] = useState("");
   const [show, setShow] = useState(false);
   const [saved, setSaved] = useState<Saved[]>([]);
+  // Ask for the password to open, or open freely with limits (the password lifts them).
+  const [limit, setLimit] = useState(false);
+  const [allow, setAllow] = useState<Allow>({ print: true, copy: false, edit: false });
   const { busy, run } = useBusy();
   if (!file)
     return (
@@ -1353,8 +1370,8 @@ function Protect({ fail }: { fail(e: unknown): void }) {
     ready &&
     run(async () => {
       const bytes = await readDocument(file.ref);
-      const out = adding ? await protectPdf(bytes, pw) : await unlockPdf(bytes, pw);
-      setSaved([await saveOutput(out, suffixName(file.name, adding ? "protected" : "unlocked"), folderOf(file.ref), "application/pdf")]);
+      const out = adding ? await protectPdf(bytes, pw, limit ? allow : undefined) : await unlockPdf(bytes, pw);
+      setSaved([await saveOutput(out, suffixName(file.name, adding ? (limit ? "limited" : "protected") : "unlocked"), folderOf(file.ref), "application/pdf")]);
       setPw("");
       setAgain("");
     }, fail);
@@ -1378,7 +1395,33 @@ function Protect({ fail }: { fail(e: unknown): void }) {
       <p className="tool-file">
         <span className="job-name"><FileName name={file.name} /></span>
       </p>
-      <p className="settings-hint">{adding ? t.protectHint : t.unlockHint}</p>
+      {adding && (
+        <div className="pref">
+          <div className="segmented">
+            <button aria-pressed={!limit} onClick={() => setLimit(false)}>
+              {t.protectModeOpen}
+            </button>
+            <button aria-pressed={limit} onClick={() => setLimit(true)}>
+              {t.protectModeLimit}
+            </button>
+          </div>
+        </div>
+      )}
+      <p className="settings-hint">{adding ? (limit ? t.protectLimitHint : t.protectHint) : t.unlockHint}</p>
+      {adding && limit && (
+        <div className="protect-allow">
+          {([
+            ["print", t.protectAllowPrint],
+            ["copy", t.protectAllowCopy],
+            ["edit", t.protectAllowEdit],
+          ] as const).map(([k, label]) => (
+            <label key={k} className="check">
+              <input type="checkbox" checked={allow[k]} onChange={(e) => setAllow({ ...allow, [k]: e.target.checked })} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      )}
       {field(pw, setPw, adding ? t.protectNew : t.protectCurrent, adding ? "new-password" : "current-password")}
       {adding && field(again, setAgain, t.protectAgain, "new-password")}
       {mismatch && <p className="field-error" role="alert">{t.protectMismatch}</p>}

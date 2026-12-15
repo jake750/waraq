@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ImageUp, X } from "lucide-react";
 import { useT } from "../i18n";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { appKV } from "../files/kv";
 import { ICON } from "../shell/icons";
+import { inkBounds, inkFromPhoto } from "./photoSign";
 // A handwritten-looking face (Ruqaa, with Latin) for typed signatures and initials. Bundled: no network.
 import "@fontsource/aref-ruqaa/700.css";
 
@@ -73,6 +74,33 @@ async function typedCanvas(text: string, color: string): Promise<HTMLCanvasEleme
   return c;
 }
 
+/** The photo's pixels, at most `max` pixels on its long side (upright, from its EXIF turn). */
+async function photoPixels(file: Blob, max = 1600): Promise<ImageData> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(bmp.width * k));
+  c.height = Math.max(1, Math.round(bmp.height * k));
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+
+const rgbOfHex = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+/** A photographed signature as clean ink, cropped, as a PNG data URL (null: no writing found). */
+function photoInk(src: ImageData, color: string): string | null {
+  const ink = inkFromPhoto(src.data, src.width, src.height, rgbOfHex(color));
+  const box = ink && inkBounds(ink, src.width, src.height);
+  if (!ink || !box) return null;
+  const c = document.createElement("canvas");
+  c.width = box.w;
+  c.height = box.h;
+  c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(ink), src.width, src.height), -box.x, -box.y);
+  return c.toDataURL("image/png");
+}
+
 /** Draw a signature (or pick a saved one). Saved signatures stay on this device only. */
 export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature): void; onCancel(): void }) {
   const t = useT();
@@ -83,12 +111,30 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
   const [keep, setKeep] = useState(true);
   const [ink, setInk] = useState<Ink>("dark");
   // Draw it, or type a name (or initials) set in a handwritten face.
-  const [mode, setMode] = useState<"draw" | "type">("draw");
+  const [mode, setMode] = useState<"draw" | "type" | "photo">("draw");
   const [typed, setTyped] = useState("");
-  const blank = mode === "draw" ? empty : !typed.trim();
+  // From a photo of a signature on paper: the photo's pixels, and the ink taken from them.
+  const photoSrc = useRef<ImageData | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoMsg, setPhotoMsg] = useState("");
+  const photoInput = useRef<HTMLInputElement>(null);
+  const takePhoto = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      photoSrc.current = await photoPixels(file);
+      const url = photoInk(photoSrc.current, INKS[ink]);
+      setPhotoUrl(url);
+      setPhotoMsg(url ? "" : t.edSignPhotoNone);
+    } catch {
+      setPhotoUrl(null);
+      setPhotoMsg(t.edSignPhotoNone);
+    }
+  };
+  const blank = mode === "draw" ? empty : mode === "type" ? !typed.trim() : !photoUrl;
   // Switching ink recolours what is already drawn, so the choice can come before or after signing.
   const pickInk = (k: Ink) => {
     setInk(k);
+    if (photoSrc.current) setPhotoUrl(photoInk(photoSrc.current, INKS[k]));
     const c = canvas.current!;
     const ctx = c.getContext("2d")!;
     ctx.save();
@@ -165,7 +211,7 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
   };
 
   const use = async () => {
-    const url = cropped(mode === "draw" ? canvas.current! : await typedCanvas(typed.trim(), INKS[ink]));
+    const url = mode === "photo" ? photoUrl : cropped(mode === "draw" ? canvas.current! : await typedCanvas(typed.trim(), INKS[ink]));
     if (!url) return;
     if (keep) {
       const next = [url, ...saved.filter((s) => s !== url)].slice(0, MAX_SAVED);
@@ -207,8 +253,21 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
           <button type="button" aria-pressed={mode === "type"} onClick={() => setMode("type")}>
             {t.edSignType}
           </button>
+          <button type="button" aria-pressed={mode === "photo"} onClick={() => setMode("photo")}>
+            {t.edSignPhoto}
+          </button>
         </div>
-        <p className="sig-hint">{mode === "draw" ? t.edSignHint : t.edSignTypeHint}</p>
+        <p className="sig-hint">{mode === "draw" ? t.edSignHint : mode === "type" ? t.edSignTypeHint : t.edSignPhotoHint}</p>
+        {mode === "photo" && (
+          <div className="sig-photo">
+            <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => takePhoto(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+            {photoUrl ? <img src={photoUrl} alt="" className="sig-photo-ink" /> : photoMsg && <p className="ed-muted" role="status">{photoMsg}</p>}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => photoInput.current?.click()}>
+              <ImageUp size={ICON.sm} />
+              {photoUrl ? t.edSignPhotoAgain : t.edSignPhotoPick}
+            </button>
+          </div>
+        )}
         {mode === "type" && (
           <input
             className="sig-typed"
@@ -225,7 +284,7 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
         )}
         <canvas
           ref={canvas}
-          hidden={mode === "type"}
+          hidden={mode !== "draw"}
           className="sig-canvas"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -265,7 +324,7 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
           <span>{t.edSignKeep}</span>
         </label>
         <div className="dialog-actions">
-          <button className="btn btn-ghost" onClick={() => (mode === "draw" ? clear() : setTyped(""))} disabled={blank}>
+          <button className="btn btn-ghost" onClick={() => (mode === "draw" ? clear() : mode === "type" ? setTyped("") : (setPhotoUrl(null), (photoSrc.current = null)))} disabled={blank}>
             {t.edSignClear}
           </button>
           <span className="spacer" />

@@ -19,8 +19,15 @@ export async function isProtected(bytes: Uint8Array): Promise<boolean> {
   }
 }
 
-/** A copy of `bytes` that opens only with `password` (AES-256). */
-export async function protectPdf(bytes: Uint8Array, password: string): Promise<Uint8Array> {
+/** What a file that opens freely still lets its readers do (the password lifts the limits). */
+export type Allow = { print: boolean; copy: boolean; edit: boolean };
+
+/**
+ * A copy of `bytes` that opens only with `password` (AES-256); or, with `allow`, one that opens
+ * without a password but limits printing, copying or changes, until `password` is given.
+ * Readers that honour the limits (most do) apply them; they are not a lock on the content.
+ */
+export async function protectPdf(bytes: Uint8Array, password: string, allow?: Allow): Promise<Uint8Array> {
   if (password.length < MIN_PASSWORD) throw new ConvertError("bad-input", "short password");
   const { PDFDocument } = await lib();
   let doc;
@@ -29,7 +36,23 @@ export async function protectPdf(bytes: Uint8Array, password: string): Promise<U
   } catch {
     throw new ConvertError(await isProtected(bytes) ? "protected" : "bad-input");
   }
-  doc.encrypt({ userPassword: password, ownerPassword: password });
+  doc.encrypt(
+    allow
+      ? {
+          userPassword: "",
+          ownerPassword: password,
+          permissions: {
+            printing: allow.print ? "highResolution" : false,
+            copying: allow.copy,
+            contentAccessibility: true,
+            modifying: allow.edit,
+            annotating: allow.edit,
+            fillingForms: allow.edit,
+            documentAssembly: allow.edit,
+          },
+        }
+      : { userPassword: password, ownerPassword: password },
+  );
   return doc.save();
 }
 

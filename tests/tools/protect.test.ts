@@ -38,3 +38,16 @@ test("a real book keeps every page and its text through lock and unlock", async 
   expect(after.numPages).toBe(before.numPages);
   expect(await pageText(after, 0)).toBe(await pageText(before, 0));
 });
+
+test("a limited copy opens without a password and carries the limits", async () => {
+  const limited = await protectPdf(await plain(), "owner1", { print: true, copy: false, edit: false });
+  expect(await isProtected(limited)).toBe(true);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const doc = await getDocument({ data: limited.slice() }).promise;
+  expect(doc.numPages).toBe(1);
+  const perms = await doc.getPermissions();
+  // pdf.js lists what is allowed: printing (4 and 2048), not copying (16).
+  expect(perms).toContain(4);
+  expect(perms).not.toContain(16);
+  expect((await unlockPdf(limited, "owner1")).length).toBeGreaterThan(0);
+});

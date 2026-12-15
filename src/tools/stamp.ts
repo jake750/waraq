@@ -97,3 +97,67 @@ export async function stripMetadata(bytes: Uint8Array): Promise<Uint8Array> {
   doc.catalog.delete(PDFName.of("Metadata"));
   return doc.save();
 }
+
+/** What `sanitizePdf` took out, for the result line. */
+export type Sanitized = { scripts: number; files: number; actions: number };
+
+const ACTIVE = new Set(["JavaScript", "Launch", "ImportData", "SubmitForm", "GoToR", "GoToE", "Rendition", "Sound", "Movie", "RichMediaExecute"]);
+
+/**
+ * Removes what can act or hide in a PDF, beyond its details: scripts, files attached to it,
+ * actions that run on opening or on events, actions that open other files or send data, and
+ * the details (`stripMetadata`). Links to pages and web addresses stay; the pages look the same.
+ */
+export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Array; removed: Sanitized }> {
+  const doc = await loadPdf(await stripMetadata(bytes));
+  const removed: Sanitized = { scripts: 0, files: 0, actions: 0 };
+  /** Deletes `key` from `d`, counting it under `kind` when it was there. */
+  const drop = (d: PDFDict, key: string, kind: keyof Sanitized) => {
+    if (!d.has(PDFName.of(key))) return;
+    d.delete(PDFName.of(key));
+    removed[kind]++;
+  };
+  const cat = doc.catalog;
+  const names = cat.lookup(PDFName.of("Names"));
+  if (names instanceof PDFDict) {
+    drop(names, "JavaScript", "scripts");
+    drop(names, "EmbeddedFiles", "files");
+  }
+  drop(cat, "OpenAction", "actions");
+  drop(cat, "AA", "actions");
+  cat.delete(PDFName.of("PieceInfo"));
+  const actionKind = (a: unknown): string => {
+    const s = a instanceof PDFDict ? a.lookup(PDFName.of("S")) : undefined;
+    return s instanceof PDFName ? s.decodeText() : "";
+  };
+  for (const page of doc.getPages()) {
+    const node = page.node;
+    drop(node, "AA", "actions");
+    node.delete(PDFName.of("PieceInfo"));
+    const annots = node.Annots();
+    if (!annots) continue;
+    const keep = [];
+    for (let i = 0; i < annots.size(); i++) {
+      const ref = annots.get(i);
+      const annot = annots.lookup(i);
+      if (!(annot instanceof PDFDict)) continue;
+      const sub = annot.lookup(PDFName.of("Subtype"));
+      if (sub instanceof PDFName && sub.decodeText() === "FileAttachment") {
+        removed.files++;
+        continue;
+      }
+      drop(annot, "AA", "actions");
+      const kind = actionKind(annot.lookup(PDFName.of("A")));
+      if (ACTIVE.has(kind)) drop(annot, "A", kind === "JavaScript" ? "scripts" : "actions");
+      keep.push(ref);
+    }
+    node.set(PDFName.of("Annots"), doc.context.obj(keep));
+  }
+  // Form fields can carry scripts too (calculations, formatting, button presses).
+  const form = cat.lookup(PDFName.of("AcroForm"));
+  if (form instanceof PDFDict) {
+    form.delete(PDFName.of("XFA"));
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) if (obj instanceof PDFDict && obj.has(PDFName.of("FT"))) drop(obj, "AA", "scripts");
+  }
+  return { bytes: await doc.save(), removed };
+}
