@@ -415,7 +415,13 @@ export default function Reader(p: Props) {
     const r = Math.max(0, rowOf(current));
     return rowScales([rows[r]], sizes, "width", 1, { w: box.w - PAD * 2, h: box.h - PAD * 2 }, GAP, view === "spread" ? 2 : 1)[0];
   }, [sizes, scale, rowOf, current, rows, box, view]);
-  /** `settle`: a finished touch pinch, which springs back to the page width near or below it. */
+  /** The scale that shows the whole current row in the view. */
+  const pageScaleNow = useCallback(() => {
+    if (!sizes) return scale;
+    const r = Math.max(0, rowOf(current));
+    return rowScales([rows[r]], sizes, "page", 1, { w: box.w - PAD * 2, h: box.h - PAD * 2 }, GAP, view === "spread" ? 2 : 1)[0];
+  }, [sizes, scale, rowOf, current, rows, box, view]);
+  /** `settle`: a finished touch pinch, which springs back to the page width near it, or to the whole page below it. */
   const commitZoom = useCallback((settle = false) => {
     const g = live.current;
     live.current = null;
@@ -430,9 +436,9 @@ export default function Reader(p: Props) {
     if (pagesEl.current) pagesEl.current.style.transform = `scale(${g.f})`;
     const y = g.oy - PAD;
     const at = view === "single" ? { row: rowOf(current), frac: y / (rowHeights[rowOf(current)] || 1) } : rowAt(y, tops, rowHeights);
-    const next = settle ? pinchSettles(clampScale(scale * g.f), widthScaleNow()) : clampScale(scale * g.f);
-    // Back at the width the page sits in the middle again: keep only the height under the fingers.
-    focal.current = { ...at, page: next === "width" ? undefined : g.page, fx: g.fx, vx: g.vx, vy: g.vy };
+    const next = settle ? pinchSettles(clampScale(scale * g.f), widthScaleNow(), pageScaleNow()) : clampScale(scale * g.f);
+    // Back at the width (or the whole page) the page sits in the middle again: keep only the height under the fingers.
+    focal.current = { ...at, page: typeof next === "string" ? undefined : g.page, fx: g.fx, vx: g.vx, vy: g.vy };
     if (next === "width" && fit === "width") {
       // Nothing to lay out again: the picture of the pages springs back to its own size.
       focal.current = null;
@@ -447,10 +453,10 @@ export default function Reader(p: Props) {
       }
       return;
     }
-    if (next === "width") return setFit("width");
+    if (next === "width" || next === "page") return setFit(next);
     setManualScale(next);
     setFit(null);
-  }, [scale, view, rowOf, current, rowHeights, tops, widthScaleNow, fit]);
+  }, [scale, view, rowOf, current, rowHeights, tops, widthScaleNow, pageScaleNow, fit]);
 
   /** Buttons and keys: zoom around the middle of the view. */
   const zoomBy = useCallback(

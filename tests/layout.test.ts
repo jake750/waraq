@@ -69,7 +69,9 @@ describe("double tap", () => {
 
   it("a pinch that ends near or below the page width settles back on it", async () => {
     const { pinchSettles } = await import("../src/reader/layout");
-    expect(pinchSettles(0.8, 0.85)).toBe("width"); // zoomed out past the width
+    expect(pinchSettles(0.8, 0.85)).toBe("width"); // a little under the width: back to it
+    expect(pinchSettles(0.62, 0.85, 0.6)).toBe("page"); // near the whole page
+    expect(pinchSettles(0.45, 0.85, 0.8)).toBe(0.45); // clearly smaller: kept, several pages in view
     expect(pinchSettles(0.88, 0.85)).toBe("width"); // in and almost all the way out again
     expect(pinchSettles(1.2, 0.85)).toBe(1.2); // still zoomed in: kept
   });

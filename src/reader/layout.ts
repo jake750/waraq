@@ -131,12 +131,15 @@ export function doubleTapScale(scale: number, widthScale: number, max: number): 
 }
 
 /**
- * Where a pinch that ends at `scale` settles: back on the page width when it ends near it (within
- * 8%) or below it, so zooming in and out again brings the page back to its own size and middle,
- * not to 97% or 80% of it. A pinch that ends further in keeps its zoom.
+ * Where a pinch that ends at `scale` settles: on the page width when it ends near it (within 8%),
+ * so zooming in and out again brings the page back to its own size and middle, not to 97% of it;
+ * likewise on the whole page (`pageScale`) near that. Anywhere else the pinch keeps its size, in
+ * and out: a tablet can shrink the pages to see several at once.
  */
-export function pinchSettles(scale: number, widthScale: number): "width" | number {
-  return scale < widthScale * 1.08 ? "width" : scale;
+export function pinchSettles(scale: number, widthScale: number, pageScale = widthScale): "width" | "page" | number {
+  if (Math.abs(scale / widthScale - 1) < 0.08) return "width";
+  if (pageScale < widthScale && Math.abs(scale / pageScale - 1) < 0.08) return "page";
+  return scale;
 }
 
 export type Region = { x: number; y: number; w: number; h: number };
