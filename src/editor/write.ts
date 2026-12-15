@@ -23,8 +23,8 @@ import {
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
 import { markArea, overlaps, smoothCurve } from "./geometry";
-import { FILL_KEY, WEIGHT_KEY } from "./annots";
-import { MID_WEIGHT, TEXT_LH, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { FILL_KEY, MEASURE_KEY, WEIGHT_KEY } from "./annots";
+import { MID_WEIGHT, STATE_NAMES, measureLabel, TEXT_LH, newId, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 import { removePageText } from "./unprint";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
 
@@ -181,6 +181,25 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
     case "line":
     case "arrow": {
       const look = lookOf(m);
+      if (m.measure) {
+        // A dimension line: bars across both ends and its length written over its middle.
+        const label = measureLabel(m.a, m.b, m.measure);
+        const ang = Math.atan2(m.b[1] - m.a[1], m.b[0] - m.a[0]);
+        const [nx, ny] = [-Math.sin(ang) * 5, Math.cos(ang) * 5];
+        const bar = (p: Pt) => `${f(p[0] - nx)} ${f(p[1] - ny)} m ${f(p[0] + nx)} ${f(p[1] + ny)} l`;
+        const [mx, my] = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2];
+        const tw = label.length * 9 * 0.52;
+        const content =
+          look.pre +
+          `${col(m.color)} RG ${f(m.width)} w 0 J ${f(m.a[0])} ${f(m.a[1])} m ${f(m.b[0])} ${f(m.b[1])} l ${bar(m.a)} ${bar(m.b)} S [] 0 d ` +
+          `1 1 1 rg ${f(mx - tw / 2 - 2)} ${f(my + 3)} ${f(tw + 4)} 11 re f BT /Helv 9 Tf ${col(m.color)} rg ${f(mx - tw / 2)} ${f(my + 5.5)} Td (${label}) Tj ET`;
+        const gs = look.gs ? { ExtGState: look.gs } : {};
+        return {
+          subtype: "Line",
+          ap: { bbox: bounds([m.a, m.b, [mx - tw / 2 - 4, my + 16], [mx + tw / 2 + 4, my + 16]], 8), content, resources: { ...gs, Font: { Helv: { Type: "Font", Subtype: "Type1", BaseFont: "Helvetica", Encoding: "WinAnsiEncoding" } } } },
+          entries: { L: [...m.a, ...m.b], ...look.entries, LE: [PDFName.of("Butt"), PDFName.of("Butt")], Cap: true, IT: PDFName.of("LineDimension"), Contents: PDFHexString.fromText(label), [MEASURE_KEY]: PDFName.of(m.measure) },
+        };
+      }
       const content =
         look.pre +
         `${col(m.color)} RG ${f(m.width)} w 1 J 1 j ${f(m.a[0])} ${f(m.a[1])} m ${f(m.b[0])} ${f(m.b[1])} l S` +
@@ -200,6 +219,15 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
           subtype: "Caret",
           ap: { bbox: [a[0] - 1, a[1] - 1, b[0] + 1, tip[1] + 1], content: `${col(m.color)} RG 1.4 w 1 J 1 j ${f(a[0])} ${f(a[1])} m ${f(tip[0])} ${f(tip[1])} l ${f(b[0])} ${f(b[1])} l S` },
           entries: { Contents: PDFHexString.fromText(m.text), RD: [0, 0, 0, 0] },
+        };
+      }
+      if (m.file) {
+        // A paperclip on a small tile; the file itself is attached by the caller (FS).
+        const clip = `${f(x + 12)} ${f(y - 5)} m ${f(x + 12)} ${f(y - 14)} l ${f(x + 12)} ${f(y - 17)} ${f(x + 6)} ${f(y - 17)} ${f(x + 6)} ${f(y - 14)} c ${f(x + 6)} ${f(y - 6)} l ${f(x + 6)} ${f(y - 3)} ${f(x + 10)} ${f(y - 3)} ${f(x + 10)} ${f(y - 6)} c ${f(x + 10)} ${f(y - 13)} l ${f(x + 9)} ${f(y - 13)} m ${f(x + 8)} ${f(y - 13)} l`;
+        return {
+          subtype: "FileAttachment",
+          ap: { bbox: [x, y - 20, x + 20, y], content: `${col(m.color)} rg 0.3 0.3 0.3 RG 0.6 w ${f(x)} ${f(y - 20)} 20 20 re B 0.15 0.15 0.15 RG 1.2 w 1 J 1 j ${clip} S` },
+          entries: { Contents: PDFHexString.fromText(m.text || m.file.name), Name: PDFName.of("Paperclip") },
         };
       }
       const content = `${col(m.color)} rg 0.3 0.3 0.3 RG 0.6 w ${f(x)} ${f(y - 20)} 20 20 re B 0 0 0 RG 1 w ${f(x + 4)} ${f(y - 7)} m ${f(x + 16)} ${f(y - 7)} l ${f(x + 4)} ${f(y - 11)} m ${f(x + 16)} ${f(y - 11)} l ${f(x + 4)} ${f(y - 15)} m ${f(x + 12)} ${f(y - 15)} l S`;
@@ -349,7 +377,7 @@ export function wrap(text: string, width: number, size: number, fonts: Fonts, rt
   return lines;
 }
 
-function drawTextBox(page: PDFPage, m: Extract<Mark, { kind: "text" }>, fonts: Fonts) {
+export function drawTextBox(page: PDFPage, m: Extract<Mark, { kind: "text" }>, fonts: Fonts) {
   const r = (page.getRotation().angle * Math.PI) / 180;
   const right: Pt = [Math.cos(r), Math.sin(r)];
   const down: Pt = [Math.sin(r), -Math.cos(r)];
@@ -428,6 +456,11 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       // A content stream we can't follow keeps its text; the cover still hides it.
     }
   }
+  /** An embedded file and its file specification (for a FileAttachment comment). */
+  const fileSpec = (name: string, bytes: Uint8Array) => {
+    const ef = ctx.register(ctx.flateStream(bytes, { Type: "EmbeddedFile", Params: { Size: bytes.length } }));
+    return ctx.register(ctx.obj({ Type: "Filespec", F: PDFString.of(name.replace(/[^\x20-\x7e]/g, "_")), UF: PDFHexString.fromText(name), EF: { F: ef, UF: ef } } as never));
+  };
   const isolated = new Set<number>();
   const prepare = (i: number) => {
     if (!isolated.has(i)) isolate(pdf, pages[i]);
@@ -448,6 +481,15 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       // The original text it replaces, painted over in the paper's colour.
       for (const r of m.cover ?? []) page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: rgb(...(m.paper ?? [1, 1, 1])) });
       drawTextBox(page, m, await textFonts(faceKey(m)));
+      continue;
+    }
+    if (m.kind === "rect" && m.link) {
+      // A link stays a link when the rest is flattened; it has no look of its own in the file.
+      const target = "page" in m.link ? (pages[m.link.page] ? { Dest: [pages[m.link.page].ref, "Fit"] } : null) : m.link.url ? { A: { S: "URI", URI: PDFString.of(m.link.url) } } : null;
+      if (!target) continue;
+      const [x1, x2] = [Math.min(m.a[0], m.b[0]), Math.max(m.a[0], m.b[0])];
+      const [y1, y2] = [Math.min(m.a[1], m.b[1]), Math.max(m.a[1], m.b[1])];
+      page.node.addAnnot(ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: [x1, y1, x2, y2], Border: [0, 0, 0], F: 4, NM: PDFString.of(m.id), ...target } as never)));
       continue;
     }
     const { subtype, ap, entries } = describe(m);
@@ -486,8 +528,19 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       ...("color" in m ? { C: [...m.color] } : {}),
       AP: { N: form },
       ...(entries as object),
+      ...(m.kind === "note" && m.file ? { FS: fileSpec(m.file.name, m.file.bytes) } : {}),
     } as never);
-    page.node.addAnnot(ctx.register(annot));
+    const ref = ctx.register(annot);
+    page.node.addAnnot(ref);
+    if (m.kind === "note") {
+      // Replies and the review state are notes "in reply to" this one, as Acrobat writes them.
+      const thread = (extra: Record<string, unknown>) =>
+        page.node.addAnnot(ctx.register(ctx.obj({ Type: "Annot", Subtype: "Text", Rect: ap.bbox, IRT: ref, NM: PDFString.of(newId()), Name: "Comment", Open: false, ...extra } as never)));
+      for (const r of m.replies ?? [])
+        thread({ F: 4, RT: "R", Contents: PDFHexString.fromText(r.text), ...(r.date ? { M: PDFString.fromDate(new Date(r.date)) } : {}) });
+      // Hidden (2), printed (4), no zoom (8), no rotate (16): a state carries no icon of its own.
+      if (m.status) thread({ F: 30, StateModel: PDFString.of("Review"), State: PDFString.of(STATE_NAMES[m.status]), Contents: PDFHexString.fromText(STATE_NAMES[m.status]) });
+    }
   }
   return pdf.save({ useObjectStreams: true });
 }

@@ -21,11 +21,17 @@ export type Mark = Base &
     /**
      * `redact` (rect only): a redaction box; on saving, what is under it is removed from the file.
      * `cloud` (rect only): a scalloped edge, the reviewer's cloud around a passage.
+     * `link` (rect only): a link area, written as a Link annotation (to a page or a web address).
      */
-    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean; cloud?: boolean } & Look)
-    | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number } & Look)
-    /** `caret`: an insert mark (^) whose tip is at `at`, its text what should go in there. */
-    | { kind: "note"; at: Pt; text: string; color: Rgb; caret?: boolean }
+    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean; cloud?: boolean; link?: LinkTarget } & Look)
+    /** `measure`: a dimension line labelled with its length in that unit. */
+    | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number; measure?: Unit } & Look)
+    /**
+     * `caret`: an insert mark (^) whose tip is at `at`, its text what should go in there.
+     * `replies` and `status`: the conversation on the note and its review state.
+     * `file`: a file attached to the page at this spot (a FileAttachment comment); `text` describes it.
+     */
+    | { kind: "note"; at: Pt; text: string; color: Rgb; caret?: boolean; replies?: Reply[]; status?: NoteStatus; file?: { name: string; bytes: Uint8Array } }
     /**
      * `at` = top-left of the box; lines wrap at `width`; `lh` = line spacing × size (1.45 when missing).
      * A box made from the page's own text ("Edit text") takes the original glyphs under `cover` off
@@ -54,6 +60,45 @@ export type Mark = Base &
   );
 
 export type MarkKind = Mark["kind"];
+
+/** Units of the measure tool. */
+export type Unit = "cm" | "mm" | "in";
+/** A distance in page points (1/72 inch) as a label: "12.3 cm", "123 mm", "4.85 in". */
+export function measureLabel(a: Pt, b: Pt, unit: Unit): string {
+  const inches = Math.hypot(b[0] - a[0], b[1] - a[1]) / 72;
+  if (unit === "in") return `${inches.toFixed(2)} in`;
+  if (unit === "mm") return `${Math.round(inches * 25.4)} mm`;
+  return `${(inches * 2.54).toFixed(1)} cm`;
+}
+
+/** A reply under a note; `date` in ms. */
+export type Reply = { text: string; date?: number };
+/** A note's review state (PDF /StateModel /Review). */
+export type NoteStatus = "accepted" | "rejected" | "done";
+/** Review states as written in a PDF, and back. */
+export const STATE_NAMES: Record<NoteStatus, string> = { accepted: "Accepted", rejected: "Rejected", done: "Completed" };
+
+/** Where a link goes: a page of this file (0-based) or a web/mail address ("" while not yet set). */
+export type LinkTarget = { page: number } | { url: string };
+
+/**
+ * What the user typed as a link's target: a page number (1..pages) or an address. Bare domains
+ * get https://; anything else that could run code or open a file (javascript:, file:) is refused.
+ */
+export function parseLinkTarget(input: string, pages: number): LinkTarget | null {
+  const s = input.trim();
+  if (/^\d+$/.test(s)) {
+    const n = Number(s);
+    return n >= 1 && n <= pages ? { page: n - 1 } : null;
+  }
+  if (/^(https?:\/\/|mailto:)\S+$/i.test(s)) return { url: s };
+  if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s)) return { url: `https://${s}` };
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return { url: `mailto:${s}` };
+  return null;
+}
+
+/** A link's target as the user types it back (page numbers from 1). */
+export const linkText = (l: LinkTarget) => ("page" in l ? String(l.page + 1) : l.url);
 
 /** The middle stroke size, and what a text markup without a `weight` is drawn at. */
 export const MID_WEIGHT = 3;

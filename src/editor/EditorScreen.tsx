@@ -29,12 +29,17 @@ import {
   Redo2,
   SendToBack,
   Signature,
+  PenLine,
   Square,
   EyeOff,
   StickyNote,
   Strikethrough,
   Spline,
   Cloud,
+  Link2,
+  MessageSquareQuote,
+  Ruler,
+  Paperclip,
   ChevronUp,
   Trash2,
   TextCursorInput,
@@ -61,7 +66,7 @@ import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
 import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
-import { COLORS, MID_WEIGHT, css, hexOf, newId, rgbOf, type Mark, type Rect, type Rgb } from "./marks";
+import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit } from "./marks";
 import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { writeMarks } from "./write";
@@ -74,6 +79,11 @@ import { importAnnots } from "./annots";
 import { editorFonts } from "./fonts";
 import EditorPage, { FILL_TOOLS, TEXT_TOOLS, markerWidth, type Tool } from "./EditorPage";
 import SignaturePad, { type Signature as Sig } from "./SignaturePad";
+import LinkDialog from "./LinkDialog";
+import { marksToXfdf, xfdfToMarks } from "./xfdfAnnots";
+import { commentSummary, type PageShot } from "./summary";
+import { kindLabel } from "./MarksPanel";
+import { pageCanvas } from "../pdf/pageCanvas";
 import FormsPanel from "./FormsPanel";
 import MarksPanel from "./MarksPanel";
 import { STAMPS, STAMP_COLORS, renderStamp } from "./stamps";
@@ -124,6 +134,9 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   squiggly: COLORS.red,
   caret: COLORS.blue,
   cloud: COLORS.red,
+  link: COLORS.blue,
+  callout: COLORS.black,
+  measure: COLORS.blue,
   ink: COLORS.blue,
   marker: COLORS.yellow,
   eraser: COLORS.black,
@@ -200,7 +213,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [align, setAlign] = useState<Align>("start");
   /** Writing direction for new text boxes (null: from what is typed). */
   const [textDir, setTextDir] = useState<"rtl" | "ltr" | null>(null);
-  const [signing, setSigning] = useState(false);
+  // Which pad is open: a signature or initials (placed smaller).
+  const [signing, setSigning] = useState<false | "signature" | "initials">(false);
+  const attachInput = useRef<HTMLInputElement>(null);
+  // The measure tool's unit: centimetres unless the app speaks English in the US.
+  const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
   const [saveAsk, setSaveAsk] = useState(false);
   const [flatten, setFlatten] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -422,7 +439,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     dispatch({ type: "updateMany", patches });
   };
   // A redaction box is always black: no colour or style to choose.
-  const redactSel = sel?.kind === "rect" && !!sel.redact;
+  // The link area whose target is being typed.
+  const linkMark = marks.find((m): m is Extract<Mark, { kind: "rect" | "ellipse" }> => m.id === editing && m.kind === "rect" && !!m.link);
+  // Redaction boxes and link areas have no look of their own to change.
+  const redactSel = sel?.kind === "rect" && (!!sel.redact || !!sel.link);
   const selColor = sel && "color" in sel && !redactSel ? sel.color : null;
 
   const chooseColor = (c: Rgb) => {
@@ -452,14 +472,55 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   };
 
   /** A new mark from the page, dressed in the current look. */
-  const addMark = useStable((m: Mark) => {
-    let out: Mark = m;
-    if ((m.kind === "rect" && !m.redact) || m.kind === "ellipse") out = { ...m, fill, dash, opacity };
-    else if (m.kind === "line" || m.kind === "arrow" || (m.kind === "ink" && m.opacity === undefined)) out = { ...m, dash, opacity };
+  /** The page as a picture for the comment summary, and where its points land on it. */
+  const shot = async (d: PDFDocumentProxy, i: number): Promise<PageShot> => {
+    const page = await d.getPage(i + 1);
+    try {
+      const vp = page.getViewport({ scale: 1.5 });
+      const c = pageCanvas();
+      c.width = Math.floor(vp.width);
+      c.height = Math.floor(vp.height);
+      const ctx = c.getContext("2d")!;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvas: c, viewport: vp }).promise;
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/png"));
+      c.width = c.height = 0;
+      if (!blob) throw new Error("encode failed");
+      return { png: new Uint8Array(await blob.arrayBuffer()), w: Math.floor(vp.width), h: Math.floor(vp.height), toPx: (x, y) => vp.convertToViewportPoint(x, y) as [number, number] };
+    } finally {
+      page.cleanup();
+    }
+  };
+  const summarize = async (d: PDFDocumentProxy) => {
+    setBusy(true);
+    try {
+      const bytes = await commentSummary(marks, d.numPages, (i) => shot(d, i), await editorFonts(), {
+        title: t.edSummaryTitle(src.name),
+        page: t.edSummaryPage,
+        more: t.edSummaryMore,
+        label: (m) => kindLabel(t, m),
+        status: (m) => (m.kind === "note" && m.status ? t.edStatusNames[m.status] : null),
+      });
+      const s = await saveOutput(bytes, suffixName(src.name, "comments"), folderOf(src.ref), "application/pdf");
+      onToast(t.savedAs(s.name));
+    } catch (e) {
+      onToast(t.convertErrors[asConvertError(e, "bad-input").code]);
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** A new mark with the look chosen in the bar (fill, dash, opacity, alignment). */
+  const withLook = (m: Mark): Mark => {
+    if ((m.kind === "rect" && !m.redact && !m.link) || m.kind === "ellipse") return { ...m, fill, dash, opacity };
+    if (m.kind === "line" || m.kind === "arrow" || (m.kind === "ink" && m.opacity === undefined)) return { ...m, dash, opacity };
     // A box made from the page's text keeps the paragraph's own alignment.
-    else if (m.kind === "text" && !m.cover) out = { ...m, align, ...(textDir ? { dir: textDir } : {}) };
-    dispatch({ type: "add", mark: out });
-  });
+    if (m.kind === "text" && !m.cover) return { ...m, align, ...(textDir ? { dir: textDir } : {}) };
+    return m;
+  };
+  const addMark = useStable((m: Mark) => dispatch({ type: "add", mark: withLook(m) }));
+  /** Several new marks as one step (a callout's box and arrow). */
+  const addMarks = useStable((ms: Mark[]) => dispatch({ type: "addMany", marks: ms.map(withLook) }));
 
   const chooseSize = (n: number) => {
     setTextSize(n);
@@ -647,16 +708,19 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["rect", <Square size={ICON.md} />, t.edRect],
     ["cloud", <Cloud size={ICON.md} />, t.edCloud],
     ["redact", <EyeOff size={ICON.md} />, t.edRedact],
+    ["link", <Link2 size={ICON.md} />, t.edLink],
     ["ellipse", <Circle size={ICON.md} />, t.edEllipse],
     ["line", <Minus size={ICON.md} />, t.edLine],
     ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow],
     ["text", <Type size={ICON.md} />, t.edText],
     ["note", <StickyNote size={ICON.md} />, t.edNote],
+    ["callout", <MessageSquareQuote size={ICON.md} />, t.edCallout],
+    ["measure", <Ruler size={ICON.md} />, t.edMeasure],
     ["caret", <ChevronUp size={ICON.md} />, t.edCaret],
     ["date", <CalendarDays size={ICON.md} />, t.edDate],
   ];
   // Controls follow what they would change: the tool in hand, or the selected mark.
-  const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact") || !!selColor || groupMarks.some((m) => "color" in m);
+  const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact" && tool !== "link") || !!selColor || groupMarks.some((m) => "color" in m);
   const showStroke = sel ? SIZED.includes(sel.kind) && !redactSel : SIZED.includes(tool);
   const showSize = sel ? sel.kind === "text" : tool === "text" || tool === "date";
   const curColor = selColor ?? color;
@@ -671,7 +735,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           ? sel.width
           : stroke;
   const curSize = sel?.kind === "text" ? sel.size : textSize;
-  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" || tool === "caret" ? null : tool === "cloud" ? "rect" : (tool as Mark["kind"]);
+  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" || tool === "caret" || tool === "link" ? null : tool === "cloud" ? "rect" : (tool as Mark["kind"]);
   const showFill = !!lookKind && FILLED.includes(lookKind);
   const showLook = !!lookKind && STROKED.includes(lookKind) && !isMarker(sel);
   const showAlign = sel ? sel.kind === "text" : tool === "text" || tool === "date";
@@ -852,11 +916,17 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               ))}
               {gi === 3 && (
                 <>
+                  <button className="icon-btn" onClick={() => attachInput.current?.click()} title={t.edAttach} aria-label={t.edAttach}>
+                    <Paperclip size={ICON.md} />
+                  </button>
                   <button className="icon-btn" onClick={() => fileInput.current?.click()} title={t.edImage} aria-label={t.edImage}>
                     <ImagePlus size={ICON.md} />
                   </button>
-                  <button className="icon-btn" onClick={() => setSigning(true)} title={t.edSign} aria-label={t.edSign}>
+                  <button className="icon-btn" onClick={() => setSigning("signature")} title={t.edSign} aria-label={t.edSign}>
                     <Signature size={ICON.md} />
+                  </button>
+                  <button className="icon-btn" onClick={() => setSigning("initials")} title={t.edInitials} aria-label={t.edInitials}>
+                    <PenLine size={ICON.md} />
                   </button>
                   <button
                     className="icon-btn"
@@ -991,9 +1061,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
       <div className="ed-body">
-        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || FILL_TOOLS.includes(tool)) && (
-          <div key={tool} className={tool === "redact" && doc ? "ed-hint has-find" : "ed-hint"} role="status">
-            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
+        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "callout" || tool === "measure" || FILL_TOOLS.includes(tool)) && (
+          <div key={tool} className={(tool === "redact" && doc) || tool === "measure" ? "ed-hint has-find" : "ed-hint"} role="status">
+            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? t.edMeasureHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
             {tool === "redact" && doc && (
               <form
                 className="ed-find"
@@ -1011,6 +1081,15 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 </button>
               </form>
             )}
+            {tool === "measure" && (
+              <div className="segmented ed-units" role="group" aria-label={t.edMeasureUnit}>
+                {(["cm", "mm", "in"] as const).map((u) => (
+                  <button key={u} type="button" aria-pressed={unit === u} onClick={() => setUnit(u)}>
+                    {t.edUnits[u]}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div ref={scroller} className={`ed-pages${tool === "select" || tool === "retext" ? "" : " drawing"}`}>
@@ -1018,6 +1097,13 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           {doc &&
             sizes.map((s, i) => (
               <EditorPage
+                unit={unit}
+                onSaveFile={(name, bytes) =>
+                  saveOutput(bytes, name, folderOf(src.ref), "application/octet-stream").then(
+                    (s) => onToast(t.savedAs(s.name)),
+                    (e) => onToast(String(e)),
+                  )
+                }
                 key={i}
                 doc={doc}
                 index={i}
@@ -1035,6 +1121,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 editing={editing}
                 layout={layout}
                 onAdd={addMark}
+                onAddMany={addMarks}
                 onUpdate={updateMark}
                 onRemove={removeMark}
                 onRemoveMany={removeMarks}
@@ -1068,6 +1155,19 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               if (id === selected) setSelected(null);
             }}
             onClose={() => setMarksOpen(false)}
+            onExport={() =>
+              saveOutput(new TextEncoder().encode(marksToXfdf(marks, src.name)), src.name.replace(/\.pdf$/i, "") + " (comments).xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
+                (s) => onToast(t.savedAs(s.name)),
+                (e) => onToast(String(e)),
+              )
+            }
+            onImport={(xml) => {
+              const got = doc && xfdfToMarks(xml, doc.numPages);
+              if (!got || !got.marks.length) return onToast(t.edMarksImportBad);
+              dispatch({ type: "addMany", marks: got.marks });
+              onToast(t.edMarksImported(got.marks.length, got.skipped));
+            }}
+            onSummary={() => doc && summarize(doc)}
           />
         )}
         {formsOpen && fields.length > 0 && (
@@ -1101,6 +1201,27 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         )}
       </div>
 
+      <input
+        ref={attachInput}
+        type="file"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file || !doc) return;
+          if (file.size > 50 * 1024 * 1024) return onToast(t.edAttachTooBig);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          // A paperclip in the middle of the page in view, ready to be moved where it belongs.
+          const i = currentPage();
+          const page = await doc.getPage(i + 1);
+          const vp = page.getViewport({ scale: 1 });
+          const at = vp.convertToPdfPoint(vp.width / 2 - 10, vp.height / 2 - 10) as [number, number];
+          const id = newId();
+          dispatch({ type: "add", mark: { id, page: i, kind: "note", at, text: "", color: [0.93, 0.93, 0.95], file: { name: file.name, bytes } } });
+          setTool("select");
+          setSelected(id);
+        }}
+      />
       <input
         ref={fileInput}
         type="file"
@@ -1151,13 +1272,36 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       )}
       </Presence>
 
-      <Presence show={signing} modal>
+      <Presence show={!!signing} modal>
       {signing && (
         <SignaturePad
+          kind={signing}
           onCancel={() => setSigning(false)}
           onUse={(s: Sig) => {
             setSigning(false);
-            place({ ...s, fmt: "png", w: s.w / 2, h: s.h / 2 }, [180, 70]);
+            place({ ...s, fmt: "png", w: s.w / 2, h: s.h / 2 }, signing === "initials" ? [64, 32] : [180, 70]);
+          }}
+        />
+      )}
+      </Presence>
+
+      <Presence show={!!linkMark} modal>
+      {linkMark && (
+        <LinkDialog
+          value={linkMark.link!}
+          pages={doc?.numPages ?? 1}
+          onDone={(link) => {
+            dispatch({ type: "update", id: linkMark.id, patch: { link } as Partial<Mark> });
+            setEditing(null);
+          }}
+          onRemove={() => {
+            setEditing(null);
+            dispatch({ type: "remove", id: linkMark.id });
+          }}
+          onCancel={() => {
+            setEditing(null);
+            // A new link that was never given a target goes away.
+            if (!linkText(linkMark.link!)) dispatch({ type: "remove", id: linkMark.id });
           }}
         />
       )}

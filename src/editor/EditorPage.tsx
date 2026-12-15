@@ -1,3 +1,4 @@
+import { detectRtl } from "../text/arabic";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { todayLabel } from "./date";
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
@@ -6,7 +7,9 @@ import Presence, { EXIT_MS } from "../ui/Presence";
 import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
-import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, measureLabel, type Mark, type NoteStatus, type Unit, type Pt, type Rect, type Reply, type Rgb } from "./marks";
+import { Paperclip, SendHorizontal, X } from "lucide-react";
+import { ICON } from "../shell/icons";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
 import { palmIgnores } from "./palm";
 import { faceOf, fitSize, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
@@ -15,11 +18,14 @@ import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | FillKind;
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
 export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike", "squiggly"];
-const SHAPES: Tool[] = ["rect", "cloud", "ellipse", "line", "arrow", "redact"];
+const SHAPES: Tool[] = ["rect", "cloud", "ellipse", "line", "arrow", "redact", "link", "callout", "measure"];
+/** A new link area: a thin dashed blue box (seen only in the editor), its target asked for next. */
+const LINK_LOOK = { kind: "rect", color: [0.12, 0.4, 0.85], width: 1, dash: true } as const;
+const isLink = (m: Mark) => m.kind === "rect" && !!m.link;
 /** A redaction box: solid black, no outline. */
 const REDACT = { kind: "rect", color: [0, 0, 0], width: 0, fill: 1, redact: true } as const;
 /** Tools that write over marks (a pen stroke or highlight across one); every other tool picks a mark up when pressed on it. */
@@ -42,10 +48,16 @@ type Props = {
   color: Rgb;
   stroke: number;
   textSize: number;
+  /** Saves a file attached to a note. */
+  onSaveFile?(name: string, bytes: Uint8Array): void;
+  /** The measure tool's unit. */
+  unit: Unit;
   selected: string | null;
   editing: string | null;
   layout(index: number): Promise<PageLayout>;
   onAdd(m: Mark): void;
+  /** Several marks added as one step. */
+  onAddMany(ms: Mark[]): void;
   onUpdate(id: string, patch: Partial<Mark>): void;
   onRemove(id: string): void;
   onRemoveMany(ids: string[]): void;
@@ -139,6 +151,7 @@ export default memo(EditorPage);
 const NO_HIGHLIGHTS: never[] = [];
 
 function EditorPage(p: Props) {
+  const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<PDFPageProxy | null>(null);
   const [visible, setVisible] = useState(false);
@@ -481,6 +494,32 @@ function EditorPage(p: Props) {
     else if (d.kind === "shape" && Math.hypot(d.a[0] - d.b[0], d.a[1] - d.b[1]) > 3) {
       if (p.tool === "redact") p.onAdd({ ...base, ...REDACT, color: [0, 0, 0], a: d.a, b: d.b });
       else if (p.tool === "cloud") p.onAdd({ ...base, kind: "rect", cloud: true, a: d.a, b: d.b, color: p.color, width: p.stroke });
+      else if (p.tool === "callout") {
+        // A callout: an arrow from the text to what it points at, and a text box at the arrow's tail,
+        // on the side away from the point, typed into at once.
+        const text = newId();
+        const width = 160;
+        const right = d.b[0] >= d.a[0];
+        const at: Pt = [right ? d.b[0] + 4 : d.b[0] - 4 - width, d.b[1] + p.textSize * 0.75];
+        p.onAddMany([
+          { ...base, kind: "arrow", a: d.b, b: d.a, color: p.color, width: Math.min(p.stroke, 2) },
+          { id: text, page: p.index, kind: "text", at, width, text: "", size: p.textSize, color: p.color, align: "start" },
+        ]);
+        p.onSelect(text);
+        p.onEdit(text);
+        return;
+      }
+      else if (p.tool === "measure") {
+        p.onAdd({ ...base, kind: "line", a: d.a, b: d.b, color: p.color, width: 1, measure: p.unit });
+        p.onSelect(base.id);
+        return;
+      }
+      else if (p.tool === "link") {
+        p.onAdd({ ...base, ...LINK_LOOK, color: [...LINK_LOOK.color], a: d.a, b: d.b, link: { url: "" } });
+        p.onSelect(base.id);
+        p.onEdit(base.id);
+        return;
+      }
       else p.onAdd({ ...base, kind: p.tool as "rect", a: d.a, b: d.b, color: p.color, width: p.stroke });
       // The new shape comes up selected, ready to move, resize or recolour.
       p.onSelect(base.id);
@@ -597,7 +636,7 @@ function EditorPage(p: Props) {
       setDraft(null);
       if (last) p.onUpdate(m.id, last);
       // A tap on a text box or note that was already selected opens it for typing again.
-      else if (wasSelected && !h && (m.kind === "text" || m.kind === "note")) p.onEdit(m.id);
+      else if (wasSelected && !h && (m.kind === "text" || m.kind === "note" || isLink(m))) p.onEdit(m.id);
     };
     el.addEventListener("pointermove", onMove as EventListener);
     el.addEventListener("pointerup", onUp);
@@ -661,7 +700,7 @@ function EditorPage(p: Props) {
       "data-id": m.id,
       className: `mark${selectable ? " grab" : ""}${sel ? " selected" : ""}${fresh && renderAt - fresh < 400 ? " new" : ""}`,
       onPointerDown: (e: RPointerEvent<SVGGElement>) => grab(e, raw, null),
-      onDoubleClick: () => (m.kind === "note" ? p.onEdit(m.id) : undefined),
+      onDoubleClick: () => (m.kind === "note" || isLink(m) ? p.onEdit(m.id) : undefined),
     };
     const c = css((m as { color?: Rgb }).color ?? [0, 0, 0]);
     const look = m as { opacity?: number; dash?: boolean; width?: number };
@@ -745,13 +784,23 @@ function EditorPage(p: Props) {
         const head = (k: number) => [b[0] - len * Math.cos(ang + k), b[1] - len * Math.sin(ang + k)];
         const d = `M${a.join(" ")} L${b.join(" ")}`;
         const tip = m.kind === "arrow" ? `M${head(0.45).join(" ")} L${b.join(" ")} L${head(-0.45).join(" ")}` : "";
+        // A measure line: bars across its ends and its length over its middle (as in the saved file).
+        const bar = 5 * p.scale;
+        const [nx, ny] = [Math.sin(ang) * bar, -Math.cos(ang) * bar];
+        const bars = m.kind === "line" && m.measure ? `M${a[0] - nx} ${a[1] - ny} L${a[0] + nx} ${a[1] + ny} M${b[0] - nx} ${b[1] - ny} L${b[0] + nx} ${b[1] + ny}` : "";
         body = (
           <>
             <path d={d + tip} className="hit" />
-            <g fill="none" stroke={c} strokeWidth={sw(m.width)} strokeLinecap="round" strokeLinejoin="round" opacity={m.opacity}>
+            <g fill="none" stroke={c} strokeWidth={sw(m.width)} strokeLinecap={bars ? "butt" : "round"} strokeLinejoin="round" opacity={m.opacity}>
               <path d={d} strokeDasharray={dash} />
               {tip && <path d={tip} />}
+              {bars && <path d={bars} />}
             </g>
+            {m.kind === "line" && m.measure && (
+              <text className="ed-measure" x={(a[0] + b[0]) / 2} y={(a[1] + b[1]) / 2 - 5 * p.scale} fill={c} fontSize={9 * p.scale} textAnchor="middle" direction="ltr">
+                {measureLabel(m.a, m.b, m.measure)}
+              </text>
+            )}
           </>
         );
         box = screenBox([m.a, m.b]);
@@ -771,6 +820,19 @@ function EditorPage(p: Props) {
           break;
         }
         const s = screenBox([m.at, [m.at[0] + 20, m.at[1] - 20]]);
+        if (m.file) {
+          // An attached file: a paperclip on a tile (as written in the PDF).
+          const k = s.w / 20;
+          const q = (x: number, y: number) => `${s.x + x * k} ${s.y + y * k}`;
+          body = (
+            <g>
+              <rect x={s.x} y={s.y} width={s.w} height={s.h} rx={3} fill={c} stroke="rgba(0,0,0,.45)" />
+              <path d={`M${q(12, 5)} L${q(12, 14)} C${q(12, 17)} ${q(6, 17)} ${q(6, 14)} L${q(6, 6)} C${q(6, 3)} ${q(10, 3)} ${q(10, 6)} L${q(10, 13)}`} fill="none" stroke="rgba(0,0,0,.8)" strokeWidth={1.2 * k} strokeLinecap="round" />
+            </g>
+          );
+          box = s;
+          break;
+        }
         body = (
           <g>
             <rect x={s.x} y={s.y} width={s.w} height={s.h} rx={3} fill={c} stroke="rgba(0,0,0,.45)" />
@@ -1000,18 +1062,24 @@ function EditorPage(p: Props) {
             {groupBox && p.selBar && draft?.kind !== "group" && <SelBar box={groupBox} pageW={w}>{p.selBar}</SelBar>}
           </Presence>
           {/* A selected note shows what it says (the page only shows its icon); a double tap edits it. */}
-          {selMark?.kind === "note" && p.editing !== selMark.id && selMark.text.trim() && (() => {
+          {selMark?.kind === "note" && p.editing !== selMark.id && (selMark.text.trim() || selMark.replies?.length || selMark.status) && (() => {
             const [x, y] = toView(selMark.at);
             const nw = noteWidth(w);
             return (
               <div className="ed-note ed-note-view" dir="auto" style={{ left: Math.max(8, Math.min(x, w - nw - 8)), top: y + 20 * p.scale + 6, maxWidth: nw, width: "auto" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={() => p.onEdit(selMark.id)}>
                 {selMark.text}
+                {selMark.replies?.map((r, i) => (
+                  <span key={i} className="ed-note-reply" dir="auto">
+                    {r.text}
+                  </span>
+                ))}
+                {selMark.status && <span className="ed-note-state">{t.edStatusNames[selMark.status]}</span>}
               </div>
             );
           })()}
-          {note && <NoteEditor at={toView(note.at)} pageW={w} value={note.text} onDone={(text) => {
+          {note && <NoteEditor at={toView(note.at)} pageW={w} value={note.text} file={note.file} onSaveFile={p.onSaveFile} replies={note.replies ?? []} status={note.status} onPatch={(patch) => p.onUpdate(note.id, patch as Partial<Mark>)} onDone={(text) => {
             p.onEdit(null);
-            if (!text.trim() && !note.text) p.onRemove(note.id);
+            if (!text.trim() && !note.text && !note.file && !note.replies?.length) p.onRemove(note.id);
             else if (text !== note.text) p.onUpdate(note.id, { text } as Partial<Mark>);
           }} onDelete={() => {
             p.onEdit(null);
@@ -1091,6 +1159,9 @@ function TextEditor({ style, value, onDone }: { style: React.CSSProperties; valu
       ref={ref}
       className="ed-text editing"
       dir="auto"
+      // Spelling is checked by the system's dictionary for the text's own language.
+      spellCheck
+      lang={spellLang(text)}
       style={style}
       value={text}
       rows={1}
@@ -1124,19 +1195,38 @@ async function fittedSize(para: Paragraph, face: "sans" | "naskh", bold: boolean
 }
 
 // At most 240px, and never more than ~60% of a narrow (phone) page.
+/** The language a typed text is checked in: Arabic when its letters are mostly Arabic. */
+const spellLang = (text: string) => (/\p{L}/u.test(text) ? (detectRtl(text) ? "ar" : "en") : document.documentElement.lang || undefined);
 const noteWidth = (pageW: number) => Math.max(160, Math.min(240, pageW * 0.6));
 
-function NoteEditor({ at, pageW, value, onDone, onDelete }: { at: Pt; pageW: number; value: string; onDone(text: string): void; onDelete(): void }) {
+type NotePatch = { replies?: Reply[]; status?: NoteStatus };
+
+function NoteEditor({ at, pageW, value, file, onSaveFile, replies, status, onPatch, onDone, onDelete }: { at: Pt; pageW: number; value: string; file?: { name: string; bytes: Uint8Array }; onSaveFile?(name: string, bytes: Uint8Array): void; replies: Reply[]; status?: NoteStatus; onPatch(p: NotePatch): void; onDone(text: string): void; onDelete(): void }) {
+  const t = useT();
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [reply, setReply] = useState("");
+  const send = () => {
+    if (!reply.trim()) return;
+    onPatch({ replies: [...replies, { text: reply.trim(), date: Date.now() }] });
+    setReply("");
+  };
   const { text, change, finish, skip } = useCommit(value, onDone);
   useFocus(ref);
   const w = noteWidth(pageW);
   const left = Math.max(8, Math.min(at[0], pageW - w - 8));
   return (
     <div className="ed-note" style={{ left, top: at[1] + 6, width: w }} onPointerDown={(e) => e.stopPropagation()}>
+      {file && (
+        <button className="btn btn-ghost btn-sm ed-note-file" onClick={() => onSaveFile?.(file.name, file.bytes)}>
+          <Paperclip size={ICON.sm} />
+          <bdi>{t.edAttachSave(file.name)}</bdi>
+        </button>
+      )}
       <textarea
         ref={ref}
         dir="auto"
+        spellCheck
+        lang={spellLang(text)}
         rows={4}
         value={text}
         onChange={(e) => change(e.target.value)}
@@ -1145,6 +1235,47 @@ function NoteEditor({ at, pageW, value, onDone, onDelete }: { at: Pt; pageW: num
           e.stopPropagation();
         }}
       />
+      {replies.length > 0 && (
+        <ol className="ed-replies">
+          {replies.map((r, i) => (
+            <li key={i}>
+              <span dir="auto">{r.text}</span>
+              <button className="icon-btn" aria-label={t.edReplyDelete} title={t.edReplyDelete} onClick={() => onPatch({ replies: replies.filter((_, j) => j !== i) })}>
+                <X size={ICON.sm} />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="ed-reply">
+        <input
+          className="text-input"
+          dir="auto"
+          spellCheck
+          lang={spellLang(reply)}
+          value={reply}
+          placeholder={t.edReply}
+          aria-label={t.edReply}
+          onChange={(e) => setReply(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") send();
+            e.stopPropagation();
+          }}
+        />
+        <button className="icon-btn" aria-label={t.edReplySend} title={t.edReplySend} disabled={!reply.trim()} onClick={send}>
+          <SendHorizontal size={ICON.sm} className="flip-rtl" />
+        </button>
+      </div>
+      <label className="ed-status">
+        <span>{t.edStatus}</span>
+        <select value={status ?? ""} onChange={(e) => onPatch({ status: (e.target.value || undefined) as NoteStatus | undefined })}>
+          {(["", "accepted", "rejected", "done"] as const).map((k) => (
+            <option key={k} value={k}>
+              {t.edStatusNames[k]}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="ed-note-actions">
         <NoteButtons
           onDelete={() => {

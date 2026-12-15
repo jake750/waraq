@@ -85,3 +85,68 @@ test("a form with marks: one parse serves the marks and the fields", async () =>
   expect(shared.length).toBeGreaterThan(0);
   expect(shared).toEqual(await listFields(withMarks));
 });
+
+test("a note's replies and review state are written as replies to it, and read back onto it", async () => {
+  const note: Mark = {
+    id: "n",
+    page: 0,
+    kind: "note",
+    at: [100, 700],
+    text: "هل هذا صحيح؟",
+    color: [1, 0.8, 0],
+    replies: [{ text: "نعم، راجعته", date: Date.UTC(2026, 11, 15, 9, 30) }, { text: "Thanks" }],
+    status: "accepted",
+  };
+  const saved = await writeMarks(await blank(), [note], fonts, { flatten: true });
+  const { bytes, marks: back } = await importAnnots(saved);
+  expect(back).toHaveLength(1);
+  expect(back[0]).toMatchObject({ kind: "note", text: "هل هذا صحيح؟", status: "accepted", replies: [{ text: "نعم، راجعته", date: Date.UTC(2026, 11, 15, 9, 30) }, { text: "Thanks" }] });
+  // Nothing of the thread is left in the file the editor works on.
+  const left = (await PDFDocument.load(bytes)).getPage(0).node.Annots();
+  expect(left?.size() ?? 0).toBe(0);
+});
+
+test("a reply to an annotation the editor doesn't edit stays in the file", async () => {
+  const pdf = await PDFDocument.load(await blank());
+  const page = pdf.getPage(0);
+  const link = pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Link", Rect: [0, 0, 10, 10] }));
+  page.node.addAnnot(link);
+  page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Text", Rect: [0, 0, 10, 10], IRT: link, Contents: PDFString.of("about the link") })));
+  const { marks } = await importAnnots(await pdf.save());
+  expect(marks).toEqual([]);
+});
+
+test("a measure line is a dimension line in the file, labelled with its length, and reads back", async () => {
+  const { measureLabel } = await import("../../src/editor/marks");
+  expect(measureLabel([0, 0], [72, 0], "in")).toBe("1.00 in");
+  expect(measureLabel([0, 0], [0, 72], "cm")).toBe("2.5 cm");
+  expect(measureLabel([0, 0], [72 * 3, 72 * 4], "mm")).toBe("127 mm");
+  const line: Mark = { id: "m", page: 0, kind: "line", a: [100, 100], b: [100 + 72 * 2, 100], color: [0, 0, 1], width: 1, measure: "cm" };
+  const saved = await writeMarks(await blank(), [line], fonts, { flatten: false });
+  const pdf = await PDFDocument.load(saved);
+  const d = pdf.context.lookup(pdf.getPage(0).node.Annots()!.get(0)) as import("pdf-lib").PDFDict;
+  expect(String(d.get(PDFName.of("IT")))).toBe("/LineDimension");
+  expect((d.lookup(PDFName.of("Contents")) as import("pdf-lib").PDFHexString).decodeText()).toBe("5.1 cm");
+  const { marks: back } = await importAnnots(saved);
+  expect(back[0]).toMatchObject({ kind: "line", measure: "cm", a: [100, 100], b: [244, 100] });
+});
+
+test("a file attached as a comment is embedded, and comes back with the note", async () => {
+  const bytes = new TextEncoder().encode("قائمة الأسعار, prices\n".repeat(50));
+  const note: Mark = { id: "f", page: 0, kind: "note", at: [50, 750], text: "", color: [0.9, 0.9, 0.9], file: { name: "الأسعار.csv", bytes } };
+  const saved = await writeMarks(await blank(), [note], fonts, { flatten: true });
+  const pdf = await PDFDocument.load(saved);
+  const d = pdf.context.lookup(pdf.getPage(0).node.Annots()!.get(0)) as import("pdf-lib").PDFDict;
+  expect(String(d.get(PDFName.of("Subtype")))).toBe("/FileAttachment");
+  const { marks: back } = await importAnnots(saved);
+  expect(back[0]).toMatchObject({ kind: "note", text: "", file: { name: "الأسعار.csv" } });
+  expect(new TextDecoder().decode((back[0] as { file: { bytes: Uint8Array } }).file.bytes)).toBe(new TextDecoder().decode(bytes));
+});
+
+test("pdf.js sees the attached file (its contents it leaves to other apps)", async () => {
+  const { openPdf } = await import("../../src/pdf/openPdf");
+  const note: Mark = { id: "f", page: 0, kind: "note", at: [50, 750], text: "price list", color: [1, 1, 1], file: { name: "prices.txt", bytes: new TextEncoder().encode("hello") } };
+  const doc = await openPdf(await writeMarks(await blank(), [note], fonts, { flatten: false }));
+  const [a] = await (await doc.getPage(1)).getAnnotations();
+  expect(a.file.filename).toBe("prices.txt");
+});

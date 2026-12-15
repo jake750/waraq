@@ -390,6 +390,77 @@
   color: var(--text);
   unicode-bidi: plaintext;
 }
+.ed-note-reply {
+  display: block;
+  margin-top: var(--sp-1-5);
+  padding-inline-start: var(--sp-2);
+  border-inline-start: 2px solid var(--stroke-strong);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.ed-note-state {
+  display: inline-block;
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-xs);
+}
+/* A file attached as a note: saved out from the note. */
+.ed-note-file {
+  max-width: 100%;
+  margin-bottom: var(--sp-2);
+}
+.ed-note-file bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A note's replies, the field to add one, and its review state. */
+.ed-replies {
+  display: grid;
+  gap: var(--sp-1);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.ed-replies li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-inline-start: 2px solid var(--stroke-strong);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.ed-replies li span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ed-reply {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+.ed-reply .text-input {
+  flex: 1;
+  min-width: 0;
+}
+.ed-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
 .ed-note-actions {
   display: flex;
   justify-content: flex-end;

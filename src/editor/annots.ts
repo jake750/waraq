@@ -3,14 +3,24 @@
 // from (and written again from the marks on save); everything else (links, form fields, stamps
 // with pictures, popups of kinds we keep) stays in the file untouched.
 
-import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFDocument, type PDFObject } from "pdf-lib";
+import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, decodePDFRawStream, type PDFDocument, type PDFObject } from "pdf-lib";
 import { loadPdf } from "../tools/pages";
-import { newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { STATE_NAMES, newId, type Mark, type NoteStatus, type Pt, type Rect, type Rgb } from "./marks";
+
+/** A PDF date ("D:20261215093000+03'00'") as ms, reading the date and time only. */
+export function pdfDate(s: string): number | undefined {
+  const m = /^D?:?(\d{4})(\d\d)?(\d\d)?(\d\d)?(\d\d)?(\d\d)?/.exec(s);
+  if (!m) return undefined;
+  const [y, mo = "01", d = "01", h = "00", mi = "00", se = "00"] = m.slice(1);
+  return Date.UTC(+y, +mo - 1, +d, +h, +mi, +se);
+}
 
 /** Our own entry on filled shapes: how strongly the inside is painted (0..1). Other readers ignore it. */
 export const FILL_KEY = "WaraqFill";
 /** A text markup's stroke size (thin or thick; the middle is left out). */
 export const WEIGHT_KEY = "WaraqWeight";
+/** A measure line's unit (cm, mm, in): other apps see a dimension line (/IT /LineDimension) with its length. */
+export const MEASURE_KEY = "WaraqMeasure";
 
 const num = (o: PDFObject | undefined): number | undefined => (o instanceof PDFNumber ? o.asNumber() : undefined);
 const nums = (o: PDFObject | undefined): number[] => (o instanceof PDFArray ? o.asArray().map((x) => num(x) ?? 0) : []);
@@ -87,7 +97,10 @@ export function markOf(d: PDFDict, page: number): Mark | null {
       const le = d.lookup(PDFName.of("LE"));
       const ends = le instanceof PDFArray ? le.asArray().map((x) => (x instanceof PDFName ? x.decodeText() : "None")) : [];
       const arrow = /Arrow/.test(ends[1] ?? "");
-      return { ...base, kind: arrow ? "arrow" : "line", a: [l[0], l[1]], b: [l[2], l[3]], color, width, ...look };
+      const unit = d.lookup(PDFName.of(MEASURE_KEY));
+      const u = unit instanceof PDFName ? unit.decodeText() : "";
+      const measure = u === "cm" || u === "mm" || u === "in" ? u : undefined;
+      return { ...base, kind: arrow ? "arrow" : "line", a: [l[0], l[1]], b: [l[2], l[3]], color, width, ...look, ...(measure ? { measure } : {}) };
     }
     case "Ink": {
       const list = d.lookup(PDFName.of("InkList"));
@@ -112,6 +125,22 @@ export function markOf(d: PDFDict, page: number): Mark | null {
     }
     case "Text":
       return rect.length === 4 ? { ...base, kind: "note", at: [x0, y1], text: contents, color } : null;
+    case "FileAttachment": {
+      // The attached file comes with the note, so saving again keeps it.
+      const fs = d.lookup(PDFName.of("FS"));
+      if (!(fs instanceof PDFDict) || rect.length !== 4) return null;
+      const ef = fs.lookup(PDFName.of("EF"));
+      const stream = ef instanceof PDFDict ? (ef.lookup(PDFName.of("UF")) ?? ef.lookup(PDFName.of("F"))) : undefined;
+      if (!(stream instanceof PDFRawStream)) return null;
+      let bytes: Uint8Array;
+      try {
+        bytes = stream.dict.get(PDFName.of("Filter")) ? decodePDFRawStream(stream).decode() : stream.contents;
+      } catch {
+        return null; // a filter we can't undo: the comment stays in the file as it is
+      }
+      const name = (text(fs.lookup(PDFName.of("UF"))) || text(fs.lookup(PDFName.of("F"))) || "attachment").split(/[\\/]/).pop()!;
+      return { ...base, kind: "note", at: [x0, y1], text: contents === name ? "" : contents, color, file: { name, bytes } };
+    }
     case "Caret":
       // The tip of the ^ is the top middle of its box.
       return rect.length === 4 ? { ...base, kind: "note", caret: true, at: [(x0 + x1) / 2, y1 - 1], text: contents, color } : null;
@@ -144,12 +173,38 @@ export async function importAnnots(input: Uint8Array, parsed?: PDFDocument): Pro
     if (!(annots instanceof PDFArray)) return;
     const drop = new Set<PDFObject>();
     const popups = new Set<PDFObject>();
+    const byRef = new Map<PDFObject, Mark>();
+    const replies: [PDFObject, PDFDict][] = [];
     for (const ref of annots.asArray()) {
       const d = pdf.context.lookup(ref);
       if (!(d instanceof PDFDict)) continue;
+      // Replies and review states belong to the note they answer: read once the notes are.
+      if (d.get(PDFName.of("IRT"))) {
+        replies.push([ref, d]);
+        continue;
+      }
       const m = markOf(d, i);
       if (!m) continue;
       marks.push(m);
+      byRef.set(ref, m);
+      drop.add(ref);
+      const pop = d.get(PDFName.of("Popup"));
+      if (pop) popups.add(pop);
+    }
+    for (const [ref, d] of replies) {
+      const parent = byRef.get(d.get(PDFName.of("IRT"))!);
+      if (parent?.kind !== "note") continue; // an answer to something kept in the file stays with it
+      const model = text(d.lookup(PDFName.of("StateModel")));
+      if (model) {
+        if (model !== "Review") continue;
+        const state = text(d.lookup(PDFName.of("State")));
+        const status = (Object.keys(STATE_NAMES) as NoteStatus[]).find((k) => STATE_NAMES[k] === state);
+        if (status) parent.status = status;
+        else delete parent.status;
+      } else {
+        const date = pdfDate(text(d.lookup(PDFName.of("M"))));
+        parent.replies = [...(parent.replies ?? []), { text: text(d.lookup(PDFName.of("Contents"))), ...(date ? { date } : {}) }];
+      }
       drop.add(ref);
       const pop = d.get(PDFName.of("Popup"));
       if (pop) popups.add(pop);

@@ -1,21 +1,33 @@
-import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Download, FileText, Trash2, Upload } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import type { Mark } from "./marks";
 import { ICON } from "../shell/icons";
 
-type Props = { marks: Mark[]; selected: string | null; onPick(m: Mark): void; onDelete(id: string): void; onClose(): void };
+type Props = {
+  marks: Mark[];
+  selected: string | null;
+  onPick(m: Mark): void;
+  onDelete(id: string): void;
+  onClose(): void;
+  /** Comments out to XFDF, in from it, and a printable summary. */
+  onExport?(): void;
+  onImport?(xml: string): void;
+  onSummary?(): void;
+};
 
 /** The words a mark carries, if any: a note's or text box's text, the text under a highlight. */
 export function markExcerpt(m: Mark, max = 80): string {
-  const s = (m.kind === "note" || m.kind === "text" ? m.text : m.kind === "highlight" || m.kind === "underline" || m.kind === "strike" || m.kind === "squiggly" ? (m.text ?? "") : "").replace(/\s+/g, " ").trim();
+  const s = (m.kind === "note" ? m.text || m.file?.name || "" : m.kind === "text" ? m.text : m.kind === "highlight" || m.kind === "underline" || m.kind === "strike" || m.kind === "squiggly" ? (m.text ?? "") : "").replace(/\s+/g, " ").trim();
   return s.length > max ? s.slice(0, max - 1) + "…" : s;
 }
 
 /** A mark's kind as the list names it: a cloud and an insert mark read apart from a box and a note. */
 export function kindLabel(t: Strings, m: Mark): string {
   if (m.kind === "rect" && m.cloud) return t.edCloudKind;
+  if (m.kind === "rect" && m.link) return t.edLink;
   if (m.kind === "note" && m.caret) return t.edCaretKind;
+  if (m.kind === "note" && m.file) return t.edAttachKind;
   return t.edKinds[m.kind];
 }
 
@@ -28,8 +40,9 @@ export function listMarks(t: Strings, marks: Mark[], kind: string | null, order:
 }
 
 /** Everything added to the document, page by page (a bottom sheet on phones), to find, select or delete it. */
-export default function MarksPanel({ marks, selected, onPick, onDelete, onClose }: Props) {
+export default function MarksPanel({ marks, selected, onPick, onDelete, onClose, onExport, onImport, onSummary }: Props) {
   const t = useT();
+  const file = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<string | null>(null);
   const [order, setOrder] = useState<MarkOrder>("page");
   const kinds = [...new Set(marks.map((m) => kindLabel(t, m)))];
@@ -39,6 +52,26 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose 
       <div className="sheet-handle phone-only" />
       <header className="ed-forms-head">
         <h2>{t.edMarks}</h2>
+        <span className="ed-forms-acts">
+          {onImport && (
+            <>
+              <input ref={file} type="file" accept=".xfdf,.xml,application/vnd.adobe.xfdf,text/xml" hidden onChange={(e) => e.target.files?.[0]?.text().then(onImport).finally(() => (e.target.value = ""))} />
+              <button className="icon-btn" onClick={() => file.current?.click()} title={t.edMarksImport} aria-label={t.edMarksImport}>
+                <Upload size={ICON.sm} />
+              </button>
+            </>
+          )}
+          {onExport && marks.length > 0 && (
+            <button className="icon-btn" onClick={onExport} title={t.edMarksExport} aria-label={t.edMarksExport}>
+              <Download size={ICON.sm} />
+            </button>
+          )}
+          {onSummary && marks.length > 0 && (
+            <button className="icon-btn" onClick={onSummary} title={t.edMarksSummary} aria-label={t.edMarksSummary}>
+              <FileText size={ICON.sm} />
+            </button>
+          )}
+        </span>
         <button className="btn btn-ghost btn-sm" onClick={onClose}>
           {t.edDone}
         </button>

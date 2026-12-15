@@ -11,7 +11,8 @@ import "@fontsource/aref-ruqaa/700.css";
 /** The face a typed signature is written in. */
 export const SIGN_FONT = '"Aref Ruqaa", "Noto Naskh Arabic", serif';
 
-const KEY = "signatures";
+// Signatures and initials are kept apart, each with its own short list.
+const KEYS = { signature: "signatures", initials: "initials" } as const;
 const MAX_SAVED = 6;
 // Ink choices: the usual dark ink, or blue (common for signatures).
 const INKS = { dark: "#14204a", blue: "#1f4fd1" } as const;
@@ -101,9 +102,10 @@ function photoInk(src: ImageData, color: string): string | null {
   return c.toDataURL("image/png");
 }
 
-/** Draw a signature (or pick a saved one). Saved signatures stay on this device only. */
-export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature): void; onCancel(): void }) {
+/** Draw a signature or initials (or pick a saved one). Saved ones stay on this device only. */
+export default function SignaturePad({ kind = "signature", onUse, onCancel }: { kind?: keyof typeof KEYS; onUse(s: Signature): void; onCancel(): void }) {
   const t = useT();
+  const KEY = KEYS[kind];
   useBack(true, onCancel, BACK_DIALOG);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [saved, setSaved] = useState<string[]>([]);
@@ -161,7 +163,7 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.strokeStyle = INKS.dark;
     ctx.lineWidth = 2.6;
-  }, []);
+  }, [KEY]);
 
   // The stroke being drawn. Each new sample draws a quadratic curve between segment midpoints,
   // so the ink comes out smooth instead of a chain of straight pieces.
@@ -231,7 +233,7 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
     <>
       <div className="scrim" onClick={onCancel} />
       <div className="dialog sig-dialog" role="dialog" aria-modal="true" aria-labelledby="sig-title" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-        <h2 id="sig-title">{t.edSignTitle}</h2>
+        <h2 id="sig-title">{kind === "initials" ? t.edInitialsTitle : t.edSignTitle}</h2>
         {saved.length > 0 && (
           <div className="sig-saved">
             {saved.map((url) => (
@@ -273,11 +275,11 @@ export default function SignaturePad({ onUse, onCancel }: { onUse(s: Signature):
             className="sig-typed"
             dir="auto"
             autoFocus
-            maxLength={60}
+            maxLength={kind === "initials" ? 8 : 60}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !blank && use()}
-            placeholder={t.edSignTypePlaceholder}
+            placeholder={kind === "initials" ? t.edInitialsPlaceholder : t.edSignTypePlaceholder}
             aria-label={t.edSignType}
             style={{ fontFamily: SIGN_FONT, color: INKS[ink] }}
           />
