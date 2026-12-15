@@ -17,7 +17,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2 } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, ChevronsDown, Minus, Plus } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
@@ -77,6 +77,8 @@ type Props = {
   onBookmark?(page: number): void;
   /** Starts reading aloud from `page`. */
   onReadAloud?(page: number): void;
+  /** Changes when a layer is shown or hidden. */
+  layersKey?: number;
   /** Highlight rectangles per 1-based page. */
   highlights?: Map<number, HighlightRect[]>;
   /** Page to jump to when it changes (e.g. current search match). */
@@ -86,6 +88,8 @@ type Props = {
 /** Holding the page-colour button this long opens its menu instead of switching the colour. */
 const TONE_HOLD_MS = 450;
 /** How long a double-tap zoom animates before the pages re-render at the new size. */
+/** Auto scroll speeds, CSS pixels a second (index 1–4). */
+const AUTO_SCROLL_PX = [0, 24, 45, 80, 140];
 const DOUBLE_TAP_ANIM_MS = 240;
 /** Scrolling this far in one direction hides or shows the phone's bottom bar. */
 const BAR_TRAVEL = 24;
@@ -99,6 +103,41 @@ export default function Reader(p: Props) {
 
   const [box, setBox] = useState<Size>({ w: 800, h: 600 });
   const [sizes, setSizes] = useState<Size[] | null>(null);
+  const turnNow = useRef(0);
+  // Auto scroll: 0 off, 1–4 slow to fast; any touch, wheel or key of the user's stops it.
+  const [autoScroll, setAutoScroll] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!autoScroll || !el) return;
+    let last = 0;
+    let carry = 0;
+    let id = requestAnimationFrame(function step(now) {
+      if (last) {
+        carry += (AUTO_SCROLL_PX[autoScroll] * (now - last)) / 1000;
+        const whole = Math.floor(carry);
+        carry -= whole;
+        if (whole) el.scrollTop += whole;
+        if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) return setAutoScroll(0);
+      }
+      last = now;
+      id = requestAnimationFrame(step);
+    });
+    const stop = () => setAutoScroll(0);
+    el.addEventListener("pointerdown", stop);
+    el.addEventListener("wheel", stop, { passive: true });
+    return () => {
+      cancelAnimationFrame(id);
+      el.removeEventListener("pointerdown", stop);
+      el.removeEventListener("wheel", stop);
+    };
+  }, [autoScroll]);
+  // Rotate view: pages turned on screen only, in quarter turns (the file is unchanged).
+  const [turn, setTurn] = useState(0);
+  const rotateView = useCallback(() => {
+    setTurn((v) => (turnNow.current = (v + 90) % 360));
+    // Every page's width and height swap at once, so the layout doesn't wait for each page.
+    setSizes((s) => s && s.map((z) => ({ ...z, w: z.h, h: z.w })));
+  }, []);
   // Zoom, view mode and direction come back the way this document was last read.
   const saved = useMemo(() => loadDocView(p.docKey), [p.docKey]);
   const [fit, setFit] = useState<"width" | "page" | null>(() => (saved.zoom ? null : (saved.fit ?? "width")));
@@ -182,7 +221,7 @@ export default function Reader(p: Props) {
     let alive = true;
     doc.getPage(1).then((pg) => {
       if (!alive) return;
-      const v = pg.getViewport({ scale: 1 });
+      const v = pg.getViewport({ scale: 1, rotation: (pg.rotate + turnNow.current) % 360 });
       setSizes(Array.from({ length: n }, () => ({ w: v.width, h: v.height })));
     }).catch(() => {});
     // Reading direction from the first pages' text.
@@ -692,6 +731,8 @@ export default function Reader(p: Props) {
   const more: MoreItem[] = [
     ...(onBookmark ? [{ label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current) }] : []),
     ...(p.onReadAloud ? [{ label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
+    { label: t.rotateView, icon: RotateCw, run: rotateView },
+    ...(view !== "single" ? [{ label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
     ...(p.onPrint ? [{ label: t.print, icon: Printer, run: p.onPrint }] : []),
     ...(folded
       ? [
@@ -711,6 +752,21 @@ export default function Reader(p: Props) {
         <button className="icon-btn reader-unfull" onClick={() => setFull(false)} title={`${t.exitFullscreen} (Esc)`} aria-label={t.exitFullscreen}>
           <Minimize size={ICON.md} />
         </button>
+      )}
+      {autoScroll > 0 && (
+        <div className="speech-bar auto-scroll-bar" role="group" aria-label={t.autoScroll}>
+          <ChevronsDown size={ICON.sm} aria-hidden />
+          <span className="speech-msg">{t.autoScrollSpeed(autoScroll)}</span>
+          <button className="icon-btn" aria-label={t.autoScrollSlower} title={t.autoScrollSlower} disabled={autoScroll <= 1} onClick={() => setAutoScroll((v) => Math.max(1, v - 1))}>
+            <Minus size={ICON.sm} />
+          </button>
+          <button className="icon-btn" aria-label={t.autoScrollFaster} title={t.autoScrollFaster} disabled={autoScroll >= 4} onClick={() => setAutoScroll((v) => Math.min(4, v + 1))}>
+            <Plus size={ICON.sm} />
+          </button>
+          <button className="icon-btn" aria-label={t.autoScrollStop} title={t.autoScrollStop} onClick={() => setAutoScroll(0)}>
+            <X size={ICON.sm} />
+          </button>
+        </div>
       )}
       <header className="reader-bar" ref={bar}>
         {/* How far through the document you are: a hairline along the bar. */}
@@ -968,6 +1024,8 @@ export default function Reader(p: Props) {
                         onSize={onPageSize}
                         onGoTo={goTo}
                         marked={!!p.bookmarks?.has(pg)}
+                        turn={turn}
+                        layersKey={p.layersKey}
                       />
                     ))}
                   </div>

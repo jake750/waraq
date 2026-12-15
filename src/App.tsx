@@ -7,7 +7,8 @@ import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import ReaderScreen from "./reader/ReaderScreen";
 import { printDocument } from "./reader/print";
-import { displayName, docKey, keepAccess, pickFiles, readDocument, resolveName, type DocRef } from "./files/docRef";
+import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, resolveName, type DocRef } from "./files/docRef";
+import { saveOutput } from "./convert/native";
 import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
 import type { EditSource } from "./editor/EditorScreen";
@@ -490,6 +491,12 @@ export default function App() {
                 () => showToast(t.printFailed),
               );
             }}
+            onSaveFile={(name, bytes) =>
+              saveOutput(bytes, name, folderOf(open.ref), "application/octet-stream").then(
+                (s: { label?: string; name: string }) => showToast(t.attachmentSaved(s.label ?? s.name)),
+                (e: unknown) => showToast(String(e)),
+              )
+            }
             onShare={
               open.ref.kind === "uri"
                 ? () => invoke("android_share", { uri: (open.ref as { uri: string }).uri, mime: "application/pdf" }).catch((e) => showToast(String(e)))

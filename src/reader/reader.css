@@ -1136,6 +1136,34 @@ kbd {
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
+/* Files kept inside the document, each with a Save button. */
+.doc-files {
+  padding: 0 var(--sp-3-5) var(--sp-3-5);
+}
+.doc-files h3 {
+  margin: var(--sp-2) 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.doc-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-files li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: 40px;
+  font-size: var(--fs-sm);
+  border-bottom: var(--hairline);
+}
+.doc-files li span {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 
 /* Printing: the pages drawn by print.ts are all that prints; on screen they never show. */
 .print-sheet {

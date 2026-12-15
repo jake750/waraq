@@ -4,6 +4,7 @@ import { TextLayer, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } 
 import { buildPageText, type GlyphItem } from "../text/search";
 import { detectRtl } from "../text/arabic";
 import { leasePage, type PageLease } from "./pageLease";
+import { layerConfig } from "./layers";
 import { canvasPixels, detailRegion, regionCovers, type Region } from "./layout";
 import { drawnImages } from "./pageImages";
 import { applyNight, solidRadius, type NightOptions } from "./night";
@@ -29,6 +30,10 @@ type Props = {
   onGoTo?(page: number): void;
   /** The user bookmarked this page: a ribbon hangs from its top edge. */
   marked?: boolean;
+  /** Degrees the reader turns pages on screen, on top of their own turn (the file is unchanged). */
+  turn?: number;
+  /** Changes when a layer is shown or hidden: the page is drawn again. */
+  layersKey?: number;
 };
 
 type Viewport = { width: number; height: number; convertToViewportPoint(x: number, y: number): number[] };
@@ -79,7 +84,7 @@ function nearDone() {
 /** The search hit last scrolled into view (document, page, position); shared by all pages. */
 let lastHit = "";
 
-function PageView({ doc, pageNumber, scale: wanted, near = true, night, highlights, width, height, onSize, onGoTo, marked }: Props) {
+function PageView({ doc, pageNumber, scale: wanted, near = true, night, highlights, width, height, onSize, onGoTo, marked, turn = 0, layersKey = 0 }: Props) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const hlRef = useRef<HTMLDivElement>(null);
@@ -91,6 +96,10 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   const read = useRef<{ doc: PDFDocumentProxy; page: number; links?: Promise<PageLink[]>; text?: ReturnType<PDFPageProxy["getTextContent"]> } | null>(null);
   const sizeCb = useRef(onSize);
   sizeCb.current = onSize;
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  /** The page's own turn plus the reader's. */
+  const rot = (pg: { rotate: number }) => (pg.rotate + turnRef.current) % 360;
   /** The page the canvas on screen shows (it stays up, stretched, while a new zoom renders). */
   const showing = useRef<{ doc: PDFDocumentProxy; page: number; tone: string } | null>(null);
   // The scale actually rendered: a drawn page stays stretched until zooming stops, so each wheel
@@ -164,12 +173,12 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       const lease = await leasePage(b.doc, b.page);
       try {
         if (cancelled) return;
-        const viewport = lease.page.getViewport({ scale: b.scale });
+        const viewport = lease.page.getViewport({ scale: b.scale, rotation: rot(lease.page) });
         const px = canvasPixels(region.w, region.h, pixelRatio(), DETAIL_PIXELS);
         const r = px.ratio;
         canvas.width = px.w;
         canvas.height = px.h;
-        task = lease.page.render({ canvas, viewport, transform: [r, 0, 0, r, -region.x * r, -region.y * r] });
+        task = lease.page.render({ canvas, viewport, transform: [r, 0, 0, r, -region.x * r, -region.y * r], optionalContentConfigPromise: layerConfig(b.doc) });
         await task.promise;
         if (cancelled) return;
         if (b.night && b.light) {
@@ -296,9 +305,9 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       lease = await leasePage(doc, pageNumber);
       if (cancelled) return lease.release();
       const page = lease.page;
-      const unit = page.getViewport({ scale: 1 });
+      const unit = page.getViewport({ scale: 1, rotation: rot(page) });
       sizeCb.current?.(pageNumber, unit.width, unit.height);
-      const viewport = page.getViewport({ scale });
+      const viewport = page.getViewport({ scale, rotation: rot(page) });
       setVp(viewport);
       const px = canvasPixels(viewport.width, viewport.height, pixelRatio(), MAX_PIXELS);
       const ratio = px.ratio;
@@ -307,6 +316,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       task = page.render({
         canvas,
         viewport,
+        optionalContentConfigPromise: layerConfig(doc),
         transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
       });
       try {
@@ -374,7 +384,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       // A half-built text layer is dropped; a finished one stays for the next zoom.
       if (!textFor.current) textDiv.replaceChildren();
     };
-  }, [doc, pageNumber, scale, night, fitText, dropDetail, refreshDetail]);
+  }, [doc, pageNumber, scale, night, fitText, dropDetail, refreshDetail, turn, layersKey]);
 
   // Search highlights as positioned boxes over the page.
   useEffect(() => {

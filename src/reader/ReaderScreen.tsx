@@ -34,6 +34,8 @@ type Props = {
   onConvert?(): void;
   onShare?(): void;
   onPrint?(): void;
+  /** Saves a file kept inside the document (an attachment) next to it. */
+  onSaveFile?(name: string, bytes: Uint8Array): void;
 };
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
@@ -55,6 +57,7 @@ export default function ReaderScreen(p: Props) {
   const [ratio, setRatio] = useState(1.414);
   const [focusToken, setFocusToken] = useState(0);
   const layouts = useRef(new Map<number, PageLayout>());
+  const [layersKey, setLayersKey] = useState(0);
   // Read aloud: one narrator per document; it turns the pages as it reads.
   const [speech, setSpeech] = useState<{ status: NarratorStatus; page: number; error?: "no-voice" | "engine-failed" }>({ status: "idle", page: 1 });
   const voice = useMemo(
@@ -219,6 +222,7 @@ export default function ReaderScreen(p: Props) {
         bookmarks={markedPages}
         onBookmark={toggleMark}
         onReadAloud={voice ? readAloud : undefined}
+        layersKey={layersKey}
         highlights={highlights}
         focus={focus}
         panel={(a) => {
@@ -237,7 +241,7 @@ export default function ReaderScreen(p: Props) {
               <div className="panel-body">
                 {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} onPick={pick} />}
                 {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
-                {tab === "info" && <InfoPanel doc={doc} name={p.name} />}
+                {tab === "info" && <InfoPanel doc={doc} name={p.name} onSaveFile={p.onSaveFile} onLayers={() => setLayersKey((k) => k + 1)} />}
                 {tab === "marks" &&
                   (marks.length ? (
                     <ul className="bm-list">
