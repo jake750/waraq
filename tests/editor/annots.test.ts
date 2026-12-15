@@ -27,6 +27,9 @@ const marks: Mark[] = [
   { id: "e", page: 0, kind: "ellipse", a: [100, 200], b: [200, 260], color: c, width: 6 },
   { id: "l", page: 0, kind: "arrow", a: [300, 100], b: [400, 180], color: c, width: 2 },
   { id: "n", page: 0, kind: "note", at: [500, 700], text: "ملاحظة", color: [1, 0.85, 0.2] },
+  { id: "q", page: 0, kind: "squiggly", rects: [{ x: 50, y: 620, w: 100, h: 14 }], color: c },
+  { id: "c", page: 0, kind: "rect", a: [300, 300], b: [400, 350], color: c, width: 2, cloud: true },
+  { id: "k", page: 0, kind: "note", caret: true, at: [250, 500], text: "word", color: c },
 ];
 
 test("marks saved by the editor come back as the same marks, and leave the file", async () => {

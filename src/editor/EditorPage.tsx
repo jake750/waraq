@@ -7,17 +7,19 @@ import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
 import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
+import { palmIgnores } from "./palm";
 import { faceOf, fitSize, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
 import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | FillKind;
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
 export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
-export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike"];
-const SHAPES: Tool[] = ["rect", "ellipse", "line", "arrow", "redact"];
+export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike", "squiggly"];
+const SHAPES: Tool[] = ["rect", "cloud", "ellipse", "line", "arrow", "redact"];
 /** A redaction box: solid black, no outline. */
 const REDACT = { kind: "rect", color: [0, 0, 0], width: 0, fill: 1, redact: true } as const;
 /** Tools that write over marks (a pen stroke or highlight across one); every other tool picks a mark up when pressed on it. */
@@ -329,7 +331,7 @@ function EditorPage(p: Props) {
 
   // ---- pointer tools on the empty page ----
   const down = async (e: RPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !vp) return;
+    if (e.button !== 0 || !vp || palmIgnores(e.pointerType)) return;
     if (p.editing) {
       p.onEdit(null); // a tap outside finishes the text being typed
       return;
@@ -351,7 +353,7 @@ function EditorPage(p: Props) {
       return;
     }
     // The new box takes focus; stop the browser's own mousedown from taking it back to the page.
-    if (p.tool === "text" || p.tool === "note" || p.tool === "date" || FILL_TOOLS.includes(p.tool)) e.preventDefault();
+    if (p.tool === "text" || p.tool === "note" || p.tool === "caret" || p.tool === "date" || FILL_TOOLS.includes(p.tool)) e.preventDefault();
     // "date" places today's date as an ordinary text box (editable later with Select).
     if (p.tool === "text" || p.tool === "date") {
       const date = p.tool === "date";
@@ -372,9 +374,9 @@ function EditorPage(p: Props) {
       p.onAdd({ id: newId(), page: p.index, kind: "ink", color: p.color, ...fillMark(p.tool as FillKind, at, p.stroke) });
       return;
     }
-    if (p.tool === "note") {
+    if (p.tool === "note" || p.tool === "caret") {
       const id = newId();
-      p.onAdd({ id, page: p.index, kind: "note", at, text: "", color: p.color });
+      p.onAdd({ id, page: p.index, kind: "note", at, text: "", color: p.color, ...(p.tool === "caret" ? { caret: true } : {}) });
       p.onSelect(id);
       p.onEdit(id);
       return;
@@ -478,6 +480,7 @@ function EditorPage(p: Props) {
     }
     else if (d.kind === "shape" && Math.hypot(d.a[0] - d.b[0], d.a[1] - d.b[1]) > 3) {
       if (p.tool === "redact") p.onAdd({ ...base, ...REDACT, color: [0, 0, 0], a: d.a, b: d.b });
+      else if (p.tool === "cloud") p.onAdd({ ...base, kind: "rect", cloud: true, a: d.a, b: d.b, color: p.color, width: p.stroke });
       else p.onAdd({ ...base, kind: p.tool as "rect", a: d.a, b: d.b, color: p.color, width: p.stroke });
       // The new shape comes up selected, ready to move, resize or recolour.
       p.onSelect(base.id);
@@ -510,7 +513,7 @@ function EditorPage(p: Props) {
   };
 
   const grab = (e: RPointerEvent, m: Mark, h: Handle | null) => {
-    if (!selectable || p.editing === m.id) return;
+    if (!selectable || p.editing === m.id || palmIgnores(e.pointerType)) return;
     e.stopPropagation();
     e.preventDefault();
     if (p.editing) p.onEdit(null);
@@ -642,6 +645,12 @@ function EditorPage(p: Props) {
   };
 
   const sw = (n: number) => Math.max(1, n * p.scale);
+  /** A cloud box's scalloped edge as an SVG path, on screen. */
+  const cloudOf = (a: Pt, b: Pt) => {
+    const [x0, y0, x1, y1] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+    const { start, curves } = cloudCurves(x0, y0, x1, y1, cloudSize(x1 - x0, y1 - y0));
+    return `M${toView(start).join(" ")} ` + curves.map((c) => "C" + c.map((q) => toView(q).join(" ")).join(" ")).join(" ") + " Z";
+  };
   const selectable = !PASS_THROUGH.includes(p.tool);
 
   const drawMark = (raw: Mark) => {
@@ -663,12 +672,20 @@ function EditorPage(p: Props) {
       case "highlight":
       case "underline":
       case "strike":
+      case "squiggly":
         body = m.rects.map((r, i) => {
           const s = screenBox(rectPts(r));
           if (m.kind === "highlight") {
             const b = screenBox(rectPts(highlightBand(r, m.weight)));
             return <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} fill={css(m.color, 0.4)} className="hl-fill" />;
           }
+          if (m.kind === "squiggly")
+            return (
+              <g key={i}>
+                <rect x={s.x} y={s.y} width={s.w} height={s.h} fill="transparent" />
+                <polyline points={squiggle(r, m.weight).map((q) => toView(q).join(",")).join(" ")} fill="none" stroke={c} strokeWidth={sw(markupLine(r.h, m.weight) * 0.8)} strokeLinejoin="round" />
+              </g>
+            );
           const y = m.kind === "underline" ? r.y + r.h * 0.05 : r.y + r.h * 0.45;
           const [a, b] = [toView([r.x, y]), toView([r.x + r.w, y])];
           return (
@@ -694,7 +711,10 @@ function EditorPage(p: Props) {
       case "rect":
       case "ellipse": {
         const s = screenBox([m.a, m.b]);
-        const shape =
+        const cloud = m.kind === "rect" && m.cloud ? cloudOf(m.a, m.b) : null;
+        const shape = cloud ? (
+          <path d={cloud} />
+        ) :
           m.kind === "rect" ? (
             <rect x={s.x} y={s.y} width={s.w} height={s.h} />
           ) : (
@@ -738,6 +758,18 @@ function EditorPage(p: Props) {
         break;
       }
       case "note": {
+        if (m.caret) {
+          const pts = caretPts(m.at).map(toView);
+          const s = screenBox(caretPts(m.at));
+          body = (
+            <g>
+              <rect x={s.x - 4} y={s.y - 4} width={s.w + 8} height={s.h + 8} fill="transparent" />
+              <polyline points={pts.map((q) => q.join(",")).join(" ")} fill="none" stroke={c} strokeWidth={sw(1.4)} strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          );
+          box = s;
+          break;
+        }
         const s = screenBox([m.at, [m.at[0] + 20, m.at[1] - 20]]);
         body = (
           <g>
@@ -930,7 +962,9 @@ function EditorPage(p: Props) {
               drawMark(
                 p.tool === "redact"
                   ? { id: "draft", page: p.index, ...REDACT, color: [0, 0, 0], a: draft.a, b: draft.b }
-                  : { id: "draft", page: p.index, kind: p.tool as "rect", a: draft.a, b: draft.b, color: p.color, width: p.stroke },
+                  : p.tool === "cloud"
+                    ? { id: "draft", page: p.index, kind: "rect", cloud: true, a: draft.a, b: draft.b, color: p.color, width: p.stroke }
+                    : { id: "draft", page: p.index, kind: p.tool as "rect", a: draft.a, b: draft.b, color: p.color, width: p.stroke },
               )}
           </svg>
           {layers.slice(1).map((l, i) => (

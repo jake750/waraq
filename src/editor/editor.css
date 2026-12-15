@@ -686,6 +686,19 @@
 }
 
 /* The marks list */
+/* Which marks the list shows, and in what order. */
+.ed-marks-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  margin-block-end: var(--sp-2);
+}
+.ed-marks-tools label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1-5);
+  font-size: var(--fs-sm);
+}
 .ed-marks {
   list-style: none;
   margin: 0;

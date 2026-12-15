@@ -33,6 +33,9 @@ import {
   EyeOff,
   StickyNote,
   Strikethrough,
+  Spline,
+  Cloud,
+  ChevronUp,
   Trash2,
   TextCursorInput,
   Type,
@@ -116,6 +119,9 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   highlight: COLORS.yellow,
   underline: COLORS.blue,
   strike: COLORS.red,
+  squiggly: COLORS.red,
+  caret: COLORS.blue,
+  cloud: COLORS.red,
   ink: COLORS.blue,
   marker: COLORS.yellow,
   eraser: COLORS.black,
@@ -136,9 +142,9 @@ const NO_VALUES: Record<string, FieldValue> = {};
 const STROKED: Mark["kind"][] = ["ink", "rect", "ellipse", "line", "arrow"];
 const FILLED: Mark["kind"][] = ["rect", "ellipse"];
 /** Text markups take a size too: how much of the line a highlight paints, how thick a line is. */
-const MARKUPS: Mark["kind"][] = ["highlight", "underline", "strike"];
+const MARKUPS: Mark["kind"][] = ["highlight", "underline", "strike", "squiggly"];
 /** Tools whose marks have a size. */
-const SIZED: string[] = [...STROKED, ...MARKUPS, "marker", ...FILL_TOOLS];
+const SIZED: string[] = [...STROKED, ...MARKUPS, "marker", "cloud", ...FILL_TOOLS];
 const FILLS = [0, 0.25, 1];
 const OPACITIES = [1, 0.6, 0.3];
 type Align = "start" | "center" | "end" | "justify";
@@ -631,16 +637,19 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["highlight", <Highlighter size={ICON.md} />, t.edHighlight],
     ["underline", <Underline size={ICON.md} />, t.edUnderline],
     ["strike", <Strikethrough size={ICON.md} />, t.edStrike],
+    ["squiggly", <Spline size={ICON.md} />, t.edSquiggly],
     ["ink", <Pencil size={ICON.md} />, t.edPen],
     ["marker", <Brush size={ICON.md} />, t.edMarker],
     ["eraser", <Eraser size={ICON.md} />, t.edEraser],
     ["rect", <Square size={ICON.md} />, t.edRect],
+    ["cloud", <Cloud size={ICON.md} />, t.edCloud],
     ["redact", <EyeOff size={ICON.md} />, t.edRedact],
     ["ellipse", <Circle size={ICON.md} />, t.edEllipse],
     ["line", <Minus size={ICON.md} />, t.edLine],
     ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow],
     ["text", <Type size={ICON.md} />, t.edText],
     ["note", <StickyNote size={ICON.md} />, t.edNote],
+    ["caret", <ChevronUp size={ICON.md} />, t.edCaret],
     ["date", <CalendarDays size={ICON.md} />, t.edDate],
   ];
   // Controls follow what they would change: the tool in hand, or the selected mark.
@@ -659,7 +668,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           ? sel.width
           : stroke;
   const curSize = sel?.kind === "text" ? sel.size : textSize;
-  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" ? null : (tool as Mark["kind"]);
+  const lookKind = redactSel ? null : sel ? sel.kind : tool === "marker" || tool === "eraser" || tool === "select" || tool === "redact" || tool === "caret" ? null : tool === "cloud" ? "rect" : (tool as Mark["kind"]);
   const showFill = !!lookKind && FILLED.includes(lookKind);
   const showLook = !!lookKind && STROKED.includes(lookKind) && !isMarker(sel);
   const showAlign = sel ? sel.kind === "text" : tool === "text" || tool === "date";

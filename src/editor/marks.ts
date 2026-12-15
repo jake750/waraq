@@ -16,12 +16,16 @@ export type Look = { opacity?: number; dash?: boolean };
 export type Mark = Base &
   (
     /** `weight`: one of the stroke sizes (thin, middle, thick); missing = the middle. */
-    | { kind: "highlight" | "underline" | "strike"; rects: Rect[]; color: Rgb; text?: string; weight?: number }
+    | { kind: "highlight" | "underline" | "strike" | "squiggly"; rects: Rect[]; color: Rgb; text?: string; weight?: number }
     | ({ kind: "ink"; paths: Pt[][]; color: Rgb; width: number } & Look)
-    /** `redact` (rect only): a redaction box; on saving, what is under it is removed from the file. */
-    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean } & Look)
+    /**
+     * `redact` (rect only): a redaction box; on saving, what is under it is removed from the file.
+     * `cloud` (rect only): a scalloped edge, the reviewer's cloud around a passage.
+     */
+    | ({ kind: "rect" | "ellipse"; a: Pt; b: Pt; color: Rgb; width: number; fill?: number; redact?: boolean; cloud?: boolean } & Look)
     | ({ kind: "line" | "arrow"; a: Pt; b: Pt; color: Rgb; width: number } & Look)
-    | { kind: "note"; at: Pt; text: string; color: Rgb }
+    /** `caret`: an insert mark (^) whose tip is at `at`, its text what should go in there. */
+    | { kind: "note"; at: Pt; text: string; color: Rgb; caret?: boolean }
     /**
      * `at` = top-left of the box; lines wrap at `width`; `lh` = line spacing × size (1.45 when missing).
      * A box made from the page's own text ("Edit text") takes the original glyphs under `cover` off

@@ -76,7 +76,10 @@ export function markOf(d: PDFDict, page: number): Mark | null {
       const ic = rgbOfArray(nums(d.lookup(PDFName.of("IC"))));
       const fill = ic ? (num(d.lookup(PDFName.of(FILL_KEY))) ?? 1) : 0;
       if (x1 - x0 <= l + r || y1 - y0 <= b + t) return null;
-      return { ...base, kind: kind === "Square" ? "rect" : "ellipse", a: [x0 + l, y0 + b], b: [x1 - r, y1 - t], color, width, ...look, ...(fill ? { fill } : {}) };
+      const be = d.lookup(PDFName.of("BE"));
+      const sty = be instanceof PDFDict ? be.lookup(PDFName.of("S")) : undefined;
+      const cloud = kind === "Square" && sty instanceof PDFName && sty.decodeText() === "C";
+      return { ...base, kind: kind === "Square" ? "rect" : "ellipse", a: [x0 + l, y0 + b], b: [x1 - r, y1 - t], color, width, ...look, ...(fill ? { fill } : {}), ...(cloud ? { cloud } : {}) };
     }
     case "Line": {
       const l = nums(d.lookup(PDFName.of("L")));
@@ -99,15 +102,19 @@ export function markOf(d: PDFDict, page: number): Mark | null {
     }
     case "Highlight":
     case "Underline":
-    case "StrikeOut": {
+    case "StrikeOut":
+    case "Squiggly": {
       const rects = quadRects(nums(d.lookup(PDFName.of("QuadPoints"))));
       if (!rects.length) return null;
-      const k = kind === "Highlight" ? "highlight" : kind === "Underline" ? "underline" : "strike";
+      const k = kind === "Highlight" ? "highlight" : kind === "Underline" ? "underline" : kind === "Squiggly" ? "squiggly" : "strike";
       const weight = num(d.lookup(PDFName.of(WEIGHT_KEY)));
       return { ...base, kind: k, rects, color, ...(contents ? { text: contents } : {}), ...(weight ? { weight } : {}) };
     }
     case "Text":
       return rect.length === 4 ? { ...base, kind: "note", at: [x0, y1], text: contents, color } : null;
+    case "Caret":
+      // The tip of the ^ is the top middle of its box.
+      return rect.length === 4 ? { ...base, kind: "note", caret: true, at: [(x0 + x1) / 2, y1 - 1], text: contents, color } : null;
     case "FreeText": {
       if (rect.length !== 4 || !contents.trim()) return null;
       const { size, color: c } = parseDA(text(d.lookup(PDFName.of("DA"))) || "");

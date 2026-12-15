@@ -60,6 +60,7 @@ export function moveMark(m: Mark, dx: number, dy: number): Mark {
     case "highlight":
     case "underline":
     case "strike":
+    case "squiggly":
       return { ...m, rects: m.rects.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy })) };
     case "ink":
       return { ...m, paths: m.paths.map((p) => p.map((q) => add(q, dx, dy))) };
@@ -194,6 +195,7 @@ export function markBounds(m: Mark): Rect {
     case "highlight":
     case "underline":
     case "strike":
+    case "squiggly":
       pts = m.rects.flatMap((r): Pt[] => [
         [r.x, r.y],
         [r.x + r.w, r.y + r.h],

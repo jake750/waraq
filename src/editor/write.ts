@@ -26,6 +26,7 @@ import { markArea, overlaps, smoothCurve } from "./geometry";
 import { FILL_KEY, WEIGHT_KEY } from "./annots";
 import { MID_WEIGHT, TEXT_LH, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 import { removePageText } from "./unprint";
+import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
 
 export type FontPair = { arabic: Uint8Array; latin: Uint8Array };
 /** The default fonts, plus the extra faces text boxes ask for (a missing one falls back to the default). */
@@ -92,13 +93,22 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
   switch (m.kind) {
     case "highlight":
     case "underline":
-    case "strike": {
+    case "strike":
+    case "squiggly": {
       const quads = m.rects.flatMap((r) => [r.x, r.y + r.h, r.x + r.w, r.y + r.h, r.x, r.y, r.x + r.w, r.y]);
       const bands = m.kind === "highlight" ? m.rects.map((r) => highlightBand(r, m.weight)) : m.rects;
       const bbox = bounds(bands.flatMap(rectPts), 1);
       const content =
         m.kind === "highlight"
           ? `/GS0 gs ${col(m.color)} rg ${bands.map((r) => `${f(r.x)} ${f(r.y)} ${f(r.w)} ${f(r.h)} re`).join(" ")} f`
+          : m.kind === "squiggly"
+            ? `${col(m.color)} RG 1 j ` +
+              m.rects
+                .map((r) => {
+                  const [s, ...rest] = squiggle(r, m.weight);
+                  return `${f(markupLine(r.h, m.weight) * 0.8)} w ${f(s[0])} ${f(s[1])} m ${rest.map(([x, y]) => `${f(x)} ${f(y)} l`).join(" ")} S`;
+                })
+                .join(" ")
           : `${col(m.color)} RG ` +
             m.rects
               .map((r) => {
@@ -108,7 +118,7 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
               })
               .join(" ");
       return {
-        subtype: { highlight: "Highlight", underline: "Underline", strike: "StrikeOut" }[m.kind],
+        subtype: { highlight: "Highlight", underline: "Underline", strike: "StrikeOut", squiggly: "Squiggly" }[m.kind],
         ap: { bbox, content, resources: m.kind === "highlight" ? { ExtGState: { GS0: { BM: "Multiply", ca: 1 } } } : undefined },
         entries: { QuadPoints: quads, ...(m.text ? { Contents: PDFHexString.fromText(m.text) } : {}), ...(m.weight && m.weight !== MID_WEIGHT ? { [WEIGHT_KEY]: m.weight } : {}) },
       };
@@ -138,7 +148,14 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
     case "rect":
     case "ellipse": {
       const [x0, y0, x1, y1] = [Math.min(m.a[0], m.b[0]), Math.min(m.a[1], m.b[1]), Math.max(m.a[0], m.b[0]), Math.max(m.a[1], m.b[1])];
-      const path = m.kind === "rect" ? `${f(x0)} ${f(y0)} ${f(x1 - x0)} ${f(y1 - y0)} re` : ellipsePath(x0, y0, x1, y1);
+      const cloud = m.kind === "rect" && m.cloud ? cloudCurves(x0, y0, x1, y1, cloudSize(x1 - x0, y1 - y0)) : null;
+      const path = cloud
+        ? `${f(cloud.start[0])} ${f(cloud.start[1])} m ` + cloud.curves.map((c) => c.map(([x, y]) => `${f(x)} ${f(y)}`).join(" ") + " c").join(" ") + " h"
+        : m.kind === "rect"
+          ? `${f(x0)} ${f(y0)} ${f(x1 - x0)} ${f(y1 - y0)} re`
+          : ellipsePath(x0, y0, x1, y1);
+      // A cloud's scallops stand out past the box by about half their size.
+      const out = m.width + (cloud ? cloudSize(x1 - x0, y1 - y0) * 0.7 : 0);
       const look = lookOf(m);
       const o = m.opacity ?? 1;
       const fill = Math.max(0, Math.min(1, m.fill ?? 0));
@@ -148,12 +165,17 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
       return {
         subtype: m.kind === "rect" ? "Square" : "Circle",
         ap: {
-          bbox: [x0 - m.width, y0 - m.width, x1 + m.width, y1 + m.width],
-          content: inside + look.pre + `${col(m.color)} RG ${f(m.width)} w ${path} S`,
+          bbox: [x0 - out, y0 - out, x1 + out, y1 + out],
+          content: inside + look.pre + `${col(m.color)} RG ${f(m.width)} w 1 j ${path} S`,
           resources: Object.keys(gs).length ? { ExtGState: gs } : undefined,
         },
         // RD: the box inside the Rect (the border's room), so the shape reads back at its own size.
-        entries: { ...look.entries, RD: [m.width, m.width, m.width, m.width], ...(fill ? { IC: [...m.color], [FILL_KEY]: fill } : {}) },
+        entries: {
+          ...look.entries,
+          RD: [out, out, out, out],
+          ...(fill ? { IC: [...m.color], [FILL_KEY]: fill } : {}),
+          ...(cloud ? { BE: { S: PDFName.of("C"), I: 1 } } : {}),
+        },
       };
     }
     case "line":
@@ -172,6 +194,14 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
     }
     case "note": {
       const [x, y] = m.at;
+      if (m.caret) {
+        const [a, tip, b] = caretPts(m.at);
+        return {
+          subtype: "Caret",
+          ap: { bbox: [a[0] - 1, a[1] - 1, b[0] + 1, tip[1] + 1], content: `${col(m.color)} RG 1.4 w 1 J 1 j ${f(a[0])} ${f(a[1])} m ${f(tip[0])} ${f(tip[1])} l ${f(b[0])} ${f(b[1])} l S` },
+          entries: { Contents: PDFHexString.fromText(m.text), RD: [0, 0, 0, 0] },
+        };
+      }
       const content = `${col(m.color)} rg 0.3 0.3 0.3 RG 0.6 w ${f(x)} ${f(y - 20)} 20 20 re B 0 0 0 RG 1 w ${f(x + 4)} ${f(y - 7)} m ${f(x + 16)} ${f(y - 7)} l ${f(x + 4)} ${f(y - 11)} m ${f(x + 16)} ${f(y - 11)} l ${f(x + 4)} ${f(y - 15)} m ${f(x + 12)} ${f(y - 15)} l S`;
       return {
         subtype: "Text",
