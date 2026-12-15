@@ -51,7 +51,7 @@ export function unpredict(data: Uint8Array, cols: number, bpp: number): Uint8Arr
 }
 
 /** The decoded samples of an 8-bit Flate (or unfiltered) picture, or null for a kind not handled. */
-function samples(s: PDFRawStream, w: number, channels: number): Uint8Array | null {
+export function samples(s: PDFRawStream, w: number, channels: number): Uint8Array | null {
   const f = filters(s.dict);
   if (f.some((x) => x !== "FlateDecode")) return null;
   const raw = f.length ? decodePDFRawStream(s).decode() : s.contents;
@@ -62,7 +62,7 @@ function samples(s: PDFRawStream, w: number, channels: number): Uint8Array | nul
 }
 
 /** How many colour channels a colour space has (1 grey, 3 RGB), or 0 when not handled. */
-function channelsOf(doc: PDFDocument, d: PDFDict): number {
+export function channelsOf(doc: PDFDocument, d: PDFDict): number {
   const cs = d.lookup(PDFName.of("ColorSpace"));
   if (cs instanceof PDFName) return { DeviceRGB: 3, DeviceGray: 1, CalRGB: 3, CalGray: 1 }[cs.decodeText()] ?? 0;
   if (cs instanceof PDFArray && String(cs.lookup(0)) === "/ICCBased") {

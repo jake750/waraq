@@ -76,3 +76,40 @@ test("a source that is already parsed is used as is (split parses the file once)
   expect((await PDFDocument.load(a)).getPageCount()).toBe(1);
   expect((await PDFDocument.load(b)).getPageCount()).toBe(2);
 });
+
+describe("split by contents and by size", async () => {
+  const { outlineGroups, partName, pageWeights, sizeGroups, partsUnder } = await import("../../src/tools/pages");
+  const { PDFDocument } = await import("pdf-lib");
+
+  test("a part per top-level entry, front pages first", () => {
+    expect(outlineGroups([{ page: 3, title: "One" }, { page: 6, title: "Two" }, { page: 6, title: "dup" }, { page: 99, title: "gone" }], 8)).toEqual({
+      groups: [[0, 1], [2, 3, 4], [5, 6, 7]],
+      names: ["", "One", "Two"],
+    });
+    expect(outlineGroups([], 5)).toEqual({ groups: [], names: [] });
+    expect(partName('الفصل: 1/2 "مقدمة"?', "part 1")).toBe("الفصل 1 2 مقدمة");
+    expect(partName(" ... ", "part 2")).toBe("part 2");
+  });
+
+  test("pages grouped under a size, and parts that come out bigger are halved", async () => {
+    expect(sizeGroups([40, 40, 40, 100, 10, 10], 90)).toEqual([[0, 1], [2], [3], [4, 5]]);
+    const made: number[][] = [];
+    const parts = await partsUnder([[0, 1, 2, 3], [4]], 100, async (pages) => {
+      made.push(pages);
+      return new Uint8Array(pages.length * 60);
+    });
+    expect(parts.map((p) => p.pages)).toEqual([[0], [1], [2], [3], [4]]);
+    expect(made[0]).toEqual([0, 1, 2, 3]);
+  });
+
+  test("a page with more drawn on it weighs more", async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText("hello");
+    const p2 = pdf.addPage();
+    for (let i = 0; i < 300; i++) p2.drawText(`line ${i} of a long page`, { x: 20, y: 800 - i * 2 });
+    const doc = await PDFDocument.load(await pdf.save({ useObjectStreams: false }));
+    const [a, b] = pageWeights(doc);
+    expect(a).toBeGreaterThan(200);
+    expect(b).toBeGreaterThan(a);
+  });
+});

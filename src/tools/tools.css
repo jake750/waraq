@@ -457,3 +457,10 @@
   color: var(--success);
   text-decoration: none;
 }
+
+/* Split by size: the number and its unit. */
+.split-size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}

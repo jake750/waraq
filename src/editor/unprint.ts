@@ -437,12 +437,12 @@ export function drawnObjects(src: string): { name: string | null; box: Rect | nu
 
 // ---- on a page ----
 
-const toBytes = (s: string) => {
+export const toBytes = (s: string) => {
   const b = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 255;
   return b;
 };
-const fromBytes = (b: Uint8Array) => {
+export const fromBytes = (b: Uint8Array) => {
   let s = "";
   for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
   return s;

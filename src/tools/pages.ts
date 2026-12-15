@@ -1,7 +1,7 @@
 // PDF page tools as one model: an output is a list of pages taken from source PDFs (or blank).
 // Merge, split, extract, delete, rotate, reorder and insert are all "build this list".
 
-import { PDFDocument, degrees, EncryptedPDFError } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, degrees, EncryptedPDFError, type PDFObject } from "pdf-lib";
 import { ConvertError } from "../convert/errors";
 
 export type PageSpec = { src: number; index: number; rotate: number } | { blank: [number, number] };
@@ -81,3 +81,92 @@ export async function assemble(sources: (Uint8Array | PDFDocument)[], pages: Pag
 export async function pageCount(bytes: Uint8Array): Promise<number> {
   return (await loadPdf(bytes)).getPageCount();
 }
+
+/**
+ * Parts that start at each top-level entry of the contents (`starts`: 1-based pages, any order).
+ * Pages before the first entry make a part of their own. Each part is named after its entry.
+ */
+export function outlineGroups(entries: { page: number; title: string }[], pageCount: number): { groups: number[][]; names: string[] } {
+  const firsts = new Map<number, string>();
+  for (const e of entries) if (e.page >= 1 && e.page <= pageCount && !firsts.has(e.page)) firsts.set(e.page, e.title);
+  const starts = [...firsts.keys()].sort((a, b) => a - b);
+  if (!starts.length) return { groups: [], names: [] };
+  if (starts[0] > 1) starts.unshift(1);
+  const groups = starts.map((st, i) => Array.from({ length: (starts[i + 1] ?? pageCount + 1) - st }, (_, k) => st - 1 + k));
+  return { groups, names: starts.map((st) => firsts.get(st) ?? "") };
+}
+
+/** A part's name made safe for a file name (no path or reserved characters, not too long). */
+export function partName(title: string, fallback: string): string {
+  const visible = Array.from(title, (c) => (c.charCodeAt(0) < 32 ? " " : c)).join("");
+  const s = visible.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).trim();
+  return s.replace(/[. ]+$/, "") || fallback;
+}
+
+/**
+ * Roughly how many bytes each page brings along: its content and everything its resources and
+ * annotations reach (fonts and pictures shared by pages count for each of them).
+ */
+export function pageWeights(pdf: PDFDocument): number[] {
+  return pdf.getPages().map((page) => {
+    const seen = new Set<PDFObject>();
+    let bytes = 0;
+    const walk = (o: PDFObject | undefined) => {
+      if (!o || seen.has(o)) return;
+      seen.add(o);
+      const v = o instanceof PDFRef ? pdf.context.lookup(o) : o;
+      if (!v || (v !== o && seen.has(v))) return;
+      seen.add(v);
+      if (v instanceof PDFRawStream) {
+        bytes += v.contents.length;
+        walk(v.dict);
+      } else if (v instanceof PDFStream) {
+        bytes += v.getContentsSize();
+        walk(v.dict);
+      } else if (v instanceof PDFDict) {
+        for (const [k, x] of v.entries()) if (k !== PDFName.of("Parent") && k !== PDFName.of("P")) walk(x);
+      } else if (v instanceof PDFArray) for (const x of v.asArray()) walk(x);
+    };
+    for (const key of ["Contents", "Resources", "Annots"]) walk(page.node.get(PDFName.of(key)));
+    return bytes + 200;
+  });
+}
+
+/** Consecutive pages in parts whose weights add up to at most `max` (a heavier page is a part alone). */
+export function sizeGroups(weights: number[], max: number): number[][] {
+  const groups: number[][] = [];
+  let cur: number[] = [];
+  let sum = 0;
+  weights.forEach((w, i) => {
+    if (cur.length && sum + w > max) {
+      groups.push(cur);
+      cur = [];
+      sum = 0;
+    }
+    cur.push(i);
+    sum += w;
+  });
+  if (cur.length) groups.push(cur);
+  return groups;
+}
+
+/**
+ * Makes the parts of `groups`, halving any part whose file comes out bigger than `max` bytes
+ * (a single page that is bigger stays as it is). `make` builds one part's file.
+ */
+export async function partsUnder(groups: number[][], max: number, make: (pages: number[]) => Promise<Uint8Array>): Promise<{ pages: number[]; bytes: Uint8Array }[]> {
+  const out: { pages: number[]; bytes: Uint8Array }[] = [];
+  const queue = [...groups];
+  while (queue.length) {
+    const pages = queue.shift()!;
+    const bytes = await make(pages);
+    if (bytes.length > max && pages.length > 1) {
+      const half = Math.ceil(pages.length / 2);
+      queue.unshift(pages.slice(0, half), pages.slice(half));
+      continue;
+    }
+    out.push({ pages, bytes });
+  }
+  return out;
+}
+

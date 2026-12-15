@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import type { PDFDocument } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 import {
   ArrowDown,
   ArrowLeft,
@@ -38,6 +38,8 @@ import {
   PaintBucket,
   Palette,
   GitCompareArrows,
+  Contrast,
+  Wrench,
 } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import { PAPER, nUp, pageBackground, replacePages, resizePages } from "./layout";
@@ -50,10 +52,14 @@ import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
 import { folderOf, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
 import { openPdf } from "../pdf/openPdf";
+import { renderPageImage } from "../convert/fromPdf";
+import { canvasGrayJpeg, grayscalePdf } from "./grayscale";
+import { repairPdf } from "./repair";
 import { asConvertError } from "../convert/errors";
 import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/native";
 import type { Saved } from "../convert/queue";
-import { assemble, loadPdf, splitGroups, type PageSpec, type SplitMode } from "./pages";
+import { assemble, loadPdf, outlineGroups, pageWeights, partName, partsUnder, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
+import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
 import { compressPdf, type Reencode } from "./compress";
 import { latinPrefix, numberPages, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
@@ -72,7 +78,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -129,6 +135,10 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <BackgroundTool fail={fail} />
       ) : tool === "compare" ? (
         <CompareTool fail={fail} />
+      ) : tool === "grayscale" ? (
+        <GrayscaleTool fail={fail} />
+      ) : tool === "repair" ? (
+        <RepairTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -149,6 +159,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       images: t.toolImages,
       background: t.toolBackground,
       compare: t.toolCompare,
+      grayscale: t.toolGrayscale,
+      repair: t.toolRepair,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -201,9 +213,11 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["headerFooter", t.toolHeaderFooter, t.toolHeaderFooterSub, <PanelTopBottomDashed size={ICON.md} />],
         ["watermark", t.toolWatermark, t.toolWatermarkSub, <Droplet size={ICON.md} />],
         ["background", t.toolBackground, t.toolBackgroundSub, <PaintBucket size={ICON.md} />],
+        ["grayscale", t.toolGrayscale, t.toolGrayscaleSub, <Contrast size={ICON.md} />],
         ["compare", t.toolCompare, t.toolCompareSub, <GitCompareArrows size={ICON.md} />],
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
         ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
+        ["repair", t.toolRepair, t.toolRepairSub, <Wrench size={ICON.md} />],
       ],
     ],
   ];
@@ -545,15 +559,30 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
 function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?: ToastKind): void; fail(e: unknown): void }) {
   const t = useT();
   const [src, setSrc] = useState<Source | null>(null);
-  const [mode, setMode] = useState<"each" | "every" | "ranges">("each");
+  const [mode, setMode] = useState<"each" | "every" | "ranges" | "outline" | "size">("each");
   const [n, setN] = useState(2);
   const [ranges, setRanges] = useState("");
+  const [mb, setMb] = useState(5);
+  // The file's own contents (top level), to split at each chapter.
+  const [chapters, setChapters] = useState<{ page: number; title: string }[]>([]);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   useEffect(() => () => void src?.doc.loadingTask.destroy().catch(() => {}), [src]);
+  useEffect(() => {
+    if (!src) return;
+    let live = true;
+    flattenOutline(src.doc)
+      .then((o) => live && setChapters(o.filter((i) => i.depth === 0)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [src]);
   if (!src) return <Pick label={t.choosePdf} multiple={false} onPicked={(r) => r[0] && run(async () => setSrc(await loadSource(r[0])), fail)} />;
   const m: SplitMode = mode === "each" ? { kind: "each" } : mode === "every" ? { kind: "every", n } : { kind: "ranges", text: ranges };
-  const groups = splitGroups(src.doc.numPages, m);
+  const byOutline = outlineGroups(chapters, src.doc.numPages);
+  // By size the parts are known only once they are made.
+  const groups = mode === "outline" ? (byOutline.groups.length > 1 ? byOutline.groups : null) : mode === "size" ? (mb > 0 ? [] : null) : splitGroups(src.doc.numPages, m);
   return (
     <>
       <p className="tool-file">
@@ -565,11 +594,19 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
             ["each", t.splitEach],
             ["every", t.splitEvery],
             ["ranges", t.splitRanges],
+            ["outline", byOutline.groups.length > 1 ? t.splitOutline(byOutline.groups.length) : t.splitNoOutline],
+            ["size", t.splitSize],
           ] as const
         ).map(([k, label]) => (
           <label key={k} className="radio-row">
-            <input type="radio" name="split" checked={mode === k} onChange={() => setMode(k)} />
+            <input type="radio" name="split" checked={mode === k} disabled={k === "outline" && byOutline.groups.length < 2} onChange={() => setMode(k)} />
             <span>{label}</span>
+            {k === "size" && mode === "size" && (
+              <span className="split-size">
+                <input className="num-input" type="number" min={0.5} step={0.5} value={mb} onChange={(e) => setMb(Math.max(0, Number(e.target.value) || 0))} aria-label={t.splitSizeMb} />
+                <span className="ed-muted">{t.splitSizeMb}</span>
+              </span>
+            )}
             {k === "every" && mode === "every" && (
               <input className="num-input" type="number" min={1} max={src.doc.numPages} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} />
             )}
@@ -588,8 +625,15 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
           onClick={() =>
             run(async () => {
               const out: Saved[] = [];
-              for (const [k, g] of groups!.entries())
-                out.push(await save(await assemble([src.pdf], g.map((index) => ({ src: 0, index, rotate: 0 }))), suffixName(src.name, `part ${k + 1}`), src));
+              const make = (g: number[]) => assemble([src.pdf], g.map((index) => ({ src: 0, index, rotate: 0 })));
+              if (mode === "size") {
+                const max = mb * 1024 * 1024;
+                // Grouped by an estimate a little under the limit, then any part still too big is halved.
+                const parts = await partsUnder(sizeGroups(pageWeights(src.pdf), max * 0.9), max, make);
+                for (const [k, p] of parts.entries()) out.push(await save(p.bytes, suffixName(src.name, `part ${k + 1}`), src));
+              } else
+                for (const [k, g] of groups!.entries())
+                  out.push(await save(await make(g), suffixName(src.name, mode === "outline" ? partName(byOutline.names[k], `part ${k + 1}`) : `part ${k + 1}`), src));
               setSaved(out);
               onToast(t.savedParts(out.length), undefined, "success");
             }, fail)
@@ -807,6 +851,101 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.cleanBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Grayscale ----------
+
+function GrayscaleTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [src, setSrc] = useState<Source | null>(null);
+  const [note, setNote] = useState("");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  useEffect(() => () => void src?.doc.loadingTask.destroy().catch(() => {}), [src]);
+  if (!src) return <Pick label={t.choosePdf} multiple={false} onPicked={(r) => r[0] && run(async () => setSrc(await loadSource(r[0])), fail)} />;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={src.name} /></span> · {t.pagesTotal(src.doc.numPages)}
+      </p>
+      <p className="settings-hint">{t.grayHint}</p>
+      {note && <p className="settings-hint" role="status">{note}</p>}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const r = await grayscalePdf(src.bytes, canvasGrayJpeg);
+              setNote(r.kept ? t.grayKept(r.kept) : "");
+              setSaved([await save(r.bytes, suffixName(src.name, "grayscale"), src)]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.grayBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Repair ----------
+
+/** A file pdf.js can still open, remade page by page as pictures (its text is lost). */
+async function rebuildFromPictures(bytes: Uint8Array): Promise<{ bytes: Uint8Array; pages: number } | null> {
+  const doc = await openPdf(bytes).catch(() => null);
+  if (!doc) return null;
+  try {
+    const out = await PDFDocument.create();
+    for (let i = 0; i < doc.numPages; i++) {
+      try {
+        const page = await doc.getPage(i + 1);
+        const vp = page.getViewport({ scale: 1 });
+        const img = await out.embedJpg(await renderPageImage(doc, i, "jpg", 150));
+        out.addPage([vp.width, vp.height]).drawImage(img, { x: 0, y: 0, width: vp.width, height: vp.height });
+      } catch {
+        /* a page that can't be drawn is left out */
+      }
+    }
+    return out.getPageCount() ? { bytes: await out.save(), pages: out.getPageCount() } : null;
+  } finally {
+    await doc.loadingTask.destroy().catch(() => {});
+  }
+}
+
+function RepairTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [note, setNote] = useState("");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{t.repairHint}</p>
+      {note && <p className="settings-hint" role="status">{note}</p>}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const r = await repairPdf(await readDocument(file.ref), rebuildFromPictures);
+              setNote(t.repairHow[r.how](r.pages));
+              setSaved([await saveOutput(r.bytes, suffixName(file.name, "repaired"), folderOf(file.ref), "application/pdf")]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.repairBtn}
         </button>
       </div>
     </>
