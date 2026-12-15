@@ -1566,6 +1566,12 @@ kbd {
 .reflow-bar .icon-btn {
   color: inherit;
 }
+/* The bar sits on the page's own paper, not the app's surface: in the dark theme the app's
+   surface behind the page's ink would hide the label. */
+.reflow-bar .btn {
+  background: transparent;
+  border-color: color-mix(in srgb, currentcolor 30%, transparent);
+}
 .reflow-spacer {
   flex: 1;
 }
@@ -1672,7 +1678,7 @@ kbd {
   display: grid;
   gap: var(--sp-3);
 }
-.sig-item {
+.sig-list .sig-item {
   display: flex;
   align-items: flex-start;
   gap: var(--sp-2);
