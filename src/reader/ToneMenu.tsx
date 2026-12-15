@@ -48,6 +48,7 @@ export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, secret,
     ["day", t.toneDay, false],
     ["night", t.night, nightOpts],
     ["sepia", t.sepia, sepiaOpts(sepiaLevel)],
+    ["contrast", t.toneContrast, { level: 1, warm: false, sepia: true, contrast: true }],
   ];
   const levels: [0 | 1 | 2, string][] = [
     [0, t.nightDim],

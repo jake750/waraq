@@ -46,6 +46,11 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
   override fun load(webView: WebView) {
     super.load(webView)
     page = webView
+    // The WebView never zooms the whole app (some tablets ignore the page's viewport setting and
+    // stayed zoomed, blurred and stuck): the reader and editor zoom pages themselves.
+    webView.settings.setSupportZoom(false)
+    webView.settings.builtInZoomControls = false
+    webView.settings.displayZoomControls = false
   }
 
   /** MainActivity has queued the intent's files (IncomingFiles) before this runs. */

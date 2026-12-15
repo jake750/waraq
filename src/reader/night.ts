@@ -8,7 +8,7 @@
  * Sepia (`sepia: true`): `level` is the warmth (0 light, 1 medium, 2 deep); `warm` is ignored.
  * Secret ink (`sepia` and `secret`): the hidden tone, cream paper and burnt-brown ink (secretInk.ts).
  */
-export type NightOptions = { level: 0 | 1 | 2; warm: boolean; sepia?: boolean; secret?: boolean };
+export type NightOptions = { level: 0 | 1 | 2; warm: boolean; sepia?: boolean; secret?: boolean; contrast?: boolean };
 export const DEFAULT_NIGHT: NightOptions = { level: 1, warm: false };
 
 /** Sepia paper and ink per warmth level (cream on soft brown, never pure black on white). */
@@ -26,8 +26,11 @@ const SEPIA_INK = [
 const SECRET_PAPER = [247, 234, 204];
 const SECRET_INK = [104, 50, 16];
 /** Paper and ink of a sepia-family tone (sepia at its warmth, or the secret ink). */
+/** High contrast (`sepia` and `contrast`): yellow ink on black paper, for low vision. */
+const CONTRAST_PAPER = [0, 0, 0];
+const CONTRAST_INK = [255, 214, 0];
 const sepiaPair = (o: NightOptions): [number[], number[]] =>
-  o.secret ? [SECRET_PAPER, SECRET_INK] : [SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1], SEPIA_INK[o.level] ?? SEPIA_INK[1]];
+  o.contrast ? [CONTRAST_PAPER, CONTRAST_INK] : o.secret ? [SECRET_PAPER, SECRET_INK] : [SEPIA_PAPER[o.level] ?? SEPIA_PAPER[1], SEPIA_INK[o.level] ?? SEPIA_INK[1]];
 /** How strongly photos take the sepia paper colour (multiplied), so they sit in the page. */
 const PHOTO_WARM = [0.35, 0.5, 0.65];
 
@@ -58,7 +61,7 @@ export function toneColours(o: NightOptions | false): { paper: string; ink: stri
 const luts = new Map<string, Uint8ClampedArray[]>();
 /** Per-channel tables: a flipped channel value (0..255) → the final value, squeezed into PAPER..INK. */
 export function nightLut(o: NightOptions = DEFAULT_NIGHT): Uint8ClampedArray[] {
-  const key = o.secret ? "x" : o.sepia ? `s${o.level}` : `${o.level}${o.warm ? "w" : ""}`;
+  const key = o.contrast ? "c" : o.secret ? "x" : o.sepia ? `s${o.level}` : `${o.level}${o.warm ? "w" : ""}`;
   let lut = luts.get(key);
   if (!lut) {
     if (o.sepia) {

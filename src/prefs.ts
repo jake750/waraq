@@ -73,7 +73,7 @@ export function saveDocView(key: string, v: DocView) {
 
 // Reader: the page tone (kept across documents and restarts) and how night pages look.
 // "auto" follows the app: night pages while the app is dark. `sepiaLevel` is the sepia warmth.
-export type PageTone = "day" | "night" | "sepia" | "auto";
+export type PageTone = "day" | "night" | "sepia" | "contrast" | "auto";
 export type NightPrefs = { tone: PageTone; level: 0 | 1 | 2; warm: boolean; sepiaLevel: 0 | 1 | 2 };
 export function loadNightPrefs(): NightPrefs {
   let v: Partial<NightPrefs> = {};
@@ -82,7 +82,7 @@ export function loadNightPrefs(): NightPrefs {
   } catch {
     /* a damaged value: the defaults */
   }
-  const tone = (["day", "night", "sepia", "auto"] as const).find((t) => t === v.tone) ?? "day";
+  const tone = (["day", "night", "sepia", "contrast", "auto"] as const).find((t) => t === v.tone) ?? "day";
   const level = v.level === 0 || v.level === 2 ? v.level : 1;
   const sepiaLevel = v.sepiaLevel === 0 || v.sepiaLevel === 2 ? v.sepiaLevel : 1;
   return { tone, level, warm: v.warm === true, sepiaLevel };

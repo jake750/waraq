@@ -10,6 +10,7 @@ import {
   Moon,
   SunMoon,
   Coffee,
+  Contrast,
   PenLine,
   PanelLeft,
   Proportions,
@@ -142,14 +143,16 @@ export default function Reader(p: Props) {
           ? { level, warm }
           : shown === "sepia"
             ? { level: sepiaLevel, warm: false, sepia: true }
-            : false,
+            : shown === "contrast"
+              ? { level: 1, warm: false, sepia: true, contrast: true }
+              : false,
     [secret, shown, level, warm, sepiaLevel],
   );
-  const toneClass = night ? (night.secret ? " sepia secret" : night.sepia ? " sepia" : " night") : "";
+  const toneClass = night ? (night.contrast ? " night contrast" : night.secret ? " sepia secret" : night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [jumpOpen, setJumpOpen] = useState(false);
-  const toneLabel = secret ? t.secretInk : tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : t.toneDay;
+  const toneLabel = secret ? t.secretInk : tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : tone === "contrast" ? t.toneContrast : t.toneDay;
   const [full, setFullNow] = useState(false);
   // Going full screen: the bars slide away first, then the layout changes (they come back by
   // themselves: motion.css animates a bar that reappears).
@@ -839,6 +842,8 @@ export default function Reader(p: Props) {
                   <Flame size={ICON.md} />
                 ) : tone === "sepia" ? (
                   <Coffee size={ICON.md} />
+                ) : tone === "contrast" ? (
+                  <Contrast size={ICON.md} />
                 ) : tone === "auto" ? (
                   <SunMoon size={ICON.md} />
                 ) : tone === "night" ? (

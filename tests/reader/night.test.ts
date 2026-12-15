@@ -306,3 +306,10 @@ describe("toneColours", () => {
     expect(toneColours(false).paper).toBe("rgb(255, 255, 255)");
   });
 });
+
+test("high contrast turns white paper black and black ink yellow", async () => {
+  const { nightLut } = await import("../../src/reader/night");
+  const [r, g, b] = nightLut({ level: 1, warm: false, sepia: true, contrast: true });
+  expect([r[255], g[255], b[255]]).toEqual([0, 0, 0]);
+  expect([r[0], g[0], b[0]]).toEqual([255, 214, 0]);
+});
