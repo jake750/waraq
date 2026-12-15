@@ -1,11 +1,15 @@
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
 
-export type MoreItem = { label: string; icon: LucideIcon; run(): void };
+/** `group`: items of one group sit together, a line between groups. `keys`: its shortcut, shown at the end (desktop). */
+export type MoreItem = { label: string; icon: LucideIcon; run(): void; group?: number; keys?: string };
 
-/** Phones: the reader bar's less used actions (full screen, share, convert) under one ⋯ button. */
+/**
+ * The reader bar's less used actions under one ⋯ button: a list of rows (icon, label, shortcut) in
+ * groups, as menus are everywhere else. On phones it rises from the bottom as a sheet.
+ */
 export default function MoreMenu({ items, onClose }: { items: MoreItem[]; onClose(): void }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
@@ -35,19 +39,26 @@ export default function MoreMenu({ items, onClose }: { items: MoreItem[]; onClos
     <>
       <div className="tone-scrim" onClick={onClose} />
       <div ref={ref} className="tone-menu more-menu" role="menu" aria-label={t.moreActions} onKeyDown={onItemsKey}>
-        {items.map(({ label, icon: Icon, run }) => (
-          <button
-            key={label}
-            role="menuitem"
-            className="tone-item"
-            onClick={() => {
-              onClose();
-              run();
-            }}
-          >
-            <Icon size={ICON.md} aria-hidden />
-            <span>{label}</span>
-          </button>
+        {items.map(({ label, icon: Icon, run, group, keys }, i) => (
+          <Fragment key={label}>
+            {i > 0 && group !== items[i - 1].group && <div className="more-sep" role="separator" />}
+            <button
+              role="menuitem"
+              className="more-item"
+              onClick={() => {
+                onClose();
+                run();
+              }}
+            >
+              <Icon size={ICON.md} aria-hidden />
+              <span className="more-label">{label}</span>
+              {keys && (
+                <kbd className="more-keys" dir="ltr">
+                  {keys}
+                </kbd>
+              )}
+            </button>
+          </Fragment>
         ))}
       </div>
     </>

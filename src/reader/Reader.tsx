@@ -17,12 +17,13 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart, MessageSquareOff } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import Snapshot from "./SnapLayer";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
 import { haptic } from "../ui/haptic";
+import { isMac } from "../platform";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
 import { detectRtl } from "../text/arabic";
@@ -759,22 +760,21 @@ export default function Reader(p: Props) {
   // screens show them as buttons, .fold-md); printing lives there on every screen.
   const folded = window.matchMedia?.("(max-width: 1023px)").matches ?? false;
   const marked = !!p.bookmarks?.has(current);
+  // Groups: this page, how it reads, paper, the file. Shortcuts show where there is a keyboard.
+  const mod = isMac() ? "⌘" : "Ctrl+";
+  const kb = (k: string) => (folded ? undefined : k);
   const more: MoreItem[] = [
-    ...(onBookmark ? [{ label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current) }] : []),
-    ...(p.onReadAloud ? [{ label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
-    { label: t.reflowOpen, icon: TextAlignStart, run: () => setReflow(true) },
-    { label: t.rotateView, icon: RotateCw, run: rotateView },
-    ...(p.onSnapshot ? [{ label: t.snapshot, icon: Camera, run: () => setSnap(true) }] : []),
-    ...(view !== "single" ? [{ label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
-    ...(p.onPrint ? [{ label: t.print, icon: Printer, run: () => p.onPrint!() }] : []),
-    ...(p.onPrint && p.printClean ? [{ label: t.printNoComments, icon: Printer, run: () => p.onPrint!({ comments: false }) }] : []),
-    ...(folded
-      ? [
-          { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },
-          ...(p.onShare ? [{ label: t.share, icon: Share2, run: p.onShare }] : []),
-          ...(p.onConvert ? [{ label: t.convertThis, icon: FileOutput, run: p.onConvert }] : []),
-        ]
-      : []),
+    ...(onBookmark ? [{ group: 1, label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current), keys: kb(`${mod}D`) }] : []),
+    ...(p.onSnapshot ? [{ group: 1, label: t.snapshot, icon: Camera, run: () => setSnap(true) }] : []),
+    { group: 2, label: t.reflowOpen, icon: TextAlignStart, run: () => setReflow(true) },
+    ...(p.onReadAloud ? [{ group: 2, label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
+    ...(view !== "single" ? [{ group: 2, label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
+    { group: 2, label: t.rotateView, icon: RotateCw, run: rotateView },
+    ...(folded ? [{ group: 2, label: t.fullscreen, icon: Maximize, run: () => setFull(true) }] : []),
+    ...(p.onPrint ? [{ group: 3, label: t.print, icon: Printer, run: () => p.onPrint!(), keys: kb(`${mod}P`) }] : []),
+    ...(p.onPrint && p.printClean ? [{ group: 3, label: t.printNoComments, icon: MessageSquareOff, run: () => p.onPrint!({ comments: false }) }] : []),
+    ...(folded && p.onShare ? [{ group: 4, label: t.share, icon: Share2, run: p.onShare }] : []),
+    ...(folded && p.onConvert ? [{ group: 4, label: t.convertThis, icon: FileOutput, run: p.onConvert }] : []),
   ];
 
   return (
