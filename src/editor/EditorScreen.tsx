@@ -39,6 +39,8 @@ import {
   Link2,
   MessageSquareQuote,
   Ruler,
+  Pentagon,
+  Waypoints,
   TextCursorInput,
   RectangleEllipsis,
   Paperclip,
@@ -67,7 +69,7 @@ import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
 import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
-import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit } from "./marks";
+import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
 import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { MEMORY_KEY, quickFill, remember, type FormMemory } from "./formMemory";
@@ -141,6 +143,8 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   callout: COLORS.black,
   measure: COLORS.blue,
   field: [0.45, 0.3, 0.8],
+  polygon: COLORS.red,
+  polyline: COLORS.red,
   ink: COLORS.blue,
   marker: COLORS.yellow,
   eraser: COLORS.black,
@@ -241,6 +245,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const attachInput = useRef<HTMLInputElement>(null);
   // The measure tool's unit: centimetres unless the app speaks English in the US.
   const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
+  const [measureKind, setMeasureKind] = useState<MeasureKind>("distance");
   const [saveAsk, setSaveAsk] = useState(false);
   const [flatten, setFlatten] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -737,6 +742,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["link", <Link2 size={ICON.md} />, t.edLink],
     ["field", <RectangleEllipsis size={ICON.md} />, t.edField],
     ["ellipse", <Circle size={ICON.md} />, t.edEllipse],
+    ["polygon", <Pentagon size={ICON.md} />, t.edPolygon],
+    ["polyline", <Waypoints size={ICON.md} />, t.edPolyline],
     ["line", <Minus size={ICON.md} />, t.edLine],
     ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow],
     ["text", <Type size={ICON.md} />, t.edText],
@@ -1088,9 +1095,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
       <div className="ed-body">
-        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "field" || tool === "callout" || tool === "measure" || FILL_TOOLS.includes(tool)) && (
+        {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "field" || tool === "callout" || tool === "measure" || tool === "polygon" || tool === "polyline" || FILL_TOOLS.includes(tool)) && (
           <div key={tool} className={(tool === "redact" && doc) || tool === "measure" ? "ed-hint has-find" : "ed-hint"} role="status">
-            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "field" ? t.edFieldHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? t.edMeasureHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
+            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "field" ? t.edFieldHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? (measureKind === "distance" ? t.edMeasureHint : t.edPolyHint) : tool === "polygon" || tool === "polyline" ? t.edPolyHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
             {tool === "redact" && doc && (
               <form
                 className="ed-find"
@@ -1109,6 +1116,15 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               </form>
             )}
             {tool === "measure" && (
+              <div className="segmented ed-units" role="group" aria-label={t.edMeasureWhat}>
+                {(["distance", "perimeter", "area"] as const).map((k) => (
+                  <button key={k} type="button" aria-pressed={measureKind === k} onClick={() => setMeasureKind(k)}>
+                    {t.edMeasureKinds[k]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tool === "measure" && (
               <div className="segmented ed-units" role="group" aria-label={t.edMeasureUnit}>
                 {(["cm", "mm", "in"] as const).map((u) => (
                   <button key={u} type="button" aria-pressed={unit === u} onClick={() => setUnit(u)}>
@@ -1125,6 +1141,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             sizes.map((s, i) => (
               <EditorPage
                 unit={unit}
+                measureKind={measureKind}
                 onSaveFile={(name, bytes) =>
                   saveOutput(bytes, name, folderOf(src.ref), "application/octet-stream").then(
                     (s) => onToast(t.savedAs(s.name)),

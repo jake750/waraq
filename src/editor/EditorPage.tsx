@@ -7,7 +7,7 @@ import Presence, { EXIT_MS } from "../ui/Presence";
 import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
-import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, measureLabel, type Mark, type NoteStatus, type Unit, type Pt, type Rect, type Reply, type Rgb } from "./marks";
+import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, measureLabel, polyLabel, type MeasureKind, type Mark, type NoteStatus, type Unit, type Pt, type Rect, type Reply, type Rgb } from "./marks";
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { ICON } from "../shell/icons";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
@@ -18,7 +18,7 @@ import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | FillKind;
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | "polygon" | "polyline" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
 export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
 export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike", "squiggly"];
@@ -53,8 +53,9 @@ type Props = {
   textSize: number;
   /** Saves a file attached to a note. */
   onSaveFile?(name: string, bytes: Uint8Array): void;
-  /** The measure tool's unit. */
+  /** The measure tool's unit, and what it measures (a distance, the length along a polyline, an area). */
   unit: Unit;
+  measureKind?: MeasureKind;
   selected: string | null;
   editing: string | null;
   layout(index: number): Promise<PageLayout>;
@@ -191,6 +192,44 @@ function EditorPage(p: Props) {
     const el = host.current!;
     return watchNear(el, "800px 0px", setVisible);
   }, []);
+
+  // Polygons, polylines and the area and length measures are drawn a corner per tap.
+  const polyTool = p.tool === "polygon" || p.tool === "polyline" || (p.tool === "measure" && !!p.measureKind && p.measureKind !== "distance");
+  const polyClosed = p.tool === "polygon" || (p.tool === "measure" && p.measureKind === "area");
+  const [poly, setPoly] = useState<{ pts: Pt[]; hover: Pt | null } | null>(null);
+  useEffect(() => setPoly(null), [p.tool, p.measureKind]);
+  const finishPoly = (pts: Pt[], closed: boolean) => {
+    setPoly(null);
+    if (pts.length < 2) return;
+    const id = newId();
+    const measure = p.tool === "measure";
+    p.onAdd({ id, page: p.index, kind: "ink", paths: [pts], poly: closed && pts.length > 2 ? "closed" : "open", color: p.color, width: measure ? 1 : p.stroke, ...(measure ? { measure: p.unit } : {}) });
+    p.onSelect(id);
+  };
+  const addCorner = (at: Pt) => {
+    const pts = poly?.pts ?? [];
+    const near = (q: Pt) => Math.hypot(q[0] - at[0], q[1] - at[1]) * p.scale < 14;
+    if (polyClosed && pts.length >= 3 && near(pts[0])) return finishPoly(pts, true);
+    if (pts.length >= 2 && near(pts[pts.length - 1])) return finishPoly(pts, polyClosed);
+    setPoly({ pts: [...pts, at], hover: null });
+  };
+  // Enter finishes the shape, Escape drops it.
+  const polyKeys = useRef<(e: KeyboardEvent) => void>(() => {});
+  polyKeys.current = (e) => {
+    if (!poly) return;
+    if (e.key === "Escape") setPoly(null);
+    else if (e.key === "Enter") finishPoly(poly.pts, polyClosed);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const drawingPoly = !!poly;
+  useEffect(() => {
+    if (!drawingPoly) return;
+    const on = (e: KeyboardEvent) => polyKeys.current(e);
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [drawingPoly]);
 
   // With a text tool in hand, read the text of the pages on screen ahead of the first drag.
   const textTool = TEXT_TOOLS.includes(p.tool);
@@ -397,6 +436,11 @@ function EditorPage(p: Props) {
       p.onEdit(id);
       return;
     }
+    if (polyTool) {
+      e.preventDefault();
+      addCorner(at);
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     gesture.current = { start: at, screen: [e.clientX, e.clientY], pts: [at] };
     if (FREEHAND.includes(p.tool)) setDraft({ kind: "ink", pts: [at] });
@@ -421,6 +465,7 @@ function EditorPage(p: Props) {
       const hit = paragraphAt(paras, toPdf(e));
       if (hit !== hover) setHover(hit);
     }
+    if (poly && vp) setPoly({ ...poly, hover: toPdf(e) });
     if (!g || !vp) return;
     const at = toPdf(e);
     g.last = at;
@@ -746,6 +791,25 @@ function EditorPage(p: Props) {
         box = screenBox(m.rects.flatMap(rectPts));
         break;
       case "ink": {
+        if (m.poly) {
+          const v = m.paths[0].map(toView);
+          const d = `M${v.map((q) => q.join(" ")).join(" L")}${m.poly === "closed" ? " Z" : ""}`;
+          const r = markBounds(m);
+          const [mx, my] = toView([r.x + r.w / 2, r.y + r.h / 2]);
+          body = (
+            <>
+              <path d={d} className="hit" />
+              <path d={d} fill="none" stroke={c} strokeWidth={sw(m.width)} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} opacity={m.opacity} />
+              {m.measure && (
+                <text className="ed-measure" x={mx} y={my + 3 * p.scale} fill={c} fontSize={9 * p.scale} textAnchor="middle" direction="ltr">
+                  {polyLabel(m.paths[0], m.poly === "closed", m.measure)}
+                </text>
+              )}
+            </>
+          );
+          box = screenBox(m.paths[0]);
+          break;
+        }
         const d = m.paths.map((path) => svgStroke(path, toView)).join(" ");
         body = (
           <>
@@ -1029,6 +1093,25 @@ function EditorPage(p: Props) {
             )}
             {draft?.kind === "live" && draft.gx != null && <line className="guide" x1={draft.gx} x2={draft.gx} y1={0} y2={h} />}
             {draft?.kind === "live" && draft.gy != null && <line className="guide" x1={0} x2={w} y1={draft.gy} y2={draft.gy} />}
+            {poly &&
+              (() => {
+                const v = [...poly.pts, ...(poly.hover ? [poly.hover] : [])].map(toView);
+                const first = v[0];
+                return (
+                  <g className="ed-poly-draft">
+                    <polyline points={v.map((q) => q.join(",")).join(" ")} fill="none" stroke={css(p.color)} strokeWidth={sw(p.tool === "measure" ? 1 : p.stroke)} strokeLinejoin="round" />
+                    {poly.pts.map((q, i) => {
+                      const [x, y] = toView(q);
+                      return <circle key={i} cx={x} cy={y} r={i === 0 && polyClosed ? 6 : 3} fill={i === 0 && polyClosed ? "none" : css(p.color)} stroke={css(p.color)} />;
+                    })}
+                    {p.tool === "measure" && poly.pts.length + (poly.hover ? 1 : 0) >= 2 && (
+                      <text className="ed-measure" x={first[0]} y={first[1] - 8} fill={css(p.color)} fontSize={11} direction="ltr">
+                        {polyLabel([...poly.pts, ...(poly.hover ? [poly.hover] : [])], polyClosed, p.unit)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })()}
             {draft?.kind === "marquee" &&
               (() => {
                 const s = screenBox([draft.a, draft.b]);

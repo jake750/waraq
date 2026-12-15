@@ -19,7 +19,11 @@ export type Mark = Base &
   (
     /** `weight`: one of the stroke sizes (thin, middle, thick); missing = the middle. */
     | { kind: "highlight" | "underline" | "strike" | "squiggly"; rects: Rect[]; color: Rgb; text?: string; weight?: number }
-    | ({ kind: "ink"; paths: Pt[][]; color: Rgb; width: number } & Look)
+    /**
+     * `poly`: straight sides through the points (a polygon when "closed", a polyline when "open"),
+     * written as a Polygon or PolyLine annotation; with `measure`, its area or length is written on it.
+     */
+    | ({ kind: "ink"; paths: Pt[][]; color: Rgb; width: number; poly?: "open" | "closed"; measure?: Unit } & Look)
     /**
      * `redact` (rect only): a redaction box; on saving, what is under it is removed from the file.
      * `cloud` (rect only): a scalloped edge, the reviewer's cloud around a passage.
@@ -66,9 +70,42 @@ export type MarkKind = Mark["kind"];
 
 /** Units of the measure tool. */
 export type Unit = "cm" | "mm" | "in";
+/** What the measure tool measures. */
+export type MeasureKind = "distance" | "perimeter" | "area";
 /** A distance in page points (1/72 inch) as a label: "12.3 cm", "123 mm", "4.85 in". */
 export function measureLabel(a: Pt, b: Pt, unit: Unit): string {
-  const inches = Math.hypot(b[0] - a[0], b[1] - a[1]) / 72;
+  return lengthLabel(Math.hypot(b[0] - a[0], b[1] - a[1]), unit);
+}
+
+/** The length of straight sides through `pts` (back to the first point when `closed`). */
+export function polyLength(pts: Pt[], closed: boolean): number {
+  let len = 0;
+  const n = pts.length;
+  for (let i = 1; i < n + (closed && n > 2 ? 1 : 0); i++) len += Math.hypot(pts[i % n][0] - pts[i - 1][0], pts[i % n][1] - pts[i - 1][1]);
+  return len;
+}
+
+/** The area inside a polygon (shoelace formula), in square points. */
+export function polyArea(pts: Pt[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [p, q] = [pts[i], pts[(i + 1) % pts.length]];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(a) / 2;
+}
+
+/** What a measured polygon or polyline says: its area ("12.3 cm²"), or the length along it. */
+export function polyLabel(pts: Pt[], closed: boolean, unit: Unit): string {
+  if (!closed) return lengthLabel(polyLength(pts, false), unit);
+  const sqIn = polyArea(pts) / (72 * 72);
+  if (unit === "in") return `${sqIn.toFixed(2)} in²`;
+  if (unit === "mm") return `${Math.round(sqIn * 645.16)} mm²`;
+  return `${(sqIn * 6.4516).toFixed(1)} cm²`;
+}
+
+function lengthLabel(points: number, unit: Unit): string {
+  const inches = points / 72;
   if (unit === "in") return `${inches.toFixed(2)} in`;
   if (unit === "mm") return `${Math.round(inches * 25.4)} mm`;
   return `${(inches * 2.54).toFixed(1)} cm`;

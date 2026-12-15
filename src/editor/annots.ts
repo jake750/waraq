@@ -113,6 +113,17 @@ export function markOf(d: PDFDict, page: number): Mark | null {
       });
       return paths.some((p) => p.length) ? { ...base, kind: "ink", paths: paths.filter((p) => p.length), color, width, ...look } : null;
     }
+    case "Polygon":
+    case "PolyLine": {
+      const n = nums(d.lookup(PDFName.of("Vertices")));
+      const pts: Pt[] = [];
+      for (let i = 0; i + 1 < n.length; i += 2) pts.push([n[i], n[i + 1]]);
+      if (pts.length < 2) return null;
+      const unit = d.lookup(PDFName.of(MEASURE_KEY));
+      const u = unit instanceof PDFName ? unit.decodeText() : "";
+      const measure = u === "cm" || u === "mm" || u === "in" ? u : undefined;
+      return { ...base, kind: "ink", paths: [pts], poly: kind === "Polygon" ? "closed" : "open", color, width, ...look, ...(measure ? { measure } : {}) };
+    }
     case "Highlight":
     case "Underline":
     case "StrikeOut":

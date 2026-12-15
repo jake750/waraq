@@ -27,6 +27,7 @@ export function kindLabel(t: Strings, m: Mark): string {
   if (m.kind === "rect" && m.cloud) return t.edCloudKind;
   if (m.kind === "rect" && m.link) return t.edLink;
   if (m.kind === "rect" && m.field) return t.edFieldKinds[m.field.kind];
+  if (m.kind === "ink" && m.poly) return m.measure ? t.edMeasure : m.poly === "closed" ? t.edPolygon : t.edPolyline;
   if (m.kind === "note" && m.caret) return t.edCaretKind;
   if (m.kind === "note" && m.file) return t.edAttachKind;
   return t.edKinds[m.kind];

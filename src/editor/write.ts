@@ -23,9 +23,9 @@ import {
 } from "pdf-lib";
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
-import { markArea, overlaps, smoothCurve } from "./geometry";
+import { markArea, markBounds, overlaps, smoothCurve } from "./geometry";
 import { FILL_KEY, MEASURE_KEY, WEIGHT_KEY } from "./annots";
-import { MID_WEIGHT, STATE_NAMES, measureLabel, TEXT_LH, newId, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { MID_WEIGHT, STATE_NAMES, measureLabel, polyLabel, TEXT_LH, newId, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 import { removePageText } from "./unprint";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
 
@@ -127,6 +127,33 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
     case "ink": {
       const pts = m.paths.flat();
       const look = lookOf(m);
+      if (m.poly) {
+        // Straight sides; a measured one has its area or length written at its middle.
+        const closed = m.poly === "closed";
+        const v = m.paths[0];
+        const sides = `${v.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? "l" : "m"}`).join(" ")}${closed ? " h" : ""} S`;
+        const label = m.measure ? polyLabel(v, closed, m.measure) : "";
+        const b = markBounds(m);
+        const [mx, my] = [b.x + b.w / 2, b.y + b.h / 2];
+        const tw = label.length * 9 * 0.52;
+        const text = label
+          ? ` [] 0 d 1 1 1 rg ${f(mx - tw / 2 - 2)} ${f(my - 4)} ${f(tw + 4)} 11 re f BT /Helv 9 Tf ${col(m.color)} rg ${f(mx - tw / 2)} ${f(my - 1.5)} Td (${label}) Tj ET`
+          : "";
+        const gs = look.gs ? { ExtGState: look.gs } : {};
+        return {
+          subtype: closed ? "Polygon" : "PolyLine",
+          ap: {
+            bbox: bounds([...v, [mx - tw / 2 - 4, my - 6], [mx + tw / 2 + 4, my + 9]], Math.max(4, m.width * 2)),
+            content: look.pre + `${col(m.color)} RG ${f(m.width)} w 1 J 1 j ${sides}${text}`,
+            resources: { ...gs, ...(label ? { Font: { Helv: { Type: "Font", Subtype: "Type1", BaseFont: "Helvetica", Encoding: "WinAnsiEncoding" } } } : {}) },
+          },
+          entries: {
+            Vertices: v.flat(),
+            ...look.entries,
+            ...(label ? { IT: PDFName.of(closed ? "PolygonDimension" : "PolyLineDimension"), Contents: PDFHexString.fromText(label), [MEASURE_KEY]: PDFName.of(m.measure!) } : {}),
+          },
+        };
+      }
       const content =
         look.pre +
         `${col(m.color)} RG ${f(m.width)} w 1 J 1 j ` +

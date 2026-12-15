@@ -150,3 +150,21 @@ test("pdf.js sees the attached file (its contents it leaves to other apps)", asy
   const [a] = await (await doc.getPage(1)).getAnnotations();
   expect(a.file.filename).toBe("prices.txt");
 });
+
+test("polygons and polylines (measured or not) are written with straight sides and read back", async () => {
+  const pts: [number, number][] = [[100, 100], [244, 100], [244, 172]];
+  const marks: Mark[] = [
+    { id: "pg", page: 0, kind: "ink", paths: [pts], poly: "closed", color: [1, 0, 0], width: 1, measure: "cm" },
+    { id: "pl", page: 0, kind: "ink", paths: [pts.map(([x, y]) => [x, y + 300] as [number, number])], poly: "open", color: [0, 0, 1], width: 3 },
+  ];
+  const out = await writeMarks(await blank(), marks, fonts, { flatten: false });
+  const pdf = await PDFDocument.load(out);
+  const subs = (pdf.getPage(0).node.Annots()?.asArray() ?? []).map((r) => (pdf.context.lookup(r) as never as { get(n: PDFName): PDFName }).get(PDFName.of("Subtype")).decodeText());
+  expect(subs.sort()).toEqual(["PolyLine", "Polygon"]);
+  const back = (await importAnnots(out)).marks;
+  const pg = back.find((m) => m.kind === "ink" && m.poly === "closed");
+  const pl = back.find((m) => m.kind === "ink" && m.poly === "open");
+  expect(pg).toMatchObject({ paths: [pts], measure: "cm" });
+  expect(pl).toMatchObject({ width: 3 });
+  expect(pl && "measure" in pl).toBe(false);
+});
