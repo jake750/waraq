@@ -47,6 +47,9 @@ import {
   Wrench,
   Signature,
   FileKey,
+  Accessibility,
+  CircleCheck,
+  CircleAlert,
 } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import { PAPER, nUp, pageBackground, replacePages, resizePages } from "./layout";
@@ -61,6 +64,8 @@ import { folderOf, pickCertificate, readDocument, resolveName, suffixName, type 
 import { hasSignatures } from "../sign/verify";
 import type { SignErrorCode } from "../sign/sign";
 import { openPdf } from "../pdf/openPdf";
+import { checkAccessibility, fixAccessibility, type A11yResult } from "./accessibility";
+import { detectRtl } from "../text/arabic";
 import { renderPageImage, renderPagePixels } from "../convert/fromPdf";
 import { cleanPage, cleanedPdf, type CleanPage, type Pixels, type ScanMode } from "./scanClean";
 import { canvasGrayJpeg, grayscalePdf } from "./grayscale";
@@ -89,7 +94,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair" | "outline" | "scan" | "sign";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair" | "outline" | "scan" | "sign" | "a11y";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -156,6 +161,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <ScanTool fail={fail} />
       ) : tool === "sign" ? (
         <SignTool fail={fail} />
+      ) : tool === "a11y" ? (
+        <A11yTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -181,6 +188,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       outline: t.toolOutline,
       scan: t.toolScan,
       sign: t.toolSign,
+      a11y: t.toolA11y,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -240,6 +248,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
         ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
         ["sign", t.toolSign, t.toolSignSub, <Signature size={ICON.md} />],
+        ["a11y", t.toolA11y, t.toolA11ySub, <Accessibility size={ICON.md} />],
         ["repair", t.toolRepair, t.toolRepairSub, <Wrench size={ICON.md} />],
       ],
     ],
@@ -1189,6 +1198,93 @@ function RepairTool({ fail }: { fail(e: unknown): void }) {
         >
           {busy ? t.working : t.repairBtn}
         </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Accessibility ----------
+
+function A11yTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [report, setReport] = useState<{ results: A11yResult[]; lang: string } | null>(null);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  const check = (f: { ref: DocRef; name: string }) =>
+    run(async () => {
+      setReport(null);
+      setSaved([]);
+      const bytes = await readDocument(f.ref);
+      // Scanned pages and the language come from the text pdf.js finds (the first 300 pages).
+      const doc = await openPdf(bytes.slice());
+      let textless = 0;
+      let sample = "";
+      const pages = Math.min(doc.numPages, 300);
+      try {
+        for (let n = 1; n <= pages; n++) {
+          const tc = await (await doc.getPage(n)).getTextContent();
+          const s = tc.items.map((it) => ("str" in it ? it.str : "")).join("");
+          if (s.replace(/\s/g, "").length < 20) textless++;
+          if (sample.length < 2000) sample += s;
+        }
+      } finally {
+        doc.loadingTask.destroy().catch(() => {});
+      }
+      const results = await checkAccessibility(bytes, { pages, textless });
+      setReport({ results, lang: detectRtl(sample) ? "ar" : "en" });
+    }, fail);
+  if (!file)
+    return (
+      <Pick
+        label={t.choosePdf}
+        multiple={false}
+        onPicked={async (r) => {
+          if (!r[0]) return;
+          const f = { ref: r[0], name: await resolveName(r[0]) };
+          setFile(f);
+          check(f);
+        }}
+      />
+    );
+  const fixable = report?.results.some((r) => !r.ok && r.fixable);
+  const rest = report?.results.some((r) => !r.ok && !r.fixable);
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{t.a11yHint}</p>
+      {busy && !report && <p className="settings-hint" role="status">{t.a11yChecking}</p>}
+      {report && (
+        <ul className="a11y-list">
+          {report.results.map((r) => (
+            <li key={r.id} className={r.ok ? "a11y-ok" : "a11y-bad"}>
+              {r.ok ? <CircleCheck size={ICON.sm} aria-hidden /> : <CircleAlert size={ICON.sm} aria-hidden />}
+              <span>{r.ok ? t.a11yOk[r.id] : t.a11yBad[r.id](r.count ?? 0)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {report && !fixable && !rest && <p className="settings-hint" role="status">{t.a11yAllGood}</p>}
+      {rest && <p className="settings-hint">{t.a11yNeedsSource}</p>}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        {fixable && (
+          <button
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const bytes = await fixAccessibility(await readDocument(file.ref), { title: file.name.replace(/\.pdf$/i, ""), lang: report!.lang });
+                setSaved([await saveOutput(bytes, suffixName(file.name, "accessible"), folderOf(file.ref), "application/pdf")]);
+                setReport({ ...report!, results: await checkAccessibility(bytes, { pages: 1, textless: report!.results.find((r) => r.id === "text")?.count ?? 0 }) });
+              }, fail)
+            }
+          >
+            {busy ? t.working : t.a11yFix}
+          </button>
+        )}
       </div>
     </>
   );

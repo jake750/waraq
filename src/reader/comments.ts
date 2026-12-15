@@ -168,3 +168,12 @@ export async function documentComments(doc: PDFDocumentProxy, onPage?: (found: C
 
 /** How many comments in all, replies included. */
 export const commentCount = (list: Comment[]): number => list.reduce((n, c) => n + 1 + commentCount(c.replies), 0);
+
+/** Whether any of the first `maxPages` pages carries a comment (for "Print without comments"). */
+export async function hasComments(doc: PDFDocumentProxy, maxPages = 400): Promise<boolean> {
+  for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
+    const annots = (await (await doc.getPage(n)).getAnnotations()) as RawAnnot[];
+    if (annots.some((a) => a.subtype && a.subtype in KINDS)) return true;
+  }
+  return false;
+}

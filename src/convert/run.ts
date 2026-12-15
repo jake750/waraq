@@ -7,7 +7,8 @@ import { PdfError } from "../pdf/openPdf";
 import { ConvertError, asConvertError } from "./errors";
 import { engineFor, outputName, TARGET_MIME, type Platform, type Target } from "./formats";
 import { DEFAULT_PAGE, htmlDocument, htmlToDocx, htmlToMarkdown, htmlToText, type PageOpts } from "./fromHtml";
-import { paragraphsToHtml, pdfParagraphs, pdfToDocx, pdfToMarkdown, pdfToText } from "./fromPdf";
+import { paragraphsToHtml, pdfLines, pdfParagraphs, pdfToDocx, pdfToMarkdown, pdfToText } from "./fromPdf";
+import { sheetOf, toCsv, toXlsx } from "./toSheet";
 import { imagesToPdf, type ImageInput } from "./imagesToPdf";
 import type { Input, Job, Saved } from "./queue";
 import { toHtml } from "./toHtml";
@@ -99,6 +100,13 @@ export async function runJob(
             return await save(utf8(await pdfToMarkdown(doc, onPage, signal)));
           case "docx":
             return await save(await pdfToDocx(doc, onPage, signal));
+          case "xlsx":
+          case "csv": {
+            const { pages, body } = await pdfLines(doc, onPage, signal);
+            const sheet = sheetOf(pages, body);
+            if (job.target === "csv") return await save(utf8(toCsv(sheet)));
+            return await save(await toXlsx(sheet, job.inputs[0].name.replace(/\.[^./\\]+$/, "")));
+          }
           case "html":
           case "odt":
           case "epub": {

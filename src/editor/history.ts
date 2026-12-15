@@ -10,7 +10,7 @@ export type HistoryAction =
   | { type: "removeMany"; ids: string[] }
   /** Several marks added, or changed, in one undoable step (a group duplicated, moved or recoloured). */
   | { type: "addMany"; marks: Mark[] }
-  | { type: "updateMany"; patches: { id: string; patch: Partial<Mark> }[] }
+  | { type: "updateMany"; patches: { id: string; patch: Partial<Mark> }[]; marks?: Mark[] }
   /** Moves a mark to the top (drawn last) or the bottom of its page's stack. */
   | { type: "reorder"; id: string; to: "front" | "back" }
   | { type: "undo" }
@@ -35,12 +35,10 @@ export function historyReduce(h: History, a: HistoryAction): History {
     case "addMany":
       return a.marks.length ? commit(h, [...h.present, ...a.marks]) : h;
     case "updateMany": {
-      if (!a.patches.length) return h;
+      // `marks`: new ones added in the same step (find and replace).
+      if (!a.patches.length && !a.marks?.length) return h;
       const by = new Map(a.patches.map((p) => [p.id, p.patch]));
-      return commit(
-        h,
-        h.present.map((m) => (by.has(m.id) ? ({ ...m, ...by.get(m.id) } as Mark) : m)),
-      );
+      return commit(h, [...h.present.map((m) => (by.has(m.id) ? ({ ...m, ...by.get(m.id) } as Mark) : m)), ...(a.marks ?? [])]);
     }
     case "removeMany": {
       const next = h.present.filter((m) => !a.ids.includes(m.id));

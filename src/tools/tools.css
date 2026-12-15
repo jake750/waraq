@@ -513,3 +513,29 @@
   gap: var(--sp-2);
   margin-block: var(--sp-2);
 }
+
+/* Accessibility check: one line a check, a mark for passed or not. */
+.a11y-list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  padding: 0;
+  list-style: none;
+}
+.a11y-list li {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+.a11y-list svg {
+  flex: none;
+  margin-block-start: 3px;
+}
+.a11y-ok svg {
+  color: var(--success);
+}
+.a11y-bad svg {
+  color: var(--warning);
+}

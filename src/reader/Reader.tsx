@@ -78,8 +78,10 @@ type Props = {
   onConvert?(): void;
   /** Hands the file to another app (Android). */
   onShare?(): void;
-  /** Prints the document. */
-  onPrint?(): void;
+  /** Prints the document; `comments: false` prints it without its comments. */
+  onPrint?(opts?: { comments?: boolean }): void;
+  /** The file has comments and can be printed without them (desktop). */
+  printClean?: boolean;
   /** Pages the user bookmarked, and marking or unmarking one. */
   bookmarks?: ReadonlySet<number>;
   onBookmark?(page: number): void;
@@ -764,7 +766,8 @@ export default function Reader(p: Props) {
     { label: t.rotateView, icon: RotateCw, run: rotateView },
     ...(p.onSnapshot ? [{ label: t.snapshot, icon: Camera, run: () => setSnap(true) }] : []),
     ...(view !== "single" ? [{ label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
-    ...(p.onPrint ? [{ label: t.print, icon: Printer, run: p.onPrint }] : []),
+    ...(p.onPrint ? [{ label: t.print, icon: Printer, run: () => p.onPrint!() }] : []),
+    ...(p.onPrint && p.printClean ? [{ label: t.printNoComments, icon: Printer, run: () => p.onPrint!({ comments: false }) }] : []),
     ...(folded
       ? [
           { label: t.fullscreen, icon: Maximize, run: () => setFull(true) },

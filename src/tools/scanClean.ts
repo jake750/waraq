@@ -146,7 +146,7 @@ export function levelsOf(g: Uint8Array): [number, number] {
   return [lo, Math.min(255, hi)];
 }
 
-const stretch = (v: number, lo: number, hi: number) => Math.max(0, Math.min(255, Math.round(((v - lo) * 255) / (hi - lo))));
+export const stretch = (v: number, lo: number, hi: number) => Math.max(0, Math.min(255, Math.round(((v - lo) * 255) / (hi - lo))));
 
 /** Black-and-white pixels (above `thr` is white) packed 8 to a byte, rows padded to a byte (1 = white, as DeviceGray reads it). */
 export function packBits(g: Uint8Array, w: number, h: number, thr: number): Uint8Array {

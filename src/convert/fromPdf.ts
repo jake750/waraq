@@ -7,7 +7,7 @@ import { escapeHtml } from "./sanitize";
 import { htmlToDocx } from "./fromHtml";
 
 /** `cells`: the line has wide gaps inside (a table row or tab-separated columns). */
-export type Line = { text: string; size: number; baseline: number; width?: number; cells?: boolean };
+export type Line = { text: string; size: number; baseline: number; width?: number; cells?: boolean; parts?: string[] };
 export type Para = { text: string; heading: boolean; rtl: boolean };
 
 /** Lines of a page layout with their font size and baseline (from the per-character boxes). Lone page numbers are dropped. */
@@ -25,8 +25,18 @@ export function linesOf(layout: PageLayout): Line[] {
     const baseline = boxes.length ? boxes[0].y + 0.22 * size : 0;
     const width = boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - Math.min(...boxes.map((b) => b.x)) : 0;
     // A space that spans a wide gap separates table cells or tab columns.
-    const cells = text.split("").some((c, i) => c === " " && (all[i]?.w ?? 0) > size * 1.5);
-    out.push({ text, size, baseline, width, cells });
+    const wide = (c: string, i: number) => c === " " && (all[i]?.w ?? 0) > size * 1.5;
+    const cells = text.split("").some(wide);
+    const parts: string[] = [];
+    if (cells) {
+      let from = 0;
+      for (let i = 0; i <= text.length; i++) {
+        if (i < text.length && !wide(text[i], i)) continue;
+        parts.push(text.slice(from, i).trim());
+        from = i + 1;
+      }
+    }
+    out.push({ text, size, baseline, width, cells, ...(cells ? { parts: parts.filter(Boolean) } : {}) });
   }
   return out;
 }
@@ -67,15 +77,20 @@ export function paragraphsOf(lines: Line[], bodySize: number): Para[] {
   return paras;
 }
 
-/** All paragraphs of the document, page by page. */
-export async function pdfParagraphs(doc: PDFDocumentProxy, onPage?: (done: number) => void, signal?: AbortSignal): Promise<Para[][]> {
+/** Every page's lines and the document's body size (the median line size). */
+export async function pdfLines(doc: PDFDocumentProxy, onPage?: (done: number) => void, signal?: AbortSignal): Promise<{ pages: Line[][]; body: number }> {
   const pages: Line[][] = [];
   for (let i = 0; i < doc.numPages; i++) {
     if (signal?.aborted) throw new DOMException("cancelled", "AbortError");
     pages.push(linesOf(await pageLayout(doc, i)));
     onPage?.(i + 1);
   }
-  const body = median(pages.flat().map((l) => l.size));
+  return { pages, body: median(pages.flat().map((l) => l.size)) };
+}
+
+/** All paragraphs of the document, page by page. */
+export async function pdfParagraphs(doc: PDFDocumentProxy, onPage?: (done: number) => void, signal?: AbortSignal): Promise<Para[][]> {
+  const { pages, body } = await pdfLines(doc, onPage, signal);
   return pages.map((lines) => paragraphsOf(lines, body));
 }
 

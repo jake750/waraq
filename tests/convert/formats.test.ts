@@ -21,7 +21,7 @@ test("conversion matrix on the PC", () => {
   expect(t("md")).toEqual(sorted(["pdf", "docx", "txt", "html", "odt", "epub"]));
   expect(t("html")).toEqual(sorted(["pdf", "docx", "txt", "md", "odt", "epub"]));
   expect(t("epub")).toEqual(sorted(["pdf", "txt", "html", "odt"]));
-  expect(t("pdf")).toEqual(sorted(["docx", "txt", "md", "html", "odt", "epub", "png", "jpg", "tiff"]));
+  expect(t("pdf")).toEqual(sorted(["docx", "xlsx", "csv", "txt", "md", "html", "odt", "epub", "png", "jpg", "tiff"]));
   expect(t("png")).toEqual(["pdf"]);
   expect(t("jpg")).toEqual(["pdf"]);
   expect(t("webp")).toEqual(["pdf"]);

@@ -4,7 +4,7 @@ export type Fmt =
   | "pdf" | "docx" | "doc" | "odt" | "rtf" | "txt" | "md" | "html" | "epub" | "png" | "jpg" | "webp"
   // Spreadsheets and presentations: to PDF through LibreOffice, on the PC only.
   | "xlsx" | "xls" | "ods" | "pptx" | "ppt" | "odp";
-export type Target = "pdf" | "docx" | "txt" | "md" | "html" | "odt" | "epub" | "png" | "jpg" | "tiff";
+export type Target = "pdf" | "docx" | "txt" | "md" | "html" | "odt" | "epub" | "png" | "jpg" | "tiff" | "xlsx" | "csv";
 export type Platform = "desktop" | "android";
 export type Engine = "libreoffice" | "html" | "pdf" | "images";
 
@@ -120,7 +120,7 @@ const BOTH: Record<Fmt, Target[]> = {
   md: ["pdf", "docx", "txt", "html", "odt", "epub"],
   html: ["pdf", "docx", "txt", "md", "odt", "epub"],
   epub: ["pdf", "txt", "html", "odt"],
-  pdf: ["docx", "txt", "md", "html", "odt", "epub", "png", "jpg", "tiff"],
+  pdf: ["docx", "xlsx", "csv", "txt", "md", "html", "odt", "epub", "png", "jpg", "tiff"],
   png: ["pdf"],
   jpg: ["pdf"],
   webp: ["pdf"],
@@ -188,4 +188,6 @@ export const TARGET_MIME: Record<Target, string> = {
   png: "image/png",
   jpg: "image/jpeg",
   tiff: "image/tiff",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  csv: "text/csv",
 };

@@ -23,7 +23,8 @@ import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadBookmarks, saveBookmarks } from "../prefs";
 import { pageText } from "../text/search";
 import CommentsPanel, { type CommentsState } from "./CommentsPanel";
-import { documentComments, type Comment } from "./comments";
+import { documentComments, hasComments, type Comment } from "./comments";
+import { isAndroid } from "../platform";
 import type { Mark } from "../editor/marks";
 
 type Tab = "thumbs" | "outline" | "search" | "comments" | "marks" | "info";
@@ -39,7 +40,7 @@ type Props = {
   onEdit?(start?: { page: number; marks: Mark[] }): void;
   onConvert?(): void;
   onShare?(): void;
-  onPrint?(): void;
+  onPrint?(opts?: { comments?: boolean }): void;
   /** Saves a file kept inside the document (an attachment) next to it. */
   onSaveFile?(name: string, bytes: Uint8Array): void;
   /** A part of a page copied as a picture (saved when it couldn't go on the clipboard). */
@@ -199,6 +200,19 @@ export default function ReaderScreen(p: Props) {
 
   const focus = search.results[search.current] ?? null;
 
+  // Whether "Print without comments" makes sense (desktop: Android prints the file as it is).
+  const [printClean, setPrintClean] = useState(false);
+  const canPrint = !!p.onPrint;
+  useEffect(() => {
+    setPrintClean(false);
+    if (!canPrint || isAndroid()) return;
+    let cancelled = false;
+    hasComments(doc).then((yes) => !cancelled && setPrintClean(yes), () => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, canPrint]);
+
   // The file's own comments, read once the Comments tab is first opened.
   const [comments, setComments] = useState<CommentsState | null>(null);
   const [picked, setPicked] = useState<Comment | null>(null);
@@ -274,6 +288,7 @@ export default function ReaderScreen(p: Props) {
         onConvert={p.onConvert}
         onShare={p.onShare}
         onPrint={p.onPrint}
+        printClean={printClean}
         onSnapshot={p.onSnapshot}
         onSnapshotMiss={p.onSnapshotMiss}
         tabs={p.tabs}

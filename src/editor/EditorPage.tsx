@@ -12,7 +12,8 @@ import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { ICON } from "../shell/icons";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
 import { palmIgnores } from "./palm";
-import { faceOf, fitSize, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
+import { faceOf, inkAndPaper, paragraphAt, paragraphsOf, roomFor, type Paragraph } from "./paragraphs";
+import { FONT_UI, NASKH, fittedSize, fontNameIn } from "./retext";
 import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
@@ -123,8 +124,6 @@ function stretch(r: Rect, k: number, at: Pt, keep: boolean): Rect {
 
 const coarse = () => window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
-const NASKH = '"Noto Naskh Arabic", serif';
-const FONT_UI = '"IBM Plex Sans Arabic", sans-serif';
 const baselines = new Map<string, number>();
 /**
  * Where a line's baseline sits under its top in the browser, for a font, size and line height
@@ -345,25 +344,7 @@ function EditorPage(p: Props) {
 
   /** "Edit text": the paragraph at `at` becomes a text box over its own lines, ready to type in. */
   /** The name of the font most of an area's text is set in ("" when the page hasn't loaded it yet). */
-  const fontIn = async (box: Rect): Promise<string> => {
-    if (!page) return "";
-    try {
-      const tc = await page.getTextContent();
-      const count = new Map<string, number>();
-      for (const it of tc.items) {
-        if (!("str" in it) || !it.str.trim()) continue;
-        const [x, y] = [it.transform[4], it.transform[5]];
-        if (x >= box.x - 2 && x <= box.x + box.w + 2 && y >= box.y - 2 && y <= box.y + box.h + 2) count.set(it.fontName, (count.get(it.fontName) ?? 0) + it.str.length);
-      }
-      const top = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
-      // Fonts reach `commonObjs` while the page is drawn (the result is cached by pdf.js).
-      if (top && !page.commonObjs.has(top)) await page.getOperatorList();
-      const font = top && page.commonObjs.has(top) ? (page.commonObjs.get(top) as { name?: string }) : null;
-      return font?.name ?? "";
-    } catch {
-      return "";
-    }
-  };
+  const fontIn = async (box: Rect): Promise<string> => (page ? fontNameIn(page, box) : "");
 
   const retextAt = async (at: Pt) => {
     const para = paras && paragraphAt(paras, at);
@@ -1271,24 +1252,6 @@ function TextEditor({ style, value, onDone }: { style: React.CSSProperties; valu
       }}
     />
   );
-}
-
-/** The paragraph's size and spacing in the app's face, measured so its lines fit (see `fitSize`). */
-async function fittedSize(para: Paragraph, face: "sans" | "naskh", bold: boolean): Promise<{ size: number; lh: number }> {
-  try {
-    const font = `${bold ? 700 : 400} ${para.size}px ${face === "naskh" ? NASKH : FONT_UI}`;
-    await document.fonts?.load(font, para.text);
-    const ctx = document.createElement("canvas").getContext("2d");
-    if (!ctx) return { size: para.size, lh: para.lh };
-    ctx.font = font;
-    return fitSize(
-      para.size,
-      para.lh,
-      para.parts.map((t, i) => ({ page: para.lines[i].w - 2, ours: ctx.measureText(t).width })),
-    );
-  } catch {
-    return { size: para.size, lh: para.lh };
-  }
 }
 
 // At most 240px, and never more than ~60% of a narrow (phone) page.

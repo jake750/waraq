@@ -15,8 +15,8 @@ import { ICON } from "../shell/icons";
 import ScreenHeader from "../shell/ScreenHeader";
 import FileName from "../ui/FileName";
 
-const LABEL: Record<Target, string> = { pdf: "PDF", docx: "DOCX", txt: "TXT", md: "Markdown", html: "HTML", odt: "ODT", epub: "EPUB", png: "PNG", jpg: "JPG", tiff: "TIFF" };
-const ALL_TARGETS: Target[] = ["pdf", "docx", "odt", "epub", "txt", "md", "html", "png", "jpg", "tiff"];
+const LABEL: Record<Target, string> = { pdf: "PDF", docx: "DOCX", txt: "TXT", md: "Markdown", html: "HTML", odt: "ODT", epub: "EPUB", png: "PNG", jpg: "JPG", tiff: "TIFF", xlsx: "Excel", csv: "CSV" };
+const ALL_TARGETS: Target[] = ["pdf", "docx", "xlsx", "csv", "odt", "epub", "txt", "md", "html", "png", "jpg", "tiff"];
 const IMAGE = ["png", "jpg", "webp"];
 
 type Props = { api: ConvertApi; dragOver: boolean; onToast(msg: string, undo?: () => void): void; onOpenPdf(output: Saved): void };

@@ -7,6 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DocRef } from "../files/docRef";
 import { isMac } from "../platform";
 import { pageCanvas } from "../pdf/pageCanvas";
+import { openPdf } from "../pdf/openPdf";
+import { stripComments } from "../pdf/stripComments";
 
 /** Print resolution: sharp text on paper without huge pictures. */
 export const PRINT_DPI = 150;
@@ -28,12 +30,34 @@ function clearSheet() {
   sheet = null;
 }
 
-/** Opens the print dialog for `doc`. `onProgress(done, total)` follows the pages being drawn. */
-export async function printDocument(doc: PDFDocumentProxy, ref: DocRef, name: string, onProgress?: (done: number, total: number) => void): Promise<void> {
+/**
+ * Opens the print dialog for `doc`. `onProgress(done, total)` follows the pages being drawn.
+ * `comments: false` prints a copy without the file's comments (desktop; Android prints the file).
+ */
+export async function printDocument(
+  doc: PDFDocumentProxy,
+  ref: DocRef,
+  name: string,
+  onProgress?: (done: number, total: number) => void,
+  opts: { comments?: boolean } = {},
+): Promise<void> {
   if (ref.kind === "uri") {
     await invoke("android_print", { uri: ref.uri, name });
     return;
   }
+  if (opts.comments === false) {
+    const clean = await stripComments(await doc.getData());
+    const copy = await openPdf(clean);
+    try {
+      return await printPages(copy, onProgress);
+    } finally {
+      copy.loadingTask.destroy().catch(() => {});
+    }
+  }
+  return printPages(doc, onProgress);
+}
+
+async function printPages(doc: PDFDocumentProxy, onProgress?: (done: number, total: number) => void): Promise<void> {
   clearSheet();
   const el = document.createElement("div");
   el.className = "print-sheet";

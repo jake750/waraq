@@ -77,6 +77,8 @@ import { MEMORY_KEY, quickFill, remember, type FormMemory } from "./formMemory";
 import { writeMarks } from "./write";
 import { redactPdf } from "./redact";
 import { redactionsFor } from "./findRedact";
+import { replaceAll } from "./findReplace";
+import { fittedSize, fontNameIn, pageColours } from "./retext";
 import { fromXfdf, toXfdf } from "./xfdf";
 import { rasterizePage } from "./rasterize";
 import { paragraphRtl } from "./bidi";
@@ -249,6 +251,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [fill, setFill] = useState(0);
   const [dash, setDash] = useState(false);
   const [findQ, setFindQ] = useState("");
+  const [replQ, setReplQ] = useState("");
+  const [wholeWord, setWholeWord] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [opacity, setOpacity] = useState(1);
   const [align, setAlign] = useState<Align>("start");
   /** Writing direction for new text boxes (null: from what is typed). */
@@ -1126,7 +1131,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       )}
       <div className="ed-body">
         {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "field" || tool === "callout" || tool === "measure" || tool === "polygon" || tool === "polyline" || FILL_TOOLS.includes(tool)) && (
-          <div key={tool} className={(tool === "redact" && doc) || tool === "measure" ? "ed-hint has-find" : "ed-hint"} role="status">
+          <div key={tool} className={((tool === "redact" || tool === "retext") && doc) || tool === "measure" ? "ed-hint has-find" : "ed-hint"} role="status">
             {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "field" ? t.edFieldHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? (measureKind === "distance" ? t.edMeasureHint : t.edPolyHint) : tool === "polygon" || tool === "polyline" ? t.edPolyHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
             {tool === "redact" && doc && (
               <form
@@ -1142,6 +1147,43 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 <input className="text-input" dir="auto" value={findQ} onChange={(e) => setFindQ(e.target.value)} placeholder={t.edFindRedact} aria-label={t.edFindRedact} />
                 <button className="btn btn-sm" disabled={!findQ.trim()}>
                   {t.edFindMark}
+                </button>
+              </form>
+            )}
+            {tool === "retext" && doc && (
+              <form
+                className="ed-find ed-replace"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (replacing) return;
+                  setReplacing(true);
+                  try {
+                    const layouts = await Promise.all(sizes.map((_, i) => layout(i).catch(() => ({ text: "", boxes: [] }))));
+                    const r = await replaceAll(layouts, marks, findQ.trim(), replQ, { matchCase: false, wholeWord }, {
+                      page: async (i) => {
+                        const pg = await doc.getPage(i + 1);
+                        const look = await pageColours(pg);
+                        return { fontName: (b) => fontNameIn(pg, b), colours: look.at, done: look.done };
+                      },
+                      fitted: fittedSize,
+                    });
+                    if (r.count) dispatch({ type: "updateMany", patches: r.update, marks: r.add });
+                    onToast(r.count ? t.edReplaced(r.count) : t.edFoundNone);
+                  } catch (err) {
+                    onToast(String(err));
+                  } finally {
+                    setReplacing(false);
+                  }
+                }}
+              >
+                <input className="text-input" dir="auto" value={findQ} onChange={(e) => setFindQ(e.target.value)} placeholder={t.edFindWhat} aria-label={t.edFindWhat} />
+                <input className="text-input" dir="auto" value={replQ} onChange={(e) => setReplQ(e.target.value)} placeholder={t.edReplaceWith} aria-label={t.edReplaceWith} />
+                <label className="ed-whole">
+                  <input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} />
+                  {t.searchWholeWord}
+                </label>
+                <button className="btn btn-sm" disabled={!findQ.trim() || replacing}>
+                  {replacing ? t.working : t.edReplaceAll}
                 </button>
               </form>
             )}

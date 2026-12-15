@@ -149,6 +149,21 @@
   flex: 1;
   min-inline-size: 0;
 }
+/* Find and replace: the two fields side by side, the whole-word box and the button under them. */
+.ed-replace {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ed-replace input.text-input {
+  flex: 1 1 140px;
+}
+.ed-whole {
+  display: inline-flex;
+  flex: 1;
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--fs-sm);
+}
 @keyframes hint-out {
   0%,
   75% {

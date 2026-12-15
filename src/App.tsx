@@ -551,9 +551,9 @@ export default function App() {
               if (skipped.length) showToast(skippedText(t, skipped));
               go("convert");
             }}
-            onPrint={() => {
+            onPrint={(opts) => {
               showToast(t.printPreparing);
-              printDocument(open.doc, open.ref, open.name).then(
+              printDocument(open.doc, open.ref, open.name, undefined, opts).then(
                 () => showToast(null),
                 () => showToast(t.printFailed),
               );
