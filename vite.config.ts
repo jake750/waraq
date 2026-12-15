@@ -12,11 +12,12 @@ const commit = (() => {
   }
 })();
 import { pdfjsLigatureFix } from "./scripts/pdfjs-ligature-plugin.mjs";
+import { ocrAssets } from "./scripts/ocr-assets-plugin.mjs";
 
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(() => ({
-  plugins: [react(), pdfjsLigatureFix()],
+  plugins: [react(), pdfjsLigatureFix(), ocrAssets()],
   define: { __COMMIT__: JSON.stringify(commit) },
   // pdf.js loads its worker as a module; the worker bundle needs the same pdf.js patch.
   worker: { format: "es" as const, plugins: () => [pdfjsLigatureFix()] },

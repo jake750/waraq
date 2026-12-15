@@ -341,6 +341,10 @@ function drawTextBox(page: PDFPage, m: Extract<Mark, { kind: "text" }>, fonts: F
       const draw = (text: string, p: Piece) => {
         const [x, y] = at(lx, ly);
         if (!text.trim()) return;
+        if (m.invisible) {
+          page.drawText(text, { x, y, size: m.size, font: p.font, opacity: 0, rotate });
+          return;
+        }
         if (!p.fk) {
           page.drawText(text, { x, y, size: m.size, font: p.font, color: rgb(...m.color), rotate });
           return;

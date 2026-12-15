@@ -28,6 +28,7 @@ import {
   LockKeyhole,
   Droplet,
   Crop,
+  ScanText,
   PanelTopBottomDashed,
   Eye,
   EyeOff,
@@ -59,7 +60,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -104,6 +105,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <HeaderFooterTool fail={fail} />
       ) : tool === "crop" ? (
         <CropTool fail={fail} />
+      ) : tool === "ocr" ? (
+        <OcrTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -118,6 +121,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       watermark: t.toolWatermark,
       headerFooter: t.toolHeaderFooter,
       crop: t.toolCrop,
+      ocr: t.toolOcr,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -156,6 +160,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["merge", t.toolMerge, t.toolMergeSub, <FileStack size={ICON.md} />],
         ["split", t.toolSplit, t.toolSplitSub, <Scissors size={ICON.md} />],
         ["crop", t.toolCrop, t.toolCropSub, <Crop size={ICON.md} />],
+        ["ocr", t.toolOcr, t.toolOcrSub, <ScanText size={ICON.md} />],
       ],
     ],
     [t.toolsGroupSize, [["compress", t.toolCompress, t.toolCompressSub, <Minimize2 size={ICON.md} />]]],
@@ -733,6 +738,50 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.cleanBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- OCR ----------
+
+function OcrTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [progress, setProgress] = useState("");
+  const [note, setNote] = useState("");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{t.ocrHint}</p>
+      {(progress || note) && (
+        <p className="settings-hint" role="status">
+          {busy ? progress : note}
+        </p>
+      )}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              setNote("");
+              const { makeSearchable } = await import("../ocr/ocr");
+              const r = await makeSearchable(await readDocument(file.ref), (p) => setProgress(t.ocrReading(p.page, p.of)));
+              if (!r.read) return setNote(t.ocrNothing);
+              setSaved([await saveOutput(r.bytes, suffixName(file.name, "searchable"), folderOf(file.ref), "application/pdf")]);
+              setNote(t.ocrDone(r.read));
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.ocrBtn}
         </button>
       </div>
     </>

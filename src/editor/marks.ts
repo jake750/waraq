@@ -42,6 +42,8 @@ export type Mark = Base &
         bold?: boolean;
         /** Writing direction; missing = from the text (its first letter). */
         dir?: "rtl" | "ltr";
+        /** Text that is found and copied but not seen (OCR: words over a picture of them). */
+        invisible?: boolean;
       }
     /** `behind`: under the page's own words (sent to the back while already the bottom mark). */
     | { kind: "image"; box: Rect; bytes: Uint8Array; fmt: "png" | "jpg"; behind?: boolean }
