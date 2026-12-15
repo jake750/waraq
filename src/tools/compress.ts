@@ -1,46 +1,208 @@
-// Compress: re-encode/downscale JPEG (DCTDecode) images and save with object streams.
+// Compress: re-encode/downscale images and save with object streams.
+// - JPEG (DCTDecode) images are re-encoded smaller and scaled down to the preset's size.
+// - Images stored losslessly (FlateDecode, as screenshots and many scans are) become JPEG only when
+//   that at least halves them: photos shrink a lot, while text and line art (which Flate already
+//   stores well and JPEG would blur) are left as they are.
+// - Streams stored more than once (the same picture or font on every page) are kept once.
 // An image is replaced only if its new stream is smaller; the caller keeps the original
 // file when the whole result isn't smaller (`smaller: false`), so a file never grows.
 
-import { PDFArray, PDFName, PDFNumber, PDFRawStream, type PDFDict } from "pdf-lib";
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFObject } from "pdf-lib";
 import { loadPdf } from "./pages";
 
 /** JPEG → smaller JPEG (longest side ≤ maxDim), or null to leave it. Browser: a canvas. */
 export type Reencode = (jpeg: Uint8Array, maxDim: number, quality: number) => Promise<{ bytes: Uint8Array; width: number; height: number } | null>;
+/** Raw 8-bit pixels (1 channel gray or 3 RGB, rows top to bottom) → JPEG, longest side ≤ maxDim. */
+export type EncodePixels = (
+  px: { data: Uint8Array; width: number; height: number; channels: 1 | 3 },
+  maxDim: number,
+  quality: number,
+) => Promise<{ bytes: Uint8Array; width: number; height: number } | null>;
+export type Codecs = { jpeg: Reencode; pixels?: EncodePixels };
 export type CompressOpts = { maxDim: number; quality: number };
 export type CompressResult = { bytes: Uint8Array; before: number; after: number; smaller: boolean };
 
 const name = (d: PDFDict, key: string) => d.get(PDFName.of(key))?.toString();
+/** A lossless image is turned into JPEG only when that leaves at most this share of it. */
+const FLATE_GAIN = 0.5;
+/** Lossless images smaller than this many pixels (icons, rules) are not worth touching. */
+const FLATE_MIN_PIXELS = 40_000;
 
-export async function compressPdf(input: Uint8Array, opts: CompressOpts, reencode: Reencode, onImage?: (n: number) => void): Promise<CompressResult> {
+/** Gray (1) or RGB (3) components of an image's colour space; null for anything else (CMYK, indexed…). */
+function components(d: PDFDict): 1 | 3 | null {
+  const cs = name(d, "ColorSpace");
+  if (cs === "/DeviceRGB") return 3;
+  if (cs === "/DeviceGray") return 1;
+  if (!cs?.startsWith("[")) return null;
+  const arr = d.lookup(PDFName.of("ColorSpace"), PDFArray);
+  const icc = arr.size() === 2 && arr.get(0).toString() === "/ICCBased" ? arr.lookup(1) : undefined;
+  const n = icc instanceof PDFRawStream ? icc.dict.lookup(PDFName.of("N")) : undefined;
+  return n instanceof PDFNumber && (n.asNumber() === 1 || n.asNumber() === 3) ? (n.asNumber() as 1 | 3) : null;
+}
+
+/** The only filter of a stream, whether written as a name or a one-item array. */
+function onlyFilter(d: PDFDict): string | undefined {
+  const f = d.lookup(PDFName.of("Filter"));
+  if (f instanceof PDFName) return f.toString();
+  if (f instanceof PDFArray && f.size() === 1) return f.lookup(0)?.toString();
+  return undefined;
+}
+
+/**
+ * Undoes PNG row predictors (Predictor ≥ 10 in DecodeParms): every row starts with its filter
+ * type. `bpp` bytes per pixel, `row` bytes per row. Returns null when the data doesn't fit.
+ */
+export function unpredictPng(data: Uint8Array, row: number, bpp: number, rows: number): Uint8Array | null {
+  if (data.length < (row + 1) * rows) return null;
+  const out = new Uint8Array(row * rows);
+  for (let y = 0; y < rows; y++) {
+    const type = data[y * (row + 1)];
+    const src = y * (row + 1) + 1;
+    const at = y * row;
+    for (let x = 0; x < row; x++) {
+      const raw = data[src + x];
+      const a = x >= bpp ? out[at + x - bpp] : 0;
+      const b = y > 0 ? out[at - row + x] : 0;
+      const c = x >= bpp && y > 0 ? out[at - row + x - bpp] : 0;
+      let v: number;
+      if (type === 0) v = raw;
+      else if (type === 1) v = raw + a;
+      else if (type === 2) v = raw + b;
+      else if (type === 3) v = raw + ((a + b) >> 1);
+      else if (type === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v = raw + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      } else return null;
+      out[at + x] = v & 0xff;
+    }
+  }
+  return out;
+}
+
+/** A lossless (Flate) image's raw 8-bit pixels, or null when it isn't one we can read exactly. */
+export function flatePixels(s: PDFRawStream): { data: Uint8Array; width: number; height: number; channels: 1 | 3 } | null {
+  const d = s.dict;
+  if (onlyFilter(d) !== "/FlateDecode") return null;
+  // Masks, decode arrays and colour-key masks change what the pixels mean: leave those images alone.
+  if (d.get(PDFName.of("ImageMask"))?.toString() === "true" || d.get(PDFName.of("Decode")) || d.get(PDFName.of("Mask")) instanceof PDFArray) return null;
+  const bpc = d.lookup(PDFName.of("BitsPerComponent"));
+  const w = d.lookup(PDFName.of("Width"));
+  const h = d.lookup(PDFName.of("Height"));
+  const channels = components(d);
+  if (!(bpc instanceof PDFNumber) || bpc.asNumber() !== 8 || !(w instanceof PDFNumber) || !(h instanceof PDFNumber) || !channels) return null;
+  const width = w.asNumber();
+  const height = h.asNumber();
+  let data: Uint8Array;
+  try {
+    data = decodePDFRawStream(s).decode();
+  } catch {
+    return null;
+  }
+  const parms = d.lookup(PDFName.of("DecodeParms"));
+  const predictor = parms instanceof PDFDict ? parms.lookup(PDFName.of("Predictor")) : undefined;
+  const pred = predictor instanceof PDFNumber ? predictor.asNumber() : 1;
+  if (pred >= 10) {
+    const colors = parms instanceof PDFDict ? parms.lookup(PDFName.of("Colors")) : undefined;
+    if (colors instanceof PDFNumber && colors.asNumber() !== channels) return null;
+    const un = unpredictPng(data, width * channels, channels, height);
+    if (!un) return null;
+    data = un;
+  } else if (pred !== 1) return null; // TIFF predictor: rare in images, not handled
+  if (data.length < width * height * channels) return null;
+  return { data: data.subarray(0, width * height * channels), width, height, channels };
+}
+
+/** A quick fingerprint of bytes (FNV-1a), to find streams that may be the same. */
+function fingerprint(b: Uint8Array): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193);
+  return h >>> 0;
+}
+const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** References inside `o` (not following them) changed by `swap`. */
+function rewire(o: PDFObject, swap: (r: PDFRef) => PDFRef | undefined) {
+  if (o instanceof PDFRawStream) return rewire(o.dict, swap);
+  if (o instanceof PDFDict) {
+    for (const [k, v] of o.entries()) {
+      if (v instanceof PDFRef) {
+        const to = swap(v);
+        if (to) o.set(k, to);
+      } else rewire(v, swap);
+    }
+  } else if (o instanceof PDFArray) {
+    o.asArray().forEach((v, i) => {
+      if (v instanceof PDFRef) {
+        const to = swap(v);
+        if (to) o.set(i, to);
+      } else rewire(v, swap);
+    });
+  }
+}
+
+/** Streams stored more than once (same dictionary and bytes) kept once. Returns how many went. */
+export function dedupeStreams(ctx: PDFContext): number {
+  const byKey = new Map<string, { ref: PDFRef; s: PDFRawStream }[]>();
+  const alias = new Map<string, PDFRef>();
+  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const key = `${obj.dict.toString()}|${obj.contents.length}|${fingerprint(obj.contents)}`;
+    const list = byKey.get(key) ?? [];
+    const twin = list.find((x) => same(x.s.contents, obj.contents));
+    if (twin) alias.set(ref.toString(), twin.ref);
+    else byKey.set(key, [...list, { ref, s: obj }]);
+  }
+  if (!alias.size) return 0;
+  const swap = (r: PDFRef) => alias.get(r.toString());
+  for (const [, obj] of ctx.enumerateIndirectObjects()) rewire(obj, swap);
+  for (const key of alias.keys()) {
+    const [num, gen] = key.split(" ").map(Number);
+    ctx.delete(PDFRef.of(num, gen));
+  }
+  return alias.size;
+}
+
+export async function compressPdf(input: Uint8Array, opts: CompressOpts, codecs: Codecs, onImage?: (n: number) => void): Promise<CompressResult> {
   const pdf = await loadPdf(input);
   const ctx = pdf.context;
   let n = 0;
-  for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
-    if (!(obj instanceof PDFRawStream)) continue;
-    const d = obj.dict;
-    if (name(d, "Subtype") !== "/Image" || name(d, "Filter") !== "/DCTDecode") continue;
-    const cs = name(d, "ColorSpace");
-    // Canvas output is 8-bit RGB: leave CMYK/indexed/decoded images alone.
-    if (d.get(PDFName.of("Decode")) || (cs && !["/DeviceRGB", "/DeviceGray"].includes(cs) && !cs.startsWith("["))) continue;
-    if (cs?.startsWith("[")) {
-      // Only ICC profiles with 1 or 3 components (gray/RGB), never CMYK.
-      const arr = d.lookup(PDFName.of("ColorSpace"), PDFArray);
-      const icc = arr.size() === 2 && arr.get(0).toString() === "/ICCBased" ? arr.lookup(1) : undefined;
-      const comps = icc instanceof PDFRawStream ? icc.dict.lookup(PDFName.of("N")) : undefined;
-      if (!(comps instanceof PDFNumber) || ![1, 3].includes(comps.asNumber())) continue;
-    }
-    const out = await reencode(obj.contents, opts.maxDim, opts.quality).catch(() => null);
-    onImage?.(++n);
-    if (!out || out.bytes.length >= obj.contents.length) continue;
+  const swapIn = (ref: PDFRef, d: PDFDict, out: { bytes: Uint8Array; width: number; height: number }) => {
     const nd = d.clone(ctx);
+    nd.set(PDFName.of("Filter"), PDFName.of("DCTDecode"));
+    nd.delete(PDFName.of("DecodeParms"));
     nd.set(PDFName.of("Width"), PDFNumber.of(out.width));
     nd.set(PDFName.of("Height"), PDFNumber.of(out.height));
     nd.set(PDFName.of("ColorSpace"), PDFName.of("DeviceRGB"));
     nd.set(PDFName.of("BitsPerComponent"), PDFNumber.of(8));
     nd.set(PDFName.of("Length"), PDFNumber.of(out.bytes.length));
     ctx.assign(ref, PDFRawStream.of(nd, out.bytes));
+  };
+  for (const [ref, obj] of [...ctx.enumerateIndirectObjects()]) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    const d = obj.dict;
+    if (name(d, "Subtype") !== "/Image") continue;
+    const filter = onlyFilter(d);
+    if (filter === "/DCTDecode") {
+      // Canvas output is 8-bit RGB: leave CMYK/indexed/decoded images alone.
+      if (d.get(PDFName.of("Decode")) || !components(d)) continue;
+      const out = await codecs.jpeg(obj.contents, opts.maxDim, opts.quality).catch(() => null);
+      onImage?.(++n);
+      if (out && out.bytes.length < obj.contents.length) swapIn(ref, d, out);
+    } else if (filter === "/FlateDecode" && codecs.pixels) {
+      const w = d.lookup(PDFName.of("Width"));
+      const h = d.lookup(PDFName.of("Height"));
+      if (!(w instanceof PDFNumber) || !(h instanceof PDFNumber) || w.asNumber() * h.asNumber() < FLATE_MIN_PIXELS) continue;
+      const px = flatePixels(obj);
+      if (!px) continue;
+      const out = await codecs.pixels(px, opts.maxDim, opts.quality).catch(() => null);
+      onImage?.(++n);
+      if (out && out.bytes.length <= obj.contents.length * FLATE_GAIN) swapIn(ref, d, out);
+    }
   }
+  dedupeStreams(ctx);
   const bytes = await pdf.save({ useObjectStreams: true });
   return { bytes, before: input.length, after: bytes.length, smaller: bytes.length < input.length };
 }

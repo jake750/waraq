@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { listFields, fillFields } from "../../src/editor/forms";
 import type { EditorFonts } from "../../src/editor/write";
 import { openPdf } from "../../src/pdf/openPdf";
@@ -79,4 +79,28 @@ test("a text field's MaxLen is listed and longer answers are cut to it", async (
   expect((await listFields(bytes)).find((f) => f.name === "name")?.maxLength).toBe(5);
   const out = await fillFields(bytes, { name: "abcdefgh" }, fonts, { flatten: false });
   expect((await listFields(out)).find((f) => f.name === "name")?.value).toBe("abcde");
+});
+
+test("standard calculate and format scripts are read from the fields, and a read-only total is written", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([400, 400]);
+  const form = pdf.getForm();
+  const at = (y: number) => ({ x: 20, y, width: 120, height: 20 });
+  form.createTextField("qty").addToPage(page, at(300));
+  form.createTextField("price").addToPage(page, at(260));
+  const total = form.createTextField("total");
+  total.addToPage(page, at(220));
+  total.enableReadOnly();
+  const js = (code: string) => pdf.context.obj({ S: "JavaScript", JS: PDFString.of(code) });
+  total.acroField.dict.set(PDFName.of("AA"), pdf.context.obj({ C: js("/** BVCALC qty * price EVCALC **/"), F: js('AFNumber_Format(2, 0, 0, 0, "", true);') }));
+  const bytes = await pdf.save();
+
+  const fields = await listFields(bytes);
+  const t = fields.find((f) => f.name === "total")!;
+  expect(t.calc).toEqual({ expr: "qty * price" });
+  expect(t.format).toMatchObject({ decimals: 2 });
+  expect(fields.find((f) => f.name === "qty")!.calc).toBeUndefined();
+
+  const out = await fillFields(bytes, { qty: "3", price: "2.5", total: "7.50" }, fonts, { flatten: false });
+  expect((await PDFDocument.load(out)).getForm().getTextField("total").getText()).toBe("7.50");
 });

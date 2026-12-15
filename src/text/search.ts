@@ -282,7 +282,9 @@ export async function pageText(doc: PDFDocumentProxy, pageIndex: number): Promis
 // Search
 // ---------------------------------------------------------------------------
 
-export type SearchOpts = { loose: boolean; caseSensitive: boolean };
+/** `wholeWord`: a hit must not have letters or digits right before or after it. */
+export type SearchOpts = { loose: boolean; caseSensitive: boolean; wholeWord?: boolean };
+const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
 export type Match = { page: number; start: number; end: number };
 
 /** Folded copy of `s` plus, for every folded char, its index in `s`. */
@@ -309,6 +311,10 @@ export function findMatches(pages: string[], query: string, opts: SearchOpts): M
     for (;;) {
       const at = text.indexOf(q, from);
       if (at < 0) break;
+      if (opts.wholeWord && (WORD_CHAR.test(text[at - 1] ?? "") || WORD_CHAR.test(text[at + q.length] ?? ""))) {
+        from = at + 1;
+        continue;
+      }
       let end = map[at + q.length - 1] + 1;
       if (opts.loose) while (end < page.length && isRemovable(page[end])) end++;
       out.push({ page: p, start: map[at], end });

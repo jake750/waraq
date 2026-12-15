@@ -5,7 +5,12 @@
 
 import {
   PDFCheckBox,
+  PDFDict,
   PDFDocument,
+  PDFHexString,
+  PDFRawStream,
+  PDFString,
+  decodePDFRawStream,
   PDFDropdown,
   PDFName,
   PDFOptionList,
@@ -18,6 +23,7 @@ import {
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl } from "./bidi";
 import { embedFonts, lineLayout, wrap, type EditorFonts, type Fonts } from "./write";
+import { parseCalc, parseFormat, type Calc, type NumberFormat } from "./calc";
 
 export type FieldKind = "text" | "check" | "radio" | "dropdown" | "list";
 export type FieldValue = string | boolean | string[];
@@ -33,7 +39,26 @@ export type Field = {
   multiline?: boolean;
   /** Text fields: the most characters the field accepts (/MaxLen). */
   maxLength?: number;
+  /** Filled in from other fields (a standard calculate script, read as data, never run). */
+  calc?: Calc;
+  format?: NumberFormat;
 };
+
+/** The text of a field's additional-action script (`C` calculate, `F` format), or "". Never run. */
+function script(f: PDFField, key: "C" | "F"): string {
+  const aa = f.acroField.dict.lookup(PDFName.of("AA"));
+  const action = aa instanceof PDFDict ? aa.lookup(PDFName.of(key)) : undefined;
+  const js = action instanceof PDFDict ? action.lookup(PDFName.of("JS")) : undefined;
+  if (js instanceof PDFString || js instanceof PDFHexString) return js.decodeText();
+  if (js instanceof PDFRawStream) {
+    try {
+      return new TextDecoder("latin1").decode(decodePDFRawStream(js).decode());
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
 
 function kindOf(f: PDFField): FieldKind | null {
   if (f instanceof PDFTextField) return "text";
@@ -100,6 +125,10 @@ export async function listFields(bytes: Uint8Array, parsed?: PDFDocument): Promi
       field.multiline = f.isMultiline();
       const max = f.getMaxLength();
       if (max !== undefined) field.maxLength = max;
+      const calc = parseCalc(script(f, "C"));
+      if (calc) field.calc = calc;
+      const format = parseFormat(script(f, "F"));
+      if (format) field.format = format;
     }
     out.push(field);
   }
@@ -190,7 +219,8 @@ export async function fillFields(
   let embedded: Fonts | undefined;
   const textFonts = async () => (embedded ??= await embedFonts(pdf, fonts));
   for (const f of form.getFields()) {
-    if (!(f.getName() in values) || f.isReadOnly()) continue;
+    // Read-only fields are left as they are, except calculated ones: their result is written.
+    if (!(f.getName() in values) || (f.isReadOnly() && !parseCalc(script(f, "C")))) continue;
     const v = values[f.getName()];
     if (f instanceof PDFTextField) {
       const max = f.getMaxLength();

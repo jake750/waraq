@@ -9,6 +9,7 @@ export type SearchState = {
   query: string;
   exact: boolean;
   matchCase: boolean;
+  wholeWord: boolean;
   results: Match[];
   current: number;
   scanning: { done: number; total: number } | null;
@@ -84,6 +85,10 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
       <label className="check">
         <input type="checkbox" checked={state.matchCase} onChange={(e) => onChange({ matchCase: e.target.checked })} />
         {t.searchMatchCase}
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={state.wholeWord} onChange={(e) => onChange({ wholeWord: e.target.checked })} />
+        {t.searchWholeWord}
       </label>
 
       {!state.noText && !state.scanning && state.query.trim() !== "" && n === 0 && (

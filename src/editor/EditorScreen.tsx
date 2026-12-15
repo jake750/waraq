@@ -72,6 +72,7 @@ import { emptyHistory, historyReduce } from "./history";
 import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
 import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { listFields, fillFields, type Field, type FieldValue } from "./forms";
+import { runCalcs } from "./calc";
 import { MEMORY_KEY, quickFill, remember, type FormMemory } from "./formMemory";
 import { writeMarks } from "./write";
 import { redactPdf } from "./redact";
@@ -225,6 +226,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     setMemory(next);
     appKV().set(MEMORY_KEY, next).catch(() => {});
   };
+  // Calculated fields follow the others (standard calculations only: the file's scripts never run).
+  useEffect(() => {
+    const got = runCalcs(fields, values);
+    if (Object.keys(got).length) setValues((old) => ({ ...old, ...got }));
+  }, [fields, values]);
   const [formsOpen, setFormsOpen] = useState(false);
   useEffect(() => {
     if (!formsOpen) return;

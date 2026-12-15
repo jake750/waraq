@@ -73,6 +73,7 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
           const label = (
             <span className="ed-field-label">
               <bdi>{f.name}</bdi>
+              {f.calc && <span className="ed-field-calc">{t.edFieldCalculated}</span>}
               <button type="button" className="ed-field-page" onClick={() => onPage(f.page)}>
                 {t.pageN(f.page + 1)}
               </button>
@@ -92,7 +93,7 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
                 (f.multiline ? (
                   <textarea id={id} dir="auto" rows={3} maxLength={f.maxLength} value={String(v)} readOnly={f.readOnly} onChange={(e) => onChange(f.name, e.target.value)} />
                 ) : (
-                  <input id={id} dir="auto" list={list} autoComplete="off" maxLength={f.maxLength} value={String(v)} readOnly={f.readOnly} onChange={(e) => onChange(f.name, e.target.value)} />
+                  <input id={id} dir="auto" list={list} autoComplete="off" maxLength={f.maxLength} value={String(v)} readOnly={f.readOnly || !!f.calc} onChange={(e) => onChange(f.name, e.target.value)} />
                 ))}
               {list && (
                 <datalist id={list}>

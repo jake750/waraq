@@ -971,3 +971,13 @@
   pointer-events: none;
   user-select: none;
 }
+
+/* A field filled in from others (its calculation). */
+.ed-field-calc {
+  flex: none;
+  padding: 0 var(--sp-1-5);
+  font-size: var(--fs-xs);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: var(--r-pill);
+}

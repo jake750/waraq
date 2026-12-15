@@ -107,6 +107,7 @@ export default function ReaderScreen(p: Props) {
     query: "",
     exact: false,
     matchCase: false,
+    wholeWord: false,
     results: [],
     current: 0,
     scanning: null,
@@ -124,7 +125,7 @@ export default function ReaderScreen(p: Props) {
   }, [doc]);
 
   // Run the search over every page, reusing extracted text; newer queries cancel older ones.
-  const { query, exact, matchCase } = search;
+  const { query, exact, matchCase, wholeWord } = search;
   useEffect(() => {
     let cancelled = false;
     const q = query.trim();
@@ -135,7 +136,7 @@ export default function ReaderScreen(p: Props) {
     const timer = setTimeout(async () => {
       // "No searchable text" only when every page is empty (a cover/title page may be an image).
       let anyText = false;
-      const opts = { loose: !exact, caseSensitive: matchCase };
+      const opts = { loose: !exact, caseSensitive: matchCase, wholeWord };
       const found: typeof search.results = [];
       for (let i = 0; i < doc.numPages; i++) {
         if (cancelled) return;
@@ -164,7 +165,7 @@ export default function ReaderScreen(p: Props) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [doc, query, exact, matchCase]);
+  }, [doc, query, exact, matchCase, wholeWord]);
 
   const highlights = useMemo(() => {
     const map = new Map<number, HighlightRect[]>();

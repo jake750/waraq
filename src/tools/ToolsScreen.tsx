@@ -68,7 +68,7 @@ import type { Saved } from "../convert/queue";
 import { assemble, loadPdf, outlineGroups, pageWeights, partName, partsUnder, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
-import { compressPdf, type Reencode } from "./compress";
+import { compressPdf, type EncodePixels, type Reencode } from "./compress";
 import { latinPrefix, numberPages, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
@@ -681,6 +681,28 @@ const reencodeJpeg: Reencode = async (jpeg, maxDim, quality) => {
   return out;
 };
 
+/** Raw gray or RGB pixels → JPEG through a canvas, scaled down to `maxDim`. */
+const encodePixels: EncodePixels = async ({ data, width, height, channels }, maxDim, quality) => {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0, j = 0; i < width * height; i++, j += channels) {
+    rgba[i * 4] = data[j];
+    rgba[i * 4 + 1] = data[channels === 3 ? j + 1 : j];
+    rgba[i * 4 + 2] = data[channels === 3 ? j + 2 : j];
+    rgba[i * 4 + 3] = 255;
+  }
+  const bmp = await createImageBitmap(new ImageData(rgba, width, height));
+  const k = Math.min(1, maxDim / Math.max(width, height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(width * k));
+  c.height = Math.max(1, Math.round(height * k));
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", quality));
+  const out = blob ? { bytes: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height } : null;
+  c.width = c.height = 0;
+  return out;
+};
+
 const mb = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 
 function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown): void }) {
@@ -722,7 +744,7 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
           onClick={() =>
             run(async () => {
               const bytes = await readDocument(file.ref);
-              const r = await compressPdf(bytes, PRESETS[preset], reencodeJpeg);
+              const r = await compressPdf(bytes, PRESETS[preset], { jpeg: reencodeJpeg, pixels: encodePixels });
               if (!r.smaller) {
                 setResult(null);
                 onToast(t.alreadySmall);

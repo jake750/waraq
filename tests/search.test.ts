@@ -136,3 +136,15 @@ test("libreoffice pdf: ligatures, mixed lines and tables read correctly", async 
 
 test("the layout notes where glyphs without a unicode value were", () =>
   expect(buildPageLayout([item("\u0005", 0, 10), item("ﺍ", 10, 4)]).missing).toEqual([1]));
+
+test("whole words only: a hit inside a longer word is skipped, Arabic and Latin alike", () => {
+  const opts = { loose: true, caseSensitive: false, wholeWord: true };
+  expect(findMatches(["the cat sat on a category"], "cat", opts)).toEqual([{ page: 0, start: 4, end: 7 }]);
+  // "كتاب" inside "الكتاب" or "كتابة" is not the word; on its own, or before punctuation, it is.
+  const text = "الكتاب كتابة، وهذا كتاب. كتاب";
+  const hits = findMatches([text], "كتاب", opts).map((m) => text.slice(m.start, m.end));
+  expect(hits).toEqual(["كتاب", "كتاب"]);
+  // Vowel marks on the word don't make it part of a longer word.
+  expect(findMatches(["قرأ كِتَابًا"], "كتابا", opts)).toHaveLength(1);
+  expect(findMatches(["the cat sat on a category"], "cat", { loose: true, caseSensitive: false })).toHaveLength(2);
+});

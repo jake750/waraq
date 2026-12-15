@@ -1,5 +1,6 @@
 import { pageCanvas } from "../pdf/pageCanvas";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PageCache, pageKey } from "./pageCache";
 import { TextLayer, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from "pdfjs-dist";
 import { buildPageText, type GlyphItem } from "../text/search";
 import { detectRtl } from "../text/arabic";
@@ -56,6 +57,10 @@ const DETAIL_PIXELS = coarse ? 5e6 : 12e6;
 const DETAIL_MARGIN = 0.3;
 /** Scrolling has been still this long before the sharp part is drawn for the new place. */
 const DETAIL_SETTLE_MS = 120;
+/** Pages drawn a moment ago, put back on screen without drawing them again. Emptied when the reader closes. */
+export const drawnPages = new PageCache<HTMLCanvasElement>(coarse ? 6e6 : 16e6);
+/** A short name for how a page is coloured (day, night, sepia, secret ink and their levels). */
+const toneOf = (night: NightOptions | false) => (night ? `${night.secret ? "x" : night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d");
 
 /** The whole-page picture on screen, as the sharp part drawn over it needs to know it. */
 type Base = { doc: PDFDocumentProxy; page: number; scale: number; ratio: number; width: number; height: number; night: NightOptions | false; light: boolean; tone: string };
@@ -98,6 +103,8 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   sizeCb.current = onSize;
   const turnRef = useRef(turn);
   turnRef.current = turn;
+  /** The cache key of the bitmap on screen, so it can be kept when the page goes away. */
+  const drawnKey = useRef<{ key: string; ratio: number; light: boolean; tone: string } | null>(null);
   /** The page's own turn plus the reader's. */
   const rot = (pg: { rotate: number }) => (pg.rotate + turnRef.current) % 360;
   /** The page the canvas on screen shows (it stays up, stretched, while a new zoom renders). */
@@ -233,10 +240,18 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     return () => clearTimeout(id);
   }, [wanted, scale]);
 
-  // Frees whatever bitmap is still on screen when the page goes away.
+  // When the page goes away its finished bitmap is kept for a while (it may come right back);
+  // anything else still on screen is freed.
   useEffect(() => {
     const host = canvasHost.current!;
     return () => {
+      const kept = drawnKey.current;
+      const shown = host.querySelector("canvas");
+      if (kept && shown) {
+        shown.classList.remove("first-in", "tone-in");
+        host.removeChild(shown);
+        drawnPages.put(kept.key, { canvas: shown, ratio: kept.ratio, light: kept.light, tone: kept.tone });
+      }
       for (const c of host.querySelectorAll("canvas")) c.width = c.height = 0;
       host.replaceChildren();
       dropDetail();
@@ -251,12 +266,13 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     const host = canvasHost.current!;
     // A fresh canvas per render: pdf.js refuses a canvas whose previous render is still cancelling.
     // It goes on screen only once drawn, so a zoom shows the old bitmap stretched instead of a blank page.
-    const canvas = pageCanvas();
+    let canvas = pageCanvas();
     let attached = false;
     const sameSource = showing.current?.doc === doc && showing.current.page === pageNumber;
     if (!sameSource) {
       for (const c of host.querySelectorAll("canvas")) c.width = c.height = 0;
       host.replaceChildren();
+      drawnKey.current = null;
       showing.current = null;
       base.current = null;
       dropDetail();
@@ -311,35 +327,44 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       setVp(viewport);
       const px = canvasPixels(viewport.width, viewport.height, pixelRatio(), MAX_PIXELS);
       const ratio = px.ratio;
-      canvas.width = px.w;
-      canvas.height = px.h;
-      task = page.render({
-        canvas,
-        viewport,
-        optionalContentConfigPromise: layerConfig(doc),
-        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
-      });
-      try {
-        await task.promise;
-      } catch {
-        return; // cancelled
-      }
-      if (cancelled) return;
+      const tone = toneOf(night);
+      const key = pageKey(doc.fingerprints[0] ?? "", pageNumber, scale, ratio, tone, turnRef.current, layersKey);
+      const cached = drawnPages.take(key);
       let light = true;
-      if (night) {
-        const images = drawnImages(task, viewport.transform, ratio, canvas.width, canvas.height);
-        light = await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
+      if (cached) {
+        // Drawn a moment ago at this very size and colour: back on screen at once.
+        canvas = cached.canvas;
+        light = cached.light;
+      } else {
+        canvas.width = px.w;
+        canvas.height = px.h;
+        task = page.render({
+          canvas,
+          viewport,
+          optionalContentConfigPromise: layerConfig(doc),
+          transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+        });
+        try {
+          await task.promise;
+        } catch {
+          return; // cancelled
+        }
         if (cancelled) return;
+        if (night) {
+          const images = drawnImages(task, viewport.transform, ratio, canvas.width, canvas.height);
+          light = await applyNight(canvas, images, () => cancelled, night.sepia ? 0 : solidRadius(scale * ratio), night);
+          if (cancelled) return;
+        }
       }
       finish();
       // A new page tone fades in over the old one instead of snapping (zoom re-renders just swap).
-      const tone = night ? `${night.secret ? "x" : night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d";
       // The first picture of a page fades in; a zoom or re-render swaps in place, without a blink.
-      if (!showing.current) canvas.classList.add("first-in");
-      else if (showing.current.tone !== tone) canvas.classList.add("tone-in");
+      if (!showing.current && !cached) canvas.classList.add("first-in");
+      else if (showing.current && showing.current.tone !== tone) canvas.classList.add("tone-in");
       for (const c of host.querySelectorAll("canvas")) c.width = c.height = 0;
       host.replaceChildren(canvas);
       attached = true;
+      drawnKey.current = { key, ratio, light, tone };
       showing.current = { doc, page: pageNumber, tone };
       // A sharp part in another tone would show through; one at the old zoom stays, stretched, until redrawn.
       if (detail.current && detail.current.tone !== tone) dropDetail();
