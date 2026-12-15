@@ -844,7 +844,7 @@ function EditorPage(p: Props) {
               {shape}
             </g>
             {m.kind === "rect" && m.field?.name && (
-              <text className="ed-field-name" x={s.x + 4} y={s.y + Math.min(s.h - 4, 12)} fill={c}>
+              <text className="ed-field-name" x={s.x + s.w - 4} y={s.y + Math.min(s.h - 4, 12)} fill={c} textAnchor="end" direction="ltr">
                 {m.field.kind === "radio" && m.field.choice ? `${m.field.name}: ${m.field.choice}` : m.field.name}
               </text>
             )}
