@@ -4,7 +4,7 @@ export type Fmt =
   | "pdf" | "docx" | "doc" | "odt" | "rtf" | "txt" | "md" | "html" | "epub" | "png" | "jpg" | "webp"
   // Spreadsheets and presentations: to PDF through LibreOffice, on the PC only.
   | "xlsx" | "xls" | "ods" | "pptx" | "ppt" | "odp";
-export type Target = "pdf" | "docx" | "txt" | "md" | "html" | "png" | "jpg";
+export type Target = "pdf" | "docx" | "txt" | "md" | "html" | "odt" | "epub" | "png" | "jpg" | "tiff";
 export type Platform = "desktop" | "android";
 export type Engine = "libreoffice" | "html" | "pdf" | "images";
 
@@ -112,15 +112,15 @@ export function sniffFmt(b: Uint8Array): Fmt | null {
 }
 
 const BOTH: Record<Fmt, Target[]> = {
-  docx: ["pdf", "txt", "md", "html"],
-  doc: ["pdf", "txt", "md", "html"], // built-in reader (docText.ts): text and tables, no images
-  odt: ["pdf", "txt"],
-  rtf: ["pdf", "txt"],
-  txt: ["pdf", "docx", "md", "html"],
-  md: ["pdf", "docx", "txt", "html"],
-  html: ["pdf", "docx", "txt", "md"],
-  epub: ["pdf", "txt"],
-  pdf: ["docx", "txt", "md", "png", "jpg"],
+  docx: ["pdf", "txt", "md", "html", "odt", "epub"],
+  doc: ["pdf", "txt", "md", "html", "odt", "epub"], // built-in reader (docText.ts): text and tables, no images
+  odt: ["pdf", "txt", "html", "epub"],
+  rtf: ["pdf", "txt", "odt", "epub"],
+  txt: ["pdf", "docx", "md", "html", "odt", "epub"],
+  md: ["pdf", "docx", "txt", "html", "odt", "epub"],
+  html: ["pdf", "docx", "txt", "md", "odt", "epub"],
+  epub: ["pdf", "txt", "html", "odt"],
+  pdf: ["docx", "txt", "md", "html", "odt", "epub", "png", "jpg", "tiff"],
   png: ["pdf"],
   jpg: ["pdf"],
   webp: ["pdf"],
@@ -170,9 +170,9 @@ export function engineFor(f: Fmt, t: Target, platform: Platform, loAvailable: bo
   if (f === "pdf") return "pdf";
   if (f === "png" || f === "jpg" || f === "webp") return "images";
   if (SHEETS_SLIDES.includes(f)) return "libreoffice";
-  if (OFFICE.includes(f) && platform === "desktop" && loAvailable && (t === "pdf" || t === "docx")) return "libreoffice";
+  if (OFFICE.includes(f) && platform === "desktop" && loAvailable && (t === "pdf" || t === "docx" || (t === "odt" && f !== "odt"))) return "libreoffice";
   if (OFFICE.includes(f) && t === "docx") return "libreoffice"; // DOC/ODT/RTF → DOCX is PC-only and needs it
-  if (f === "doc" && platform === "desktop" && loAvailable) return "libreoffice"; // better than text-only
+  if (f === "doc" && platform === "desktop" && loAvailable && t !== "epub") return "libreoffice"; // better than text-only
   return "html";
 }
 
@@ -183,6 +183,9 @@ export const TARGET_MIME: Record<Target, string> = {
   txt: "text/plain",
   md: "text/markdown",
   html: "text/html",
+  odt: "application/vnd.oasis.opendocument.text",
+  epub: "application/epub+zip",
   png: "image/png",
   jpg: "image/jpeg",
+  tiff: "image/tiff",
 };

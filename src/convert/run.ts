@@ -7,10 +7,13 @@ import { PdfError } from "../pdf/openPdf";
 import { ConvertError, asConvertError } from "./errors";
 import { engineFor, outputName, TARGET_MIME, type Platform, type Target } from "./formats";
 import { DEFAULT_PAGE, htmlDocument, htmlToDocx, htmlToMarkdown, htmlToText, type PageOpts } from "./fromHtml";
-import { pdfToDocx, pdfToMarkdown, pdfToText } from "./fromPdf";
+import { paragraphsToHtml, pdfParagraphs, pdfToDocx, pdfToMarkdown, pdfToText } from "./fromPdf";
 import { imagesToPdf, type ImageInput } from "./imagesToPdf";
 import type { Input, Job, Saved } from "./queue";
 import { toHtml } from "./toHtml";
+import { htmlToEpub } from "./toEpub";
+import { htmlToOdt } from "./toOdt";
+import { encodeTiff, type TiffPage } from "./tiff";
 
 export type RunDeps = {
   platform: Platform;
@@ -23,6 +26,8 @@ export type RunDeps = {
   save(bytes: Uint8Array, name: string, dir: string, mime: string): Promise<Saved>;
   openPdf(bytes: Uint8Array): Promise<PDFDocumentProxy>;
   renderPage(doc: PDFDocumentProxy, index: number, fmt: "png" | "jpg", dpi: number): Promise<Uint8Array>;
+  /** One page's pixels (RGBA on white), for TIFF. */
+  renderPixels(doc: PDFDocumentProxy, index: number, dpi: number): Promise<{ rgba: Uint8ClampedArray; w: number; h: number }>;
   /** WEBP → PNG (canvas); pdf-lib embeds only PNG/JPG. */
   toPng(bytes: Uint8Array): Promise<Uint8Array>;
 };
@@ -94,6 +99,25 @@ export async function runJob(
             return await save(utf8(await pdfToMarkdown(doc, onPage, signal)));
           case "docx":
             return await save(await pdfToDocx(doc, onPage, signal));
+          case "html":
+          case "odt":
+          case "epub": {
+            const body = paragraphsToHtml(await pdfParagraphs(doc, onPage, signal));
+            const title = job.inputs[0].name.replace(/\.[^./\\]+$/, "");
+            if (job.target === "html") return await save(utf8(htmlDocument(title, body, page)));
+            return await save(job.target === "odt" ? await htmlToOdt(title, body) : await htmlToEpub(title, body));
+          }
+          case "tiff": {
+            // Fax and archive resolution: 200 dpi keeps a many-page TIFF a sensible size.
+            const dpi = Math.min(opts.dpi ?? 200, 300);
+            const pages: TiffPage[] = [];
+            for (let i = 0; i < doc.numPages; i++) {
+              check();
+              pages.push({ ...(await deps.renderPixels(doc, i, dpi)), dpi });
+              onProgress(((i + 1) / doc.numPages) * 0.9);
+            }
+            return await save(await encodeTiff(pages));
+          }
           case "png":
           case "jpg": {
             const base = job.inputs[0].name.replace(/\.[^./\\]+$/, "");
@@ -132,6 +156,10 @@ export async function runJob(
           return await save(utf8(htmlDocument(docTitle, body, page)));
         case "docx":
           return await save(await htmlToDocx(docTitle, body));
+        case "odt":
+          return await save(await htmlToOdt(docTitle, body));
+        case "epub":
+          return await save(await htmlToEpub(docTitle, body));
         case "pdf":
           return await save(await deps.printPdf(htmlDocument(docTitle, body, page), page, signal));
         default:

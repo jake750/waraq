@@ -13,25 +13,28 @@ const sorted = (a: string[]) => [...a].sort();
 
 test("conversion matrix on the PC", () => {
   const t = (f: Parameters<typeof targetsFor>[0]) => sorted(targetsFor(f, "desktop"));
-  expect(t("docx")).toEqual(sorted(["pdf", "txt", "md", "html"]));
-  expect(t("doc")).toEqual(sorted(["pdf", "docx", "txt", "md", "html"]));
-  expect(t("odt")).toEqual(sorted(["pdf", "txt", "docx"]));
-  expect(t("rtf")).toEqual(sorted(["pdf", "txt", "docx"]));
-  expect(t("txt")).toEqual(sorted(["pdf", "docx", "md", "html"]));
-  expect(t("md")).toEqual(sorted(["pdf", "docx", "txt", "html"]));
-  expect(t("html")).toEqual(sorted(["pdf", "docx", "txt", "md"]));
-  expect(t("epub")).toEqual(sorted(["pdf", "txt"]));
-  expect(t("pdf")).toEqual(sorted(["docx", "txt", "md", "png", "jpg"]));
+  expect(t("docx")).toEqual(sorted(["pdf", "txt", "md", "html", "odt", "epub"]));
+  expect(t("doc")).toEqual(sorted(["pdf", "docx", "txt", "md", "html", "odt", "epub"]));
+  expect(t("odt")).toEqual(sorted(["pdf", "txt", "docx", "html", "epub"]));
+  expect(t("rtf")).toEqual(sorted(["pdf", "txt", "docx", "odt", "epub"]));
+  expect(t("txt")).toEqual(sorted(["pdf", "docx", "md", "html", "odt", "epub"]));
+  expect(t("md")).toEqual(sorted(["pdf", "docx", "txt", "html", "odt", "epub"]));
+  expect(t("html")).toEqual(sorted(["pdf", "docx", "txt", "md", "odt", "epub"]));
+  expect(t("epub")).toEqual(sorted(["pdf", "txt", "html", "odt"]));
+  expect(t("pdf")).toEqual(sorted(["docx", "txt", "md", "html", "odt", "epub", "png", "jpg", "tiff"]));
   expect(t("png")).toEqual(["pdf"]);
   expect(t("jpg")).toEqual(["pdf"]);
   expect(t("webp")).toEqual(["pdf"]);
+  expect(engineFor("docx", "odt", "desktop", true)).toBe("libreoffice");
+  expect(engineFor("docx", "odt", "desktop", false)).toBe("html");
+  expect(engineFor("doc", "epub", "desktop", true)).toBe("html");
 });
 
 test("the phone reads legacy .doc built-in, but has no DOC/ODT/RTF → DOCX", () => {
-  expect(sorted(targetsFor("doc", "android"))).toEqual(sorted(["pdf", "txt", "md", "html"]));
-  expect(sorted(targetsFor("odt", "android"))).toEqual(sorted(["pdf", "txt"]));
-  expect(sorted(targetsFor("rtf", "android"))).toEqual(sorted(["pdf", "txt"]));
-  expect(sorted(targetsFor("docx", "android"))).toEqual(sorted(["pdf", "txt", "md", "html"]));
+  expect(sorted(targetsFor("doc", "android"))).toEqual(sorted(["pdf", "txt", "md", "html", "odt", "epub"]));
+  expect(sorted(targetsFor("odt", "android"))).toEqual(sorted(["pdf", "txt", "html", "epub"]));
+  expect(sorted(targetsFor("rtf", "android"))).toEqual(sorted(["pdf", "txt", "odt", "epub"]));
+  expect(sorted(targetsFor("docx", "android"))).toEqual(sorted(["pdf", "txt", "md", "html", "odt", "epub"]));
 });
 
 test("output names never collide and keep the original", () => {

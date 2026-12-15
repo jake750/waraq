@@ -1,0 +1,220 @@
+// An OpenDocument text file (.odt) from converted (already sanitized) HTML: headings, paragraphs
+// with their direction, bold/italic/underline, links, lists, tables and pictures.
+import JSZip from "jszip";
+import { escapeHtml as esc } from "./sanitize";
+import { ARABIC_SCRIPT } from "../text/arabic";
+
+const NS = [
+  'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"',
+  'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"',
+  'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"',
+  'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"',
+  'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"',
+  'xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"',
+  'xmlns:xlink="http://www.w3.org/1999/xlink"',
+  'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"',
+].join(" ");
+
+const IMG_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" };
+
+/** Width and height in pixels from a PNG, GIF or JPEG header (null if unreadable). */
+export function imageSize(b: Uint8Array): [number, number] | null {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b[0] === 0x89 && b[1] === 0x50 && b.length > 24) return [v.getUint32(16), v.getUint32(20)];
+  if (b[0] === 0x47 && b[1] === 0x49 && b.length > 10) return [v.getUint16(6, true), v.getUint16(8, true)];
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length; ) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [v.getUint16(i + 7), v.getUint16(i + 5)];
+      i += 2 + v.getUint16(i + 2);
+    }
+  }
+  return null;
+}
+
+const BLOCKS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "TABLE", "BLOCKQUOTE", "PRE", "HR", "SECTION", "ARTICLE", "HEADER", "FOOTER", "FIGURE"]);
+const rtlText = (s: string) => (s.match(new RegExp(ARABIC_SCRIPT.source, "g"))?.length ?? 0) > (s.match(/[A-Za-z]/g)?.length ?? 0);
+
+/** The document's content as ODF, plus its pictures. */
+export function odfBody(html: string): { xml: string; pictures: { name: string; type: string; bytes: Uint8Array }[] } {
+  const doc = new DOMParser().parseFromString(`<!DOCTYPE html><html><body>${html}</body></html>`, "text/html");
+  const pictures: { name: string; type: string; bytes: Uint8Array }[] = [];
+  let tables = 0;
+  const dirOf = (el: Element | null, text: string): "rtl" | "ltr" => {
+    for (let e = el; e; e = e.parentElement) {
+      const d = e.getAttribute("dir");
+      if (d === "rtl" || d === "ltr") return d;
+    }
+    return rtlText(text) ? "rtl" : "ltr";
+  };
+  const picture = (img: Element): string => {
+    const m = /^data:([^;,]+);base64,(.*)$/s.exec(img.getAttribute("src") ?? "");
+    const ext = m && IMG_TYPES[m[1]];
+    if (!m || !ext) return "";
+    const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+    const size = imageSize(bytes);
+    if (!size) return "";
+    const name = `Pictures/img${pictures.length + 1}.${ext}`;
+    pictures.push({ name, type: m[1], bytes });
+    // 96 px an inch, at most 16 cm wide (the text width of an A4 page).
+    const k = Math.min(1, 16 / ((size[0] / 96) * 2.54));
+    const [w, h] = [((size[0] / 96) * 2.54 * k).toFixed(2), ((size[1] / 96) * 2.54 * k).toFixed(2)];
+    return `<draw:frame draw:name="img${pictures.length}" text:anchor-type="as-char" svg:width="${w}cm" svg:height="${h}cm"><draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`;
+  };
+  const inline = (n: Node): string => {
+    if (n.nodeType === 3) return esc((n.textContent ?? "").replace(/\s+/g, " "));
+    if (n.nodeType !== 1) return "";
+    const el = n as Element;
+    const kids = () => Array.from(el.childNodes).map(inline).join("");
+    switch (el.tagName) {
+      case "BR":
+        return "<text:line-break/>";
+      case "B":
+      case "STRONG":
+        return `<text:span text:style-name="Tb">${kids()}</text:span>`;
+      case "I":
+      case "EM":
+        return `<text:span text:style-name="Ti">${kids()}</text:span>`;
+      case "U":
+        return `<text:span text:style-name="Tu">${kids()}</text:span>`;
+      case "A": {
+        const href = el.getAttribute("href") ?? "";
+        return /^(https?:|mailto:)/i.test(href) ? `<text:a xlink:type="simple" xlink:href="${esc(href)}">${kids()}</text:a>` : kids();
+      }
+      case "IMG":
+        return picture(el);
+      default:
+        return kids();
+    }
+  };
+  const para = (el: Element | null, content: string, text: string, tag = "p", level = 0) => {
+    const d = dirOf(el, text);
+    return tag === "h"
+      ? `<text:h text:style-name="H${level}${d}" text:outline-level="${level}">${content}</text:h>`
+      : `<text:p text:style-name="P${d}">${content}</text:p>`;
+  };
+  /** Children of `el` as blocks; runs of loose inline content become paragraphs. */
+  const blocks = (el: Element): string => {
+    let out = "";
+    let run: Node[] = [];
+    const flush = () => {
+      const text = run.map((n) => n.textContent ?? "").join("");
+      const content = run.map(inline).join("");
+      if (text.trim() || content.includes("<draw:frame")) out += para(el, content.trim(), text);
+      run = [];
+    };
+    for (const n of Array.from(el.childNodes)) {
+      if (n.nodeType === 1 && BLOCKS.has((n as Element).tagName)) {
+        flush();
+        out += block(n as Element);
+      } else run.push(n);
+    }
+    flush();
+    return out;
+  };
+  const block = (el: Element): string => {
+    const text = el.textContent ?? "";
+    const tag = el.tagName;
+    if (/^H[1-6]$/.test(tag)) return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text, "h", Math.min(3, Number(tag[1])));
+    if (tag === "P") return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text);
+    if (tag === "PRE") return para(el, (el.textContent ?? "").split("\n").map(esc).join("<text:line-break/>"), text);
+    if (tag === "HR") return '<text:p text:style-name="Pltr"/>';
+    if (tag === "UL" || tag === "OL")
+      return (
+        `<text:list text:style-name="${tag === "OL" ? "Lnum" : "Lbul"}">` +
+        Array.from(el.children)
+          .filter((li) => li.tagName === "LI")
+          .map((li) => `<text:list-item>${blocks(li) || '<text:p text:style-name="Pltr"/>'}</text:list-item>`)
+          .join("") +
+        "</text:list>"
+      );
+    if (tag === "TABLE") {
+      const rows = Array.from(el.querySelectorAll("tr")).filter((r) => r.closest("table") === el);
+      const cols = Math.max(1, ...rows.map((r) => Array.from(r.children).filter((c) => c.tagName === "TD" || c.tagName === "TH").length));
+      tables++;
+      return (
+        `<table:table table:name="Table${tables}" table:style-name="Tbl"><table:table-column table:number-columns-repeated="${cols}"/>` +
+        rows
+          .map((r) => {
+            const cells = Array.from(r.children).filter((c) => c.tagName === "TD" || c.tagName === "TH");
+            const pad = cols - cells.length;
+            return (
+              "<table:table-row>" +
+              cells.map((c) => `<table:table-cell table:style-name="Cell" office:value-type="string">${blocks(c) || '<text:p text:style-name="Pltr"/>'}</table:table-cell>`).join("") +
+              (pad > 0 ? `<table:table-cell table:number-columns-repeated="${pad}"/>` : "") +
+              "</table:table-row>"
+            );
+          })
+          .join("") +
+        "</table:table>"
+      );
+    }
+    return blocks(el);
+  };
+  return { xml: blocks(doc.body), pictures };
+}
+
+const SIZES = ["20pt", "16pt", "13pt"];
+const AUTO_STYLES =
+  ["rtl", "ltr"]
+    .map((d) => {
+      const pp = `<style:paragraph-properties style:writing-mode="${d === "rtl" ? "rl-tb" : "lr-tb"}" fo:text-align="start"/>`;
+      return (
+        `<style:style style:name="P${d}" style:family="paragraph" style:parent-style-name="Standard">${pp}</style:style>` +
+        [1, 2, 3].map((l) => `<style:style style:name="H${l}${d}" style:family="paragraph" style:parent-style-name="Heading_20_${l}">${pp}</style:style>`).join("")
+      );
+    })
+    .join("") +
+  `<style:style style:name="Tb" style:family="text"><style:text-properties fo:font-weight="bold" style:font-weight-complex="bold"/></style:style>` +
+  `<style:style style:name="Ti" style:family="text"><style:text-properties fo:font-style="italic" style:font-style-complex="italic"/></style:style>` +
+  `<style:style style:name="Tu" style:family="text"><style:text-properties style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"/></style:style>` +
+  `<style:style style:name="Tbl" style:family="table"><style:table-properties style:width="16cm" table:align="margins"/></style:style>` +
+  `<style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:padding="0.1cm" fo:border="0.5pt solid #999999"/></style:style>` +
+  `<text:list-style style:name="Lbul">${[1, 2, 3]
+    .map((l) => `<text:list-level-style-bullet text:level="${l}" text:bullet-char="•"><style:list-level-properties text:space-before="${(l - 1) * 0.6 + 0.6}cm" text:min-label-width="0.6cm"/></text:list-level-style-bullet>`)
+    .join("")}</text:list-style>` +
+  `<text:list-style style:name="Lnum">${[1, 2, 3]
+    .map((l) => `<text:list-level-style-number text:level="${l}" style:num-format="1" style:num-suffix="."><style:list-level-properties text:space-before="${(l - 1) * 0.6 + 0.6}cm" text:min-label-width="0.6cm"/></text:list-level-style-number>`)
+    .join("")}</text:list-style>`;
+
+const STYLES = `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles ${NS} office:version="1.3"><office:styles>
+<style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.2cm" fo:line-height="140%"/><style:text-properties fo:font-size="12pt" style:font-size-complex="13pt"/></style:default-style>
+<style:style style:name="Standard" style:family="paragraph" style:class="text"/>
+${SIZES.map((s, i) => `<style:style style:name="Heading_20_${i + 1}" style:display-name="Heading ${i + 1}" style:family="paragraph" style:parent-style-name="Standard" style:class="text" style:default-outline-level="${i + 1}"><style:paragraph-properties fo:margin-top="0.4cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="${s}" fo:font-weight="bold" style:font-size-complex="${s}" style:font-weight-complex="bold"/></style:style>`).join("\n")}
+</office:styles>
+<office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2.5cm" fo:margin-right="2.5cm"/></style:page-layout></office:automatic-styles>
+<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles>
+</office:document-styles>
+`;
+
+/** The ODT file of `title` and `body` (sanitized HTML). */
+export async function htmlToOdt(title: string, body: string): Promise<Uint8Array> {
+  const { xml, pictures } = odfBody(body);
+  const zip = new JSZip();
+  zip.file("mimetype", "application/vnd.oasis.opendocument.text", { compression: "STORE" });
+  zip.file(
+    "content.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content ${NS} office:version="1.3"><office:automatic-styles>${AUTO_STYLES}</office:automatic-styles><office:body><office:text>${xml || '<text:p text:style-name="Pltr"/>'}</office:text></office:body></office:document-content>\n`,
+  );
+  zip.file("styles.xml", STYLES);
+  zip.file(
+    "meta.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3"><office:meta><dc:title>${esc(title)}</dc:title></office:meta></office:document-meta>\n`,
+  );
+  for (const p of pictures) zip.file(p.name, p.bytes);
+  zip.file(
+    "META-INF/manifest.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">
+ <manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="application/vnd.oasis.opendocument.text"/>
+ <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
+ <manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>
+ <manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>
+${pictures.map((p) => ` <manifest:file-entry manifest:full-path="${p.name}" manifest:media-type="${p.type}"/>`).join("\n")}
+</manifest:manifest>
+`,
+  );
+  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.oasis.opendocument.text" });
+}

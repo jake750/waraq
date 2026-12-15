@@ -28,6 +28,7 @@ function deps(over: Partial<RunDeps> = {}) {
     },
     openPdf: (b) => openPdf(b),
     renderPage: async (_doc, i, fmt) => new TextEncoder().encode(`${fmt}${i}`),
+    renderPixels: async () => ({ rgba: new Uint8ClampedArray([10, 20, 30, 255]), w: 1, h: 1 }),
     toPng: async (b) => b,
     ...over,
   };
@@ -94,6 +95,32 @@ test("pdf to docx", async () => {
   await run(job("office/sample-lo.pdf", "pdf", "docx"), d);
   expect(saved[0].name).toBe("sample-lo (converted).docx");
   expect([...saved[0].bytes.slice(0, 2)]).toEqual([0x50, 0x4b]); // zip
+});
+
+test("pdf to html, odt and epub keep the text", async () => {
+  for (const t of ["html", "odt", "epub"] as const) {
+    const { d, saved } = deps();
+    await run(job("arabic-book.pdf", "pdf", t), d);
+    expect(saved[0].name).toBe(`arabic-book (converted).${t}`);
+    if (t === "html") expect(new TextDecoder().decode(saved[0].bytes)).toContain('dir="rtl"');
+    else expect([...saved[0].bytes.slice(0, 2)]).toEqual([0x50, 0x4b]);
+  }
+});
+
+test("pdf to one TIFF with a page each", async () => {
+  const { d, saved } = deps();
+  await run(job("english-two-column.pdf", "pdf", "tiff"), d);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ name: "english-two-column (converted).tiff", mime: "image/tiff" });
+  expect([...saved[0].bytes.slice(0, 4)]).toEqual([0x49, 0x49, 42, 0]);
+});
+
+test("markdown to odt and epub on the phone", async () => {
+  for (const t of ["odt", "epub"] as const) {
+    const { d, saved } = deps({ platform: "android" });
+    await run(job("office/sample.md", "md", t), d);
+    expect(saved[0].mime).toContain(t === "odt" ? "opendocument" : "epub");
+  }
 });
 
 test("images become one pdf", async () => {

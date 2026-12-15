@@ -37,10 +37,15 @@ import {
   Images,
   PaintBucket,
   Palette,
+  GitCompareArrows,
 } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import { PAPER, nUp, pageBackground, replacePages, resizePages } from "./layout";
 import { canvasPng, extractImages } from "./images";
+import { changeMarks, compareLayouts, type Comparison } from "./compare";
+import { pageLayout, type PageLayout } from "../text/search";
+import { writeMarks } from "../editor/write";
+import { editorFonts } from "../editor/fonts";
 import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
 import { folderOf, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
@@ -67,7 +72,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -122,6 +127,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <ImagesTool fail={fail} />
       ) : tool === "background" ? (
         <BackgroundTool fail={fail} />
+      ) : tool === "compare" ? (
+        <CompareTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -141,6 +148,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       replace: t.toolReplace,
       images: t.toolImages,
       background: t.toolBackground,
+      compare: t.toolCompare,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -193,6 +201,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["headerFooter", t.toolHeaderFooter, t.toolHeaderFooterSub, <PanelTopBottomDashed size={ICON.md} />],
         ["watermark", t.toolWatermark, t.toolWatermarkSub, <Droplet size={ICON.md} />],
         ["background", t.toolBackground, t.toolBackgroundSub, <PaintBucket size={ICON.md} />],
+        ["compare", t.toolCompare, t.toolCompareSub, <GitCompareArrows size={ICON.md} />],
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
         ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
       ],
@@ -1229,6 +1238,115 @@ function ReplaceTool({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.repBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Compare files ----------
+
+/** Changes listed on screen; the marked copy has them all. */
+const SHOWN_CHANGES = 100;
+const clip = (s: string) => (s.length > 240 ? s.slice(0, 240) + "…" : s);
+
+function CompareTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [a, setA] = useState<Source | null>(null);
+  const [b, setB] = useState<Source | null>(null);
+  const [progress, setProgress] = useState("");
+  const [result, setResult] = useState<{ c: Comparison | null; layoutsB: PageLayout[]; noText: boolean } | null>(null);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!a) return <Pick label={t.choosePdf} multiple={false} onPicked={(r) => r[0] && run(async () => setA(await loadSource(r[0])), fail)} />;
+  const total = a.doc.numPages + (b?.doc.numPages ?? 0);
+  const layouts = async (s: Source, before: number) => {
+    const out: PageLayout[] = [];
+    for (let i = 0; i < s.doc.numPages; i++) {
+      setProgress(t.cmpReading(before + i + 1, total));
+      out.push(await pageLayout(s.doc, i));
+    }
+    return out;
+  };
+  const compare = () =>
+    run(async () => {
+      try {
+        const la = await layouts(a, 0);
+        const lb = await layouts(b!, a.doc.numPages);
+        const noText = !la.some((l) => l.text.trim()) || !lb.some((l) => l.text.trim());
+        setResult({ c: noText ? null : compareLayouts(la, lb), layoutsB: lb, noText });
+        setSaved([]);
+      } finally {
+        setProgress("");
+      }
+    }, fail);
+  const c = result?.c;
+  return (
+    <>
+      <div className="field">
+        <span className="field-label">{t.cmpOld}</span>
+        <p className="tool-file">
+          <span className="job-name"><FileName name={a.name} /></span>
+          <span className="ed-muted">{t.pagesTotal(a.doc.numPages)}</span>
+        </p>
+      </div>
+      <div className="field">
+        <span className="field-label">{t.cmpNew}</span>
+        {b ? (
+          <p className="tool-file">
+            <span className="job-name"><FileName name={b.name} /></span>
+            <span className="ed-muted">{t.pagesTotal(b.doc.numPages)}</span>
+          </p>
+        ) : (
+          <Pick label={t.cmpPickNew} multiple={false} onPicked={(r) => r[0] && run(async () => setB(await loadSource(r[0])), fail)} />
+        )}
+      </div>
+      {result && (
+        <section className="cmp-result" aria-live="polite">
+          {result.noText ? (
+            <p className="field-error">{t.cmpNoText}</p>
+          ) : !c ? (
+            <p className="field-error">{t.cmpTooDifferent}</p>
+          ) : !c.changes.length ? (
+            <p className="cmp-summary">{t.cmpNone}</p>
+          ) : (
+            <>
+              <p className="cmp-summary">{t.cmpSummary(c.added, c.removed)}</p>
+              <ol className="cmp-list">
+                {c.changes.slice(0, SHOWN_CHANGES).map((ch, i) => (
+                  <li key={i} className="cmp-item">
+                    <span className="cmp-page">{t.cmpPage(ch.pageB + 1)}</span>
+                    {ch.removed && <del dir="auto">{clip(ch.removed)}</del>}
+                    {ch.added && <ins dir="auto">{clip(ch.added)}</ins>}
+                  </li>
+                ))}
+              </ol>
+              {c.changes.length > SHOWN_CHANGES && <p className="ed-muted">{t.cmpMore(c.changes.length - SHOWN_CHANGES)}</p>}
+              <p className="ed-muted">{t.cmpSaveHint}</p>
+            </>
+          )}
+        </section>
+      )}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        {progress && <span className="ed-muted" role="status">{progress}</span>}
+        {c && c.changes.length > 0 && (
+          <button
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const marks = changeMarks(c, result!.layoutsB, t.cmpRemoved);
+                const out = await writeMarks(b!.bytes, marks, await editorFonts(marks), { flatten: false });
+                setSaved([await save(out, suffixName(b!.name, "compared"), b!)]);
+              }, fail)
+            }
+          >
+            {t.cmpSave}
+          </button>
+        )}
+        <button className="btn btn-primary" disabled={busy || !b} onClick={compare}>
+          {busy ? t.working : t.cmpBtn}
         </button>
       </div>
     </>

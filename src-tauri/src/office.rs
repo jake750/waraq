@@ -94,6 +94,7 @@ pub fn filter_for(target: &str, ext: &str) -> Option<&'static str> {
         _ if sheet || slides => None,
         "pdf" => Some("pdf:writer_pdf_Export"),
         "docx" => Some("docx:MS Word 2007 XML"),
+        "odt" => Some("odt:writer8"),
         "txt" => Some("txt:Text (encoded):UTF8"),
         _ => None,
     }
@@ -769,6 +770,7 @@ mod tests {
     fn filters() {
         assert_eq!(filter_for("pdf", "docx"), Some("pdf:writer_pdf_Export"));
         assert_eq!(filter_for("docx", "odt"), Some("docx:MS Word 2007 XML"));
+        assert_eq!(filter_for("odt", "docx"), Some("odt:writer8"));
         assert_eq!(filter_for("txt", "doc"), Some("txt:Text (encoded):UTF8"));
         assert_eq!(filter_for("exe", "docx"), None);
         assert_eq!(filter_for("pdf", "XLSX"), Some("pdf:calc_pdf_Export"));

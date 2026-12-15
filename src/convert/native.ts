@@ -141,6 +141,7 @@ export function appDeps(officeReady: () => boolean): RunDeps {
     save: saveOutput,
     openPdf: (b) => openPdf(b),
     renderPage: async (doc: PDFDocumentProxy, i, fmt, dpi) => (await import("./fromPdf")).renderPageImage(doc, i, fmt, dpi),
+    renderPixels: async (doc: PDFDocumentProxy, i, dpi) => (await import("./fromPdf")).renderPagePixels(doc, i, dpi),
     toPng: webpToPng,
   };
 }

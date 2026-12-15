@@ -108,6 +108,10 @@
 }
 
 .tool-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
   margin: 0;
   color: var(--text-3);
 }
@@ -395,4 +399,61 @@
   border: 0;
   padding: 0;
   cursor: pointer;
+}
+
+/* Compare files: the changes, taken-out words struck in red, added ones underlined in green. */
+.cmp-result {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.cmp-summary {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.cmp-list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.cmp-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  line-height: 1.6;
+}
+
+.cmp-page {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-item del {
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentcolor 55%, transparent);
+}
+
+.cmp-item ins {
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-sm);
+  background: var(--success-soft);
+  color: var(--success);
+  text-decoration: none;
 }

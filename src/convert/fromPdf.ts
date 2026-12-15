@@ -131,3 +131,25 @@ export async function renderPageImage(doc: PDFDocumentProxy, pageIndex: number, 
     page.cleanup();
   }
 }
+
+/** One page's pixels (RGBA, white paper) at `dpi`, capped at ~40 MP like `renderPageImage`. */
+export async function renderPagePixels(doc: PDFDocumentProxy, pageIndex: number, dpi: number): Promise<{ rgba: Uint8ClampedArray; w: number; h: number }> {
+  const page = await doc.getPage(pageIndex + 1);
+  try {
+    const unit = page.getViewport({ scale: 1 });
+    const scale = Math.min(dpi / 72, Math.sqrt(40e6 / (unit.width * unit.height)));
+    const viewport = page.getViewport({ scale });
+    const canvas = pageCanvas();
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, viewport }).promise;
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    canvas.width = canvas.height = 0;
+    return { rgba: data, w: width, h: height };
+  } finally {
+    page.cleanup();
+  }
+}
