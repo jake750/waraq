@@ -36,6 +36,9 @@ type Props = {
   onPrint?(): void;
   /** Saves a file kept inside the document (an attachment) next to it. */
   onSaveFile?(name: string, bytes: Uint8Array): void;
+  /** A part of a page copied as a picture (saved when it couldn't go on the clipboard). */
+  onSnapshot?(png: Uint8Array, page: number, copied: boolean): void;
+  onSnapshotMiss?(): void;
 };
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
@@ -219,6 +222,8 @@ export default function ReaderScreen(p: Props) {
         onConvert={p.onConvert}
         onShare={p.onShare}
         onPrint={p.onPrint}
+        onSnapshot={p.onSnapshot}
+        onSnapshotMiss={p.onSnapshotMiss}
         bookmarks={markedPages}
         onBookmark={toggleMark}
         onReadAloud={voice ? readAloud : undefined}

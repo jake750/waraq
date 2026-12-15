@@ -1292,3 +1292,42 @@ kbd {
     bottom: calc(76px + env(safe-area-inset-bottom));
   }
 }
+
+/* Snapshot: drag over a page to copy that part as a picture. */
+.snap-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-scrim);
+  cursor: crosshair;
+  touch-action: none;
+}
+.snap-box {
+  position: fixed;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+.snap-hint {
+  position: fixed;
+  inset-inline: var(--sp-3);
+  top: calc(var(--sp-3) + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-inline-size: 420px;
+  min-block-size: 44px;
+  margin-inline: auto;
+  padding-block: var(--sp-1);
+  padding-inline: var(--sp-4) var(--sp-1);
+  color: var(--toast-fg);
+  background: var(--toast-bg);
+  border: 1px solid var(--toast-stroke);
+  border-radius: var(--r-pill);
+  box-shadow: var(--elev-2);
+  cursor: default;
+}
+.snap-hint span {
+  flex: 1;
+  font-size: var(--fs-sm);
+}

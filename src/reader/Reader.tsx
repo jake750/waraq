@@ -17,8 +17,9 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, ChevronsDown, Minus, Plus } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
+import Snapshot from "./SnapLayer";
 import PageJump from "./PageJump";
 import { nextTone } from "./toneCycle";
 import { haptic } from "../ui/haptic";
@@ -75,6 +76,10 @@ type Props = {
   /** Pages the user bookmarked, and marking or unmarking one. */
   bookmarks?: ReadonlySet<number>;
   onBookmark?(page: number): void;
+  /** A part of a page as a PNG, and whether it is already on the clipboard. */
+  onSnapshot?(png: Uint8Array, page: number, copied: boolean): void;
+  /** Says why a snapshot came to nothing. */
+  onSnapshotMiss?(): void;
   /** Starts reading aloud from `page`. */
   onReadAloud?(page: number): void;
   /** Changes when a layer is shown or hidden. */
@@ -190,6 +195,8 @@ export default function Reader(p: Props) {
   const toneClass = night ? (night.contrast ? " night contrast" : night.secret ? " sepia secret" : night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
+  const [snap, setSnap] = useState(false);
+  const endSnap = useCallback(() => setSnap(false), []);
   const [jumpOpen, setJumpOpen] = useState(false);
   const toneLabel = secret ? t.secretInk : tone === "auto" ? t.toneAuto : tone === "night" ? t.night : tone === "sepia" ? t.sepia : tone === "contrast" ? t.toneContrast : t.toneDay;
   const [full, setFullNow] = useState(false);
@@ -732,6 +739,7 @@ export default function Reader(p: Props) {
     ...(onBookmark ? [{ label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current) }] : []),
     ...(p.onReadAloud ? [{ label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
     { label: t.rotateView, icon: RotateCw, run: rotateView },
+    ...(p.onSnapshot ? [{ label: t.snapshot, icon: Camera, run: () => setSnap(true) }] : []),
     ...(view !== "single" ? [{ label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
     ...(p.onPrint ? [{ label: t.print, icon: Printer, run: p.onPrint }] : []),
     ...(folded
@@ -745,6 +753,18 @@ export default function Reader(p: Props) {
 
   return (
     <div className={full ? "reader full" : leavingBars ? "reader leaving-bars" : "reader"}>
+      {snap && p.onSnapshot && (
+        <Snapshot
+          doc={p.doc}
+          turn={turn}
+          onCancel={endSnap}
+          onMiss={() => p.onSnapshotMiss?.()}
+          onDone={(png, page, copied) => {
+            setSnap(false);
+            p.onSnapshot!(png, page, copied);
+          }}
+        />
+      )}
       <Presence show={keysHelp} modal>
         <ShortcutsDialog onClose={() => setKeysHelp(false)} />
       </Presence>

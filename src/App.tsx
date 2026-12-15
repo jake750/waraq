@@ -497,6 +497,16 @@ export default function App() {
                 (e: unknown) => showToast(String(e)),
               )
             }
+            onSnapshot={(png, page, copied) => {
+              if (copied) return showToast(t.snapCopied);
+              // Where pictures can't go on the clipboard (Android), the part is saved as a file.
+              const base = open.name.replace(/\.pdf$/i, "");
+              saveOutput(png, `${base} (page ${page}).png`, folderOf(open.ref), "image/png").then(
+                (s: { label?: string; name: string }) => showToast(t.attachmentSaved(s.label ?? s.name)),
+                (e: unknown) => showToast(String(e)),
+              );
+            }}
+            onSnapshotMiss={() => showToast(t.snapMissed)}
             onShare={
               open.ref.kind === "uri"
                 ? () => invoke("android_share", { uri: (open.ref as { uri: string }).uri, mime: "application/pdf" }).catch((e) => showToast(String(e)))

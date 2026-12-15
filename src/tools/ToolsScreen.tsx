@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { PDFDocument } from "pdf-lib";
 import {
@@ -39,6 +39,11 @@ import {
   Palette,
   GitCompareArrows,
   Contrast,
+  ScanLine,
+  Plus,
+  TableOfContents,
+  IndentIncrease,
+  IndentDecrease,
   Wrench,
 } from "lucide-react";
 import { useT, type Strings } from "../i18n";
@@ -52,9 +57,11 @@ import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
 import { folderOf, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
 import { openPdf } from "../pdf/openPdf";
-import { renderPageImage } from "../convert/fromPdf";
+import { renderPageImage, renderPagePixels } from "../convert/fromPdf";
+import { cleanPage, cleanedPdf, type CleanPage, type Pixels, type ScanMode } from "./scanClean";
 import { canvasGrayJpeg, grayscalePdf } from "./grayscale";
 import { repairPdf } from "./repair";
+import { move as moveEntry, remove as removeEntry, shift as shiftEntry, writeOutline, type Entry } from "./outlineEdit";
 import { asConvertError } from "../convert/errors";
 import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/native";
 import type { Saved } from "../convert/queue";
@@ -78,7 +85,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background" | "compare" | "grayscale" | "repair" | "outline" | "scan";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -139,6 +146,10 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <GrayscaleTool fail={fail} />
       ) : tool === "repair" ? (
         <RepairTool fail={fail} />
+      ) : tool === "outline" ? (
+        <OutlineTool fail={fail} />
+      ) : tool === "scan" ? (
+        <ScanTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -161,6 +172,8 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       compare: t.toolCompare,
       grayscale: t.toolGrayscale,
       repair: t.toolRepair,
+      outline: t.toolOutline,
+      scan: t.toolScan,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -202,7 +215,9 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["layout", t.toolLayout, t.toolLayoutSub, <Columns2 size={ICON.md} />],
         ["replace", t.toolReplace, t.toolReplaceSub, <Replace size={ICON.md} />],
         ["images", t.toolImages, t.toolImagesSub, <Images size={ICON.md} />],
+        ["outline", t.toolOutline, t.toolOutlineSub, <TableOfContents size={ICON.md} />],
         ["ocr", t.toolOcr, t.toolOcrSub, <ScanText size={ICON.md} />],
+        ["scan", t.toolScan, t.toolScanSub, <ScanLine size={ICON.md} />],
       ],
     ],
     [t.toolsGroupSize, [["compress", t.toolCompress, t.toolCompressSub, <Minimize2 size={ICON.md} />]]],
@@ -851,6 +866,203 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.cleanBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Contents (the file's own outline) ----------
+
+function OutlineTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [src, setSrc] = useState<Source | null>(null);
+  const [items, setItems] = useState<Entry[]>([]);
+  const [at, setAt] = useState(-1);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => () => void src?.doc.loadingTask.destroy().catch(() => {}), [src]);
+  if (!src)
+    return (
+      <Pick
+        label={t.choosePdf}
+        multiple={false}
+        onPicked={(r) =>
+          r[0] &&
+          run(async () => {
+            const s = await loadSource(r[0]);
+            setItems(await flattenOutline(s.doc).catch(() => []));
+            setSrc(s);
+          }, fail)
+        }
+      />
+    );
+  const n = src.doc.numPages;
+  const edit = (next: Entry[], sel = at) => {
+    setItems(next);
+    setAt(Math.min(sel, next.length - 1));
+    setSaved([]);
+  };
+  const focusTitle = (i: number) => requestAnimationFrame(() => list.current?.querySelectorAll<HTMLInputElement>(".ol-title")[i]?.focus());
+  const add = () => {
+    const after = at >= 0 ? at : items.length - 1;
+    const base = items[after];
+    const entry: Entry = { title: "", page: base ? base.page : 1, depth: base ? base.depth : 0 };
+    // After the selected entry and the ones under it.
+    let pos = after + 1;
+    while (base && pos < items.length && items[pos].depth > base.depth) pos++;
+    edit([...items.slice(0, pos), entry, ...items.slice(pos)], pos);
+    focusTitle(pos);
+  };
+  const sel = at >= 0 && at < items.length;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={src.name} /></span> · {t.pagesTotal(n)}
+      </p>
+      <p className="settings-hint">{items.length ? t.olHint : t.olEmpty}</p>
+      <div className="ol-bar" role="toolbar" aria-label={t.toolOutline}>
+        <button className="btn btn-sm" onClick={add}>
+          <Plus size={ICON.sm} />
+          {t.olAdd}
+        </button>
+        <span className="ol-gap" />
+        <button className="icon-btn" disabled={!sel} onClick={() => { const r = moveEntry(items, at, -1); edit(r.items, r.at); }} aria-label={t.olUp} title={t.olUp}>
+          <ArrowUp size={ICON.sm} />
+        </button>
+        <button className="icon-btn" disabled={!sel} onClick={() => { const r = moveEntry(items, at, 1); edit(r.items, r.at); }} aria-label={t.olDown} title={t.olDown}>
+          <ArrowDown size={ICON.sm} />
+        </button>
+        <button className="icon-btn" disabled={!sel} onClick={() => edit(shiftEntry(items, at, -1))} aria-label={t.olOut} title={t.olOut}>
+          <IndentDecrease size={ICON.sm} className="flip-rtl" />
+        </button>
+        <button className="icon-btn" disabled={!sel} onClick={() => edit(shiftEntry(items, at, 1))} aria-label={t.olIn} title={t.olIn}>
+          <IndentIncrease size={ICON.sm} className="flip-rtl" />
+        </button>
+        <button className="icon-btn" disabled={!sel} onClick={() => edit(removeEntry(items, at))} aria-label={t.olDelete} title={t.olDelete}>
+          <Trash2 size={ICON.sm} />
+        </button>
+      </div>
+      {items.length > 0 && (
+        <ul className="ol-list" ref={list}>
+          {items.map((e, i) => (
+            <li key={i} className={i === at ? "ol-row on" : "ol-row"} style={{ "--depth": e.depth } as CSSProperties} onFocusCapture={() => setAt(i)} onClick={() => setAt(i)}>
+              <input
+                className="text-input ol-title"
+                value={e.title}
+                placeholder={t.olTitle}
+                aria-label={t.olTitle}
+                dir="auto"
+                onChange={(ev) => edit(items.map((x, k) => (k === i ? { ...x, title: ev.target.value } : x)), i)}
+              />
+              <input
+                className="num-input ol-page"
+                type="number"
+                min={1}
+                max={n}
+                value={e.page}
+                aria-label={t.olPage}
+                title={t.olPage}
+                onChange={(ev) => edit(items.map((x, k) => (k === i ? { ...x, page: Math.max(1, Math.min(n, Math.round(Number(ev.target.value)) || 1)) } : x)), i)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const pdf = await loadPdf(src.bytes);
+              writeOutline(pdf, items);
+              setSaved([await save(await pdf.save(), suffixName(src.name, "contents"), src)]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.olSave}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Clean up scans ----------
+
+/** Pixels as a JPEG through a canvas. */
+async function pixelsJpeg({ rgba, w, h }: Pixels): Promise<Uint8Array> {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d")!.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+  const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+  c.width = c.height = 0;
+  if (!blob) throw new Error("jpeg");
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function ScanTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [src, setSrc] = useState<Source | null>(null);
+  const [mode, setMode] = useState<ScanMode>("gray");
+  const [straighten, setStraighten] = useState(true);
+  const [progress, setProgress] = useState("");
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  useEffect(() => () => void src?.doc.loadingTask.destroy().catch(() => {}), [src]);
+  if (!src) return <Pick label={t.choosePdf} multiple={false} onPicked={(r) => r[0] && run(async () => setSrc(await loadSource(r[0])), fail)} />;
+  const n = src.doc.numPages;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={src.name} /></span> · {t.pagesTotal(n)}
+      </p>
+      <p className="settings-hint">{t.scanHint}</p>
+      <div className="split-modes" role="radiogroup" aria-label={t.scanMode}>
+        {(["color", "gray", "bw"] as const).map((k) => (
+          <label key={k} className="radio-row">
+            <input type="radio" name="scan-mode" checked={mode === k} onChange={() => setMode(k)} />
+            <span>{t.scanModes[k]}</span>
+          </label>
+        ))}
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={straighten} onChange={(e) => setStraighten(e.target.checked)} />
+        <span>{t.scanStraighten}</span>
+      </label>
+      {progress && <p className="settings-hint" role="status">{progress}</p>}
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const pages: { page: CleanPage; size: [number, number] }[] = [];
+              let turned = 0;
+              setSaved([]);
+              for (let i = 0; i < n; i++) {
+                setProgress(t.scanProgress(i + 1, n));
+                const page = await src.doc.getPage(i + 1);
+                const vp = page.getViewport({ scale: 1 });
+                const px = await renderPagePixels(src.doc, i, 200);
+                const done = await cleanPage(px, { mode, straighten }, pixelsJpeg);
+                if (Math.abs(done.skew) >= 0.2) turned++;
+                pages.push({ page: done, size: [vp.width, vp.height] });
+              }
+              const out = await cleanedPdf(pages);
+              setProgress(straighten ? t.scanTurned(turned) : "");
+              setSaved([await save(out, suffixName(src.name, "cleaned"), src)]);
+            }, (e) => {
+              setProgress("");
+              fail(e);
+            })
+          }
+        >
+          {busy ? t.working : t.scanBtn}
         </button>
       </div>
     </>

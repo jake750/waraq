@@ -464,3 +464,44 @@
   align-items: center;
   gap: var(--sp-2);
 }
+
+/* Contents editor: a toolbar for the selected entry, then the entries indented by level. */
+.ol-bar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-block: var(--sp-3);
+}
+.ol-bar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.ol-gap {
+  flex: 1;
+}
+.ol-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+.ol-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1);
+  padding-inline-start: calc(var(--sp-1) + min(var(--depth), 6) * var(--sp-5));
+  border-radius: var(--r-sm);
+}
+.ol-row.on {
+  background: var(--surface-2);
+}
+.ol-title {
+  flex: 1;
+  min-inline-size: 0;
+}
+.ol-page {
+  inline-size: 64px;
+}
