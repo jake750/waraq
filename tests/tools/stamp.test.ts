@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import { numberPages, pageLabel, stripMetadata } from "../../src/tools/stamp";
+import { labelRanges, numberPages, pageLabel, stripMetadata, toRoman } from "../../src/tools/stamp";
 import { openPdf } from "../../src/pdf/openPdf";
 import { pageText } from "../../src/text/search";
 
@@ -38,4 +38,21 @@ test("metadata is removed and pages are kept", async () => {
   expect(doc.getAuthor()).toBeUndefined();
   expect(doc.getKeywords()).toBeUndefined();
   expect(doc.getProducer()).toBeUndefined();
+});
+
+test("front pages in Roman numerals, Bates numbers, and matching page labels", async () => {
+  const o = { pos: "center" as const, start: 1, skipFirst: false, format: "n" as const };
+  expect([1, 4, 9, 14, 40].map(toRoman)).toEqual(["i", "iv", "ix", "xiv", "xl"]);
+  expect([0, 1, 2, 3].map((i) => pageLabel(i, 4, { ...o, roman: 2 }))).toEqual(["i", "ii", "1", "2"]);
+  expect(pageLabel(0, 4, { ...o, prefix: "ABC-", digits: 6, start: 120 })).toBe("ABC-000120");
+  expect(pageLabel(0, 1, { ...o, prefix: "قضية X" })).toBe(" X1");
+  expect(labelRanges(5, { ...o, skipFirst: true, roman: 2 })).toEqual([
+    [0, {}],
+    [1, { S: "r" }],
+    [3, { S: "D" }],
+  ]);
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 4; i++) pdf.addPage([300, 400]);
+  const doc = await openPdf(await numberPages(await pdf.save(), { ...o, roman: 2 }));
+  expect(await doc.getPageLabels()).toEqual(["i", "ii", "1", "2"]);
 });

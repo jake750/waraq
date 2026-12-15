@@ -32,8 +32,15 @@ import {
   PanelTopBottomDashed,
   Eye,
   EyeOff,
+  Columns2,
+  Replace,
+  Images,
+  PaintBucket,
+  Palette,
 } from "lucide-react";
-import { useT } from "../i18n";
+import { useT, type Strings } from "../i18n";
+import { PAPER, nUp, pageBackground, replacePages, resizePages } from "./layout";
+import { canvasPng, extractImages } from "./images";
 import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
 import { folderOf, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
@@ -44,7 +51,7 @@ import type { Saved } from "../convert/queue";
 import { assemble, loadPdf, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
 import { compressPdf, type Reencode } from "./compress";
-import { numberPages, stripMetadata, type NumberOpts } from "./stamp";
+import { latinPrefix, numberPages, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
@@ -60,7 +67,7 @@ import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
 import FileName from "../ui/FileName";
 
-export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr";
+export type Tool = "organize" | "merge" | "split" | "compress" | "numbers" | "clean" | "protect" | "watermark" | "headerFooter" | "crop" | "ocr" | "layout" | "replace" | "images" | "background";
 /** `pdf`: the pdf-lib parse made to check the file, kept so saving needn't parse it again. */
 type Source = { ref: DocRef; name: string; bytes: Uint8Array; doc: PDFDocumentProxy; pdf: PDFDocument };
 type Props = { onToast(msg: string, undo?: () => void, kind?: ToastKind): void; onEdit(ref: DocRef): void; initialTool?: Tool; current?: { ref: DocRef; name: string } | null };
@@ -107,6 +114,14 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <CropTool fail={fail} />
       ) : tool === "ocr" ? (
         <OcrTool fail={fail} />
+      ) : tool === "layout" ? (
+        <LayoutTool fail={fail} />
+      ) : tool === "replace" ? (
+        <ReplaceTool fail={fail} />
+      ) : tool === "images" ? (
+        <ImagesTool fail={fail} />
+      ) : tool === "background" ? (
+        <BackgroundTool fail={fail} />
       ) : (
         <Compress fail={fail} onToast={onToast} />
       );
@@ -122,6 +137,10 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       headerFooter: t.toolHeaderFooter,
       crop: t.toolCrop,
       ocr: t.toolOcr,
+      layout: t.toolLayout,
+      replace: t.toolReplace,
+      images: t.toolImages,
+      background: t.toolBackground,
     }[tool];
     return (
       <CurrentDoc.Provider value={current}>
@@ -160,6 +179,9 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["merge", t.toolMerge, t.toolMergeSub, <FileStack size={ICON.md} />],
         ["split", t.toolSplit, t.toolSplitSub, <Scissors size={ICON.md} />],
         ["crop", t.toolCrop, t.toolCropSub, <Crop size={ICON.md} />],
+        ["layout", t.toolLayout, t.toolLayoutSub, <Columns2 size={ICON.md} />],
+        ["replace", t.toolReplace, t.toolReplaceSub, <Replace size={ICON.md} />],
+        ["images", t.toolImages, t.toolImagesSub, <Images size={ICON.md} />],
         ["ocr", t.toolOcr, t.toolOcrSub, <ScanText size={ICON.md} />],
       ],
     ],
@@ -170,6 +192,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         ["numbers", t.toolNumbers, t.toolNumbersSub, <Hash size={ICON.md} />],
         ["headerFooter", t.toolHeaderFooter, t.toolHeaderFooterSub, <PanelTopBottomDashed size={ICON.md} />],
         ["watermark", t.toolWatermark, t.toolWatermarkSub, <Droplet size={ICON.md} />],
+        ["background", t.toolBackground, t.toolBackgroundSub, <PaintBucket size={ICON.md} />],
         ["clean", t.toolClean, t.toolCleanSub, <UserX size={ICON.md} />],
         ["protect", t.toolProtect, t.toolProtectSub, <LockKeyhole size={ICON.md} />],
       ],
@@ -201,10 +224,9 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
 }
 
 /** Saved results with open / show in folder (PC) / share (phone). */
-export function Results({ saved }: { saved: Saved[] }) {
+export function Results({ saved, mime = "application/pdf" }: { saved: Saved[]; mime?: string }) {
   const t = useT();
   if (!saved.length) return null;
-  const mime = "application/pdf";
   const err = () => {};
   return (
     <div className="tool-results" role="status">
@@ -692,6 +714,30 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
         <input type="checkbox" checked={opts.skipFirst} onChange={(e) => setOpts({ ...opts, skipFirst: e.target.checked })} />
         <span>{t.numSkipFirst}</span>
       </label>
+      <div className="num-extra">
+        <label className="field">
+          <span className="field-label">{t.numRoman}</span>
+          <input className="num-input" type="number" min={0} max={50} value={opts.roman ?? 0} onChange={(e) => setOpts({ ...opts, roman: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })} />
+        </label>
+        <label className="field">
+          <span className="field-label">{t.numStart}</span>
+          <input className="num-input" type="number" min={0} value={opts.start} onChange={(e) => setOpts({ ...opts, start: Math.max(0, Number(e.target.value) || 0) })} />
+        </label>
+        <label className="field">
+          <span className="field-label">{t.numPrefix}</span>
+          <input className="text-input" dir="ltr" maxLength={24} placeholder="CASE-" value={opts.prefix ?? ""} onChange={(e) => setOpts({ ...opts, prefix: latinPrefix(e.target.value) })} />
+        </label>
+        <label className="field">
+          <span className="field-label">{t.numDigits}</span>
+          <select value={opts.digits ?? 1} onChange={(e) => setOpts({ ...opts, digits: Number(e.target.value) })}>
+            {[1, 3, 4, 6, 8].map((d) => (
+              <option key={d} value={d} dir="ltr">
+                {d === 1 ? "1" : "0".repeat(d - 1) + "1"}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <div className="convert-actions">
         <Results saved={saved} />
         <button
@@ -1033,6 +1079,240 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.hfBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Page size and layout ----------
+
+type LayoutMode = "resize" | "two" | "four" | "booklet";
+
+function LayoutTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [mode, setMode] = useState<LayoutMode>("resize");
+  const [paper, setPaper] = useState<keyof typeof PAPER>("a4");
+  const [rtl, setRtl] = useState(true);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <div className="pref">
+        <div className="segmented">
+          {([
+            ["resize", t.layResize],
+            ["two", t.layTwo],
+            ["four", t.layFour],
+            ["booklet", t.layBooklet],
+          ] as const).map(([v, label]) => (
+            <button key={v} aria-pressed={mode === v} onClick={() => setMode(v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === "resize" ? (
+        <div className="pref">
+          <span className="field-label">{t.layPaper}</span>
+          <div className="segmented">
+            {(["a4", "a5", "letter"] as const).map((v) => (
+              <button key={v} aria-pressed={paper === v} onClick={() => setPaper(v)}>
+                <span dir="ltr">{v === "letter" ? "Letter" : v.toUpperCase()}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <label className="check">
+          <input type="checkbox" checked={rtl} onChange={(e) => setRtl(e.target.checked)} />
+          <span>{t.layRtl}</span>
+        </label>
+      )}
+      <p className="settings-hint">{mode === "booklet" ? t.layBookletHint : t.layLinksNote}</p>
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const bytes = await readDocument(file.ref);
+              const out = mode === "resize" ? await resizePages(bytes, PAPER[paper]) : await nUp(bytes, { per: mode === "four" ? 4 : 2, booklet: mode === "booklet", rtl });
+              setSaved([await saveOutput(out, suffixName(file.name, mode === "resize" ? paper : mode === "booklet" ? "booklet" : `${mode === "four" ? 4 : 2}-up`), folderOf(file.ref), "application/pdf")]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.layBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Replace pages ----------
+
+function ReplaceTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [src, setSrc] = useState<Source | null>(null);
+  const [other, setOther] = useState<{ ref: DocRef; name: string; pages: number } | null>(null);
+  const [from, setFrom] = useState(1);
+  const [count, setCount] = useState(1);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!src) return <Pick label={t.choosePdf} multiple={false} onPicked={(r) => r[0] && run(async () => setSrc(await loadSource(r[0])), fail)} />;
+  const n = src.doc.numPages;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={src.name} /></span>
+        <span className="ed-muted">{t.pagesTotal(n)}</span>
+      </p>
+      <label className="field">
+        <span className="field-label">{t.repFrom}</span>
+        <input className="num-input" type="number" min={1} max={n} value={from} onChange={(e) => setFrom(Math.max(1, Math.min(n, Number(e.target.value) || 1)))} />
+      </label>
+      <label className="field">
+        <span className="field-label">{t.repCount}</span>
+        <input className="num-input" type="number" min={0} max={n - from + 1} value={count} onChange={(e) => setCount(Math.max(0, Math.min(n - from + 1, Number(e.target.value) || 0)))} />
+      </label>
+      <div className="field">
+        <span className="field-label">{t.repWith}</span>
+        {other ? (
+          <p className="tool-file">
+            <span className="job-name"><FileName name={other.name} /></span>
+            <span className="ed-muted">{t.pagesTotal(other.pages)}</span>
+          </p>
+        ) : (
+          <Pick
+            label={t.repPickOther}
+            multiple={false}
+            onPicked={(r) =>
+              r[0] &&
+              run(async () => {
+                const o = await loadSource(r[0]);
+                setOther({ ref: o.ref, name: o.name, pages: o.doc.numPages });
+              }, fail)
+            }
+          />
+        )}
+      </div>
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy || !other}
+          onClick={() =>
+            run(async () => {
+              const out = await replacePages(src.bytes, await readDocument(other!.ref), from - 1, count);
+              setSaved([await save(out, suffixName(src.name, "replaced"), src)]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.repBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Extract images ----------
+
+function ImagesTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const [note, setNote] = useState("");
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <p className="settings-hint">{t.imgHint}</p>
+      {note && <p className="settings-hint" role="status">{note}</p>}
+      <div className="convert-actions">
+        <Results saved={saved} mime={saved[0]?.name.endsWith(".png") ? "image/png" : "image/jpeg"} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const { images, skipped } = await extractImages(await readDocument(file.ref), canvasPng);
+              const base = file.name.replace(/\.pdf$/i, "");
+              const out: Saved[] = [];
+              for (const [k, im] of images.entries())
+                out.push(await saveOutput(im.bytes, `${base} - ${k + 1}.${im.ext}`, folderOf(file.ref), im.ext === "jpg" ? "image/jpeg" : "image/png"));
+              setSaved(out);
+              setNote(!images.length ? t.imgNone : skipped ? t.imgSkipped(skipped) : "");
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.imgBtn}
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Page colour ----------
+
+const PAPER_COLOURS: [keyof Strings & ("bgCream" | "bgGrey" | "bgBlue" | "bgGreen"), [number, number, number]][] = [
+  ["bgCream", [0.99, 0.96, 0.88]],
+  ["bgGrey", [0.93, 0.93, 0.93]],
+  ["bgBlue", [0.9, 0.94, 0.99]],
+  ["bgGreen", [0.91, 0.97, 0.9]],
+];
+
+function BackgroundTool({ fail }: { fail(e: unknown): void }) {
+  const t = useT();
+  const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
+  const [color, setColor] = useState<[number, number, number]>(PAPER_COLOURS[0][1]);
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const { busy, run } = useBusy();
+  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  const hex = "#" + color.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+  return (
+    <>
+      <p className="tool-file">
+        <span className="job-name"><FileName name={file.name} /></span>
+      </p>
+      <div className="bg-swatches" role="radiogroup" aria-label={t.toolBackground}>
+        {PAPER_COLOURS.map(([k, c]) => (
+          <button key={k} role="radio" aria-checked={c.join() === color.join()} className="bg-swatch" title={t[k]} aria-label={t[k]} style={{ background: `rgb(${c.map((v) => Math.round(v * 255)).join(",")})` }} onClick={() => setColor(c)} />
+        ))}
+        <label className="bg-swatch bg-custom" title={t.bgCustom}>
+          <Palette size={ICON.md} aria-hidden />
+          <input
+            type="color"
+            aria-label={t.bgCustom}
+            value={hex}
+            onChange={(e) => {
+              const m = e.target.value.match(/[0-9a-f]{2}/gi);
+              if (m) setColor(m.map((x) => parseInt(x, 16) / 255) as [number, number, number]);
+            }}
+          />
+        </label>
+      </div>
+      <div className="convert-actions">
+        <Results saved={saved} />
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              const out = await pageBackground(await readDocument(file.ref), color);
+              setSaved([await saveOutput(out, suffixName(file.name, "coloured"), folderOf(file.ref), "application/pdf")]);
+            }, fail)
+          }
+        >
+          {busy ? t.working : t.bgBtn}
         </button>
       </div>
     </>
