@@ -260,26 +260,49 @@
 }
 
 .settings-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-2-5);
   margin: var(--sp-1-5) 0 0;
   padding: var(--sp-3) var(--sp-3-5);
   border-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.settings-hint {
-  margin: 0 0 var(--sp-2);
-  color: var(--text-3);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base-sm);
   line-height: var(--lh-body);
+}
+.settings-note summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2-5);
+  color: var(--text);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+}
+.settings-note summary::-webkit-details-marker {
+  display: none;
+}
+.settings-note summary span {
+  flex: 1;
+}
+.settings-note p {
+  margin: var(--sp-2) 0 0;
+  padding-inline-start: calc(20px + var(--sp-2-5));
 }
 .settings-note svg {
   flex: none;
   color: var(--accent-text);
-  margin-top: var(--sp-0-5);
+}
+.settings-note .settings-note-more {
+  color: var(--text-3);
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.settings-note[open] .settings-note-more {
+  transform: rotate(180deg);
+}
+.settings-hint {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-base-sm);
+  line-height: var(--lh-body);
 }
 
 .segmented {
@@ -377,7 +400,7 @@
   .sheet.settings {
     inset: 50% auto auto 50%;
     transform: translate(-50%, -50%);
-    width: min(440px, calc(100% - 32px));
+    width: min(520px, calc(100% - 32px));
     max-height: calc(100% - 64px);
     padding: var(--sp-6);
     gap: var(--sp-4-5);

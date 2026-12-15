@@ -1012,11 +1012,12 @@ select:focus-visible {
 @media (max-width: 719px) {
   /* Phones: the bar is a floating capsule over the pages, in three columns (close and panel, the
      page chip in the true middle, the tools), so it can slide away while reading (Reader.tsx
-     toggles .bar-hidden on scroll and tap). The pages keep room below them for the last lines. */
+     toggles .bar-hidden on scroll and tap). The pages keep room below them for the last lines.
+     Not the editor's bar (.ed-bar): it stays on top, as the tool strip takes the bottom edge. */
   .reader {
     position: relative;
   }
-  :root .reader-bar {
+  :root .reader-bar:not(.ed-bar) {
     position: absolute;
     inset-inline: var(--sp-3);
     bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
@@ -1037,10 +1038,10 @@ select:focus-visible {
   /* Frosted where supported. On a pseudo-element: a backdrop-filter on the bar itself would trap
      its fixed menus and their scrims inside it. */
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    :root .reader-bar {
+    :root .reader-bar:not(.ed-bar) {
       background: color-mix(in srgb, var(--surface) 78%, transparent);
     }
-    .reader-bar::before {
+    .reader-bar:not(.ed-bar)::before {
       content: "";
       position: absolute;
       inset: 0;
@@ -1061,7 +1062,7 @@ select:focus-visible {
     justify-self: end;
     gap: 0;
   }
-  .reader-bar.bar-hidden:not(:focus-within) {
+  .reader-bar.bar-hidden:not(:focus-within, .ed-bar) {
     transform: translateY(calc(100% + var(--sp-3) + var(--sp-2) + env(safe-area-inset-bottom)));
     transition-timing-function: var(--ease-in);
   }

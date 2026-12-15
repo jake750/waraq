@@ -108,6 +108,8 @@
   --fold-flap: #dcd9d1;
   --fold-shadow: rgba(20, 22, 29, 0.14);
   --page-max: 880px;
+  /* Screens of cards that can use more width (the tools in two columns). */
+  --page-max-wide: 1120px;
 
   /* ---- Type ---- in rem, so the system/browser text size scales the whole UI. */
   --fs-xs: 0.75rem; /* 12 */

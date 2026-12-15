@@ -25,6 +25,7 @@ import {
   Undo2,
   UserX,
   X,
+  Search,
   LockKeyhole,
   Droplet,
   Crop,
@@ -87,6 +88,8 @@ import PdfThumb from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
 import { pickPdfs } from "./pickPdfs";
+import { matchTool, pushRecentTool } from "./toolPicker";
+import { appKV } from "../files/kv";
 export { pickPdfs };
 import "./tools.css";
 import { ICON } from "../shell/icons";
@@ -116,6 +119,14 @@ const save = (bytes: Uint8Array, name: string, src: Source) => saveOutput(bytes,
 export default function ToolsScreen({ onToast, onEdit, initialTool, current = null }: Props) {
   const t = useT();
   const [tool, setTool] = useState<Tool | null>(initialTool ?? null);
+  const [query, setQuery] = useState("");
+  // The last few tools opened, shown first (as the "All tools" panels of document apps do).
+  const [recent, setRecent] = useState<Tool[]>([]);
+  useEffect(() => {
+    void appKV()
+      .get<Tool[]>("recentTools")
+      .then((r) => Array.isArray(r) && setRecent(r));
+  }, []);
   useBack(!!tool, () => setTool(null));
   const fail = (e: unknown) => onToast(t.convertErrors[asConvertError(e, "bad-input").code]);
   if (tool) {
@@ -203,13 +214,18 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
     );
   }
   const openTool = async (id: Tool | "edit") => {
-    if (id !== "edit") return setTool(id);
+    if (id !== "edit") {
+      const next = pushRecentTool(recent, id);
+      setRecent(next);
+      void appKV().set("recentTools", next);
+      return setTool(id);
+    }
     const [ref] = await pickPdfs(false);
     if (ref) onEdit(ref);
   };
   const row = (id: Tool | "edit", title: string, sub: string, icon: ReactNode) => (
     <li key={id}>
-      <button className="tool-row" onClick={() => openTool(id)}>
+      <button className="tool-row" onClick={() => openTool(id)} title={sub}>
         <span className="tool-icon">{icon}</span>
         <span className="tool-text">
           <span className="tool-title">{title}</span>
@@ -253,10 +269,33 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       ],
     ],
   ];
+  const all = groups.flatMap(([, items]) => items);
+  const recentItems = recent.flatMap((id) => all.filter(([i]) => i === id));
+  const found: [Tool | "edit", string, string, ReactNode][] = [
+    ["edit", t.toolEdit, t.toolEditSub, <FilePen size={ICON.md} />] as [Tool | "edit", string, string, ReactNode],
+    ...all,
+  ].filter(([, title, sub]) => matchTool(query, title, sub));
   return (
     <div className="tools tool-home">
       <div className="tools-inner">
         <ScreenHeader title={t.toolsTitle} sub={t.toolsSub} />
+        <label className="recent-filter tool-search">
+          <Search size={ICON.sm} aria-hidden />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.toolsSearch} aria-label={t.toolsSearch} dir="auto" />
+          {query && (
+            <button type="button" className="field-clear" onClick={() => setQuery("")} aria-label={t.clear} title={t.clear}>
+              <X size={ICON.sm} />
+            </button>
+          )}
+        </label>
+        {query.trim() ? (
+          found.length ? (
+            <ul className="tool-list">{found.map(([id, title, sub, icon]) => row(id, title, sub, icon))}</ul>
+          ) : (
+            <p className="tool-none">{t.toolsNoMatch}</p>
+          )
+        ) : (
+          <>
         <button className="tool-feature" onClick={() => openTool("edit")}>
           <span className="tool-icon">
             <FilePen size={ICON.lg} />
@@ -267,12 +306,14 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
           </span>
           <span className="btn btn-primary btn-sm tool-feature-cta">{t.toolEditCta}</span>
         </button>
-        {groups.map(([name, items]) => (
+        {[...(recentItems.length ? ([[t.toolsRecent, recentItems]] as const) : []), ...groups].map(([name, items]) => (
           <section key={name} className="tool-group">
             <h2 className="section-title">{name}</h2>
             <ul className="tool-list">{items.map(([id, title, sub, icon]) => row(id, title, sub, icon))}</ul>
           </section>
         ))}
+          </>
+        )}
       </div>
     </div>
   );

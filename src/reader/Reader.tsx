@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
-  ArrowRightLeft,
   BookOpen,
   ChevronsLeftRightEllipsis,
   File,
@@ -17,11 +16,10 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart, MessageSquareOff } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart, MessageSquareOff, ChevronDown, ArrowLeft, ArrowRight, type LucideIcon } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import Snapshot from "./SnapLayer";
 import PageJump from "./PageJump";
-import { nextTone } from "./toneCycle";
 import { haptic } from "../ui/haptic";
 import { isMac } from "../platform";
 import { useT } from "../i18n";
@@ -104,8 +102,6 @@ type Props = {
   notice?: ReactNode;
 };
 
-/** Holding the page-colour button this long opens its menu instead of switching the colour. */
-const TONE_HOLD_MS = 450;
 /** How long a double-tap zoom animates before the pages re-render at the new size. */
 /** Auto scroll speeds, CSS pixels a second (index 1–4). */
 const AUTO_SCROLL_PX = [0, 24, 45, 80, 140];
@@ -213,6 +209,7 @@ export default function Reader(p: Props) {
   const toneClass = night ? (night.contrast ? " night contrast" : night.secret ? " sepia secret" : night.sepia ? " sepia" : " night") : "";
   const [toneMenu, setToneMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
+  const [viewMenu, setViewMenu] = useState(false);
   const [snap, setSnap] = useState(false);
   const endSnap = useCallback(() => setSnap(false), []);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -699,38 +696,40 @@ export default function Reader(p: Props) {
     else setPageInput(String(current));
   };
 
-  const views: [ViewMode, ReactNode, string][] = [
-    ["continuous", <Rows3 size={ICON.md} />, t.viewContinuous],
-    ["single", <File size={ICON.md} />, t.viewSingle],
-    ["spread", <BookOpen size={ICON.md} />, t.viewSpread],
+  const views: [ViewMode, LucideIcon, string][] = [
+    ["continuous", Rows3, t.viewContinuous],
+    ["single", File, t.viewSingle],
+    ["spread", BookOpen, t.viewSpread],
   ];
+  // The View menu: how pages show, how they fit, which way they turn, as ticked choices (one
+  // labelled button in place of seven toggles that looked like commands).
+  const viewItems: MoreItem[] = [
+    ...views.map(([v, icon, label]) => ({ group: 1, label, icon, checked: view === v, run: () => setView(v) })),
+    { group: 2, label: t.fitWidth, icon: ChevronsLeftRightEllipsis, checked: fit === "width", run: () => setFit("width"), keys: `${isMac() ? "⌘" : "Ctrl+"}0` },
+    { group: 2, label: t.fitPage, icon: Proportions, checked: fit === "page", run: () => setFit("page") },
+    ...([true, false] as const).map((r) => ({
+      group: 3,
+      label: r ? t.dirRtl : t.dirLtr,
+      icon: r ? ArrowLeft : ArrowRight,
+      checked: rtl === r,
+      run: () => {
+        rtlKnown.current = true;
+        setRtl(r);
+      },
+    })),
+  ];
+  const ViewIcon = views.find(([v]) => v === view)?.[1] ?? Rows3;
 
   const api = { goTo, page: current, rtl, night };
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
   const closeMoreMenu = useCallback(() => setMoreMenu(false), []);
+  const closeViewMenu = useCallback(() => setViewMenu(false), []);
   const closeJump = useCallback(() => setJumpOpen(false), []);
-  // The tone button switches the page colour on a tap; a long press or right click opens the menu
-  // with the finer settings (night text, sepia depth, match the app).
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const held = useRef(false);
-  useEffect(() => () => clearTimeout(holdTimer.current), []);
-  const startHold = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    held.current = false;
-    clearTimeout(holdTimer.current);
-    holdTimer.current = setTimeout(() => {
-      held.current = true;
-      haptic();
-      setToneMenu(true);
-    }, TONE_HOLD_MS);
-  };
-  const endHold = () => clearTimeout(holdTimer.current);
+  // The tone button opens its menu on a tap (the N key still switches day and night at once).
   // Ten taps in a row bring out the secret ink (secretInk.ts).
   const streak = useRef<TapStreak>({ n: 0, at: 0 });
   const [reveal, setReveal] = useState<{ x: number; y: number } | null>(null);
   const onToneClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (held.current) return void (held.current = false);
-    if (toneMenu) return setToneMenu(false);
     const tap = secretTap(streak.current, e.timeStamp || performance.now());
     streak.current = tap.s;
     const btn = e.currentTarget;
@@ -750,9 +749,7 @@ export default function Reader(p: Props) {
       const b = btn.getBoundingClientRect();
       return setReveal({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
     }
-    haptic();
-    if (secret) return setSecret(false);
-    setNight({ tone: nextTone(shown) });
+    setToneMenu((o) => !o);
   };
   const endReveal = useCallback(() => setReveal(null), []);
   const showSecret = useCallback(() => setSecret(true), [setSecret]);
@@ -875,69 +872,31 @@ export default function Reader(p: Props) {
           <button className="icon-btn zoom-ctl" onClick={() => zoomBy(ZOOM_STEP)} title={t.zoomIn} aria-label={t.zoomIn}>
             <ZoomIn size={ICON.md} />
           </button>
-          <button
-            className="icon-btn desk-only"
-            aria-pressed={fit === "width"}
-            onClick={() => setFit("width")}
-            title={t.fitWidth}
-            aria-label={t.fitWidth}
-          >
-            <ChevronsLeftRightEllipsis size={ICON.md} />
-          </button>
-          <button
-            className="icon-btn desk-only"
-            aria-pressed={fit === "page"}
-            onClick={() => setFit("page")}
-            title={t.fitPage}
-            aria-label={t.fitPage}
-          >
-            <Proportions size={ICON.md} />
-          </button>
           <span className="bar-sep" />
-          <div className="view-switch" role="group" aria-label={t.viewMode}>
-            {views.map(([v, icon, label]) => (
-              <button
-                key={v}
-                className="icon-btn"
-                aria-pressed={view === v}
-                onClick={() => setView(v)}
-                title={label}
-                aria-label={label}
-              >
-                {icon}
-              </button>
-            ))}
+          <div className="tone-wrap view-switch">
+            <button
+              className="btn btn-ghost btn-sm view-btn"
+              aria-haspopup="menu"
+              aria-expanded={viewMenu}
+              onClick={() => setViewMenu((o) => !o)}
+              title={`${t.viewMode}: ${views.find(([v]) => v === view)?.[2]}`}
+            >
+              <ViewIcon size={ICON.md} aria-hidden />
+              <span>{t.viewMode}</span>
+              <ChevronDown size={ICON.sm} aria-hidden />
+            </button>
+            <Presence show={viewMenu}>
+              <MoreMenu label={t.viewMode} items={viewItems} onClose={closeViewMenu} />
+            </Presence>
           </div>
-          <button
-            className="icon-btn desk-only"
-            aria-pressed={rtl}
-            onClick={() => {
-              rtlKnown.current = true;
-              setRtl(!rtl);
-            }}
-            title={`${t.direction}: ${rtl ? t.dirRtl : t.dirLtr}`}
-            aria-label={`${t.direction}: ${rtl ? t.dirRtl : t.dirLtr}`}
-          >
-            <ArrowRightLeft size={ICON.md} />
-          </button>
           <div className="tone-wrap">
             <button
               className="icon-btn"
               aria-haspopup="menu"
               aria-expanded={toneMenu}
               onClick={onToneClick}
-              onPointerDown={startHold}
-              onPointerUp={endHold}
-              onPointerLeave={endHold}
-              onPointerCancel={endHold}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                endHold();
-                setToneMenu(true);
-              }}
-              title={`${t.pageTone}: ${toneLabel} (N) · ${t.toneHoldHint}`}
+              title={`${t.pageTone}: ${toneLabel} (N)`}
               aria-label={`${t.pageTone}: ${toneLabel}`}
-              aria-description={t.toneHoldHint}
             >
               {/* The current colour; it spins in when it changes. */}
               <span key={secret ? "secret" : tone} className="tone-swap">

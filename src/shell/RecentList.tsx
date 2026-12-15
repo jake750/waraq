@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { searchFiles, type FileHit, type TextOf } from "../files/searchAll";
 import { RECENT_MAX, starredFirst } from "../files/recent";
-import { Search, X, Lock, Star, FileSearch, FolderSearch } from "lucide-react";
-import { EXIT_MS } from "../ui/Presence";
+import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis } from "lucide-react";
+import Presence, { EXIT_MS } from "../ui/Presence";
+import MoreMenu from "../reader/MoreMenu";
 import { useT } from "../i18n";
 import type { RecentItem } from "../files/recent";
 import { ago } from "./time";
@@ -80,6 +82,9 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
       onRemove(item);
     }, EXIT_MS);
   };
+  // Touch screens: a row's star and remove sit in one ⋯ menu, so the list isn't a column of buttons.
+  const [menuFor, setMenuFor] = useState<RecentItem | null>(null);
+  const closeMenu = useCallback(() => setMenuFor(null), []);
   if (items.length === 0)
     return (
       <ul className="recent-list">
@@ -165,10 +170,35 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
             >
               <X size={ICON.sm} />
             </button>
+            <button
+              className="icon-btn recent-more"
+              onClick={() => setMenuFor(item)}
+              aria-haspopup="menu"
+              aria-expanded={menuFor?.key === item.key}
+              aria-label={`${t.moreActions}: ${item.name}`}
+            >
+              <Ellipsis size={ICON.md} />
+            </button>
           </li>
         );
       })}
     </ul>
+    {createPortal(
+      <Presence show={!!menuFor}>
+        {menuFor && (
+          <MoreMenu
+            sheet
+            label={menuFor.name}
+            onClose={closeMenu}
+            items={[
+              ...(onStar ? [{ label: menuFor.starred ? t.unstar : t.star, icon: Star, run: () => onStar(menuFor) }] : []),
+              { group: 2, label: t.removeFromRecent, icon: X, run: () => remove(menuFor) },
+            ]}
+          />
+        )}
+      </Presence>,
+      document.body,
+    )}
     {textOf && query.trim().length >= 2 && !inside && (
       <div className="recent-inside-btns">
         <button type="button" className="btn btn-sm recent-inside-btn" onClick={() => searchInside()}>

@@ -330,37 +330,6 @@ canvas.sepia-fallback {
   animation: fade var(--t-slow) var(--ease-out);
 }
 
-/* Page-colour menu under the moon button. */
-.tone-wrap {
-  position: relative;
-}
-.tone-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-bar) - 1);
-}
-.tone-menu {
-  position: absolute;
-  top: calc(100% + var(--sp-1-5));
-  inset-inline-end: 0;
-  z-index: var(--z-bar);
-  width: 320px;
-  display: grid;
-  gap: var(--sp-1);
-  padding: var(--sp-1-5);
-  background: var(--surface);
-  border: var(--hairline);
-  border-radius: var(--r-md);
-  box-shadow: var(--elev-4);
-  animation: tone-menu-in var(--t-med) var(--ease-out);
-  transform-origin: top;
-}
-@keyframes tone-menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
 /* The three tones as little pages, side by side. */
 .tone-tones {
   display: grid;
@@ -505,18 +474,6 @@ canvas.sepia-fallback {
   margin: 0;
   font-size: var(--fs-sm);
   font-weight: 600;
-}
-/* Phones: the bar is at the bottom, so the menu opens upward, across the screen. */
-@media (max-width: 719px) {
-  .tone-menu {
-    position: fixed;
-    top: auto;
-    /* Above the floating bar (56px, 12px off the bottom edge). */
-    bottom: calc(80px + env(safe-area-inset-bottom));
-    inset-inline: var(--sp-3);
-    width: auto;
-    transform-origin: bottom;
-  }
 }
 
 /* pdf.js text layer (subset of pdf_viewer.css) */
@@ -1715,92 +1672,4 @@ kbd {
 }
 .sig-item .sig-warn {
   color: var(--warning);
-}
-
-/* The ⋯ menu: rows of icon, label and shortcut, in groups with a line between them (as menus are in
-   the system and in other document apps), not the tone menu's tiles. */
-.tone-menu.more-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: 280px;
-  padding: var(--sp-1-5);
-}
-.more-item {
-  display: flex;
-  gap: var(--sp-3);
-  align-items: center;
-  min-block-size: 36px;
-  padding: var(--sp-1-5) var(--sp-2-5);
-  border: 0;
-  border-radius: calc(var(--r-md) - var(--sp-1-5));
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-base-sm);
-  text-align: start;
-  cursor: pointer;
-}
-.more-item svg {
-  flex: none;
-  color: var(--text-2);
-}
-.more-item:hover,
-.more-item:focus-visible {
-  background: var(--surface-2);
-}
-.more-item:hover svg,
-.more-item:focus-visible svg {
-  color: var(--text);
-}
-.more-label {
-  flex: 1;
-  min-inline-size: 0;
-}
-.more-keys {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-3);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-}
-.more-sep {
-  block-size: 1px;
-  margin: var(--sp-1) var(--sp-2-5);
-  background: var(--stroke);
-}
-/* Phones: a sheet from the bottom edge, over a dimmed page, with rows big enough for a thumb. */
-@media (max-width: 719px) {
-  .tone-scrim:has(+ .more-menu) {
-    background: var(--scrim);
-  }
-  .tone-menu.more-menu {
-    bottom: 0;
-    inset-inline: 0;
-    width: auto;
-    max-block-size: 80dvh;
-    overflow-y: auto;
-    padding: var(--sp-5) var(--sp-2) calc(var(--sp-3) + env(safe-area-inset-bottom));
-    border-width: 1px 0 0;
-    border-radius: var(--r-lg) var(--r-lg) 0 0;
-    animation: sheet-in var(--t-med) var(--ease-out);
-  }
-  .tone-menu.more-menu::before {
-    content: "";
-    position: absolute;
-    top: var(--sp-2);
-    inset-inline-start: 50%;
-    inline-size: 36px;
-    block-size: 4px;
-    border-radius: var(--r-pill);
-    background: var(--stroke-strong);
-    translate: calc(-50% * var(--dir-x));
-  }
-  .more-item {
-    min-block-size: 48px;
-    padding-inline: var(--sp-3);
-    font-size: var(--fs-md);
-  }
 }

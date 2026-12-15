@@ -24,6 +24,7 @@
 }
 .ed-bar-end .btn {
   margin-inline-start: var(--sp-1-5);
+  white-space: nowrap;
 }
 
 /* ---------- Tool strip ---------- */

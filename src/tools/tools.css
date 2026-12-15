@@ -539,3 +539,48 @@
 .a11y-bad svg {
   color: var(--warning);
 }
+
+/* ---------- Finding a tool ---------- */
+.tool-search {
+  margin-bottom: 0;
+}
+.tool-none {
+  margin: 0;
+  padding: var(--sp-8) var(--sp-4);
+  text-align: center;
+  color: var(--text-2);
+}
+/* Wide screens: the tools in two columns, so a row's name and its arrow stay close. */
+@media (min-width: 1280px) {
+  .tool-home .tools-inner {
+    max-width: var(--page-max-wide);
+  }
+  .tool-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--stroke);
+  }
+  .tool-list > li {
+    background: var(--surface);
+  }
+  .tool-list > li + li {
+    border-top: 0;
+  }
+  /* An odd last tool takes the whole row, so no empty cell shows. */
+  .tool-list > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+/* Phones: one line of description, so the 21 tools don't make a very long list (the whole
+   description is the row's tooltip and opens with the tool). */
+@media (max-width: 719px) {
+  .tool-row {
+    min-height: 64px;
+  }
+  .tool-row .tool-sub {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

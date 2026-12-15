@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { CREDITS } from "./credits";
-import { PanelLeft, BookOpen, Bug, Download, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X } from "lucide-react";
+import { PanelLeft, BookOpen, Bug, Download, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
 import { BACK_DIALOG, useBack } from "./back";
 import type { ThemePref } from "../prefs";
@@ -169,11 +169,15 @@ function Prefs({ theme, onTheme, updates, office, onGetOffice }: Pick<Props, "th
   ];
   return (
     <>
-      {/* The privacy promise comes first: it is what the app is about. */}
-      <p className="settings-note">
-        <ShieldCheck size={ICON.md} />
-        <span>{t.settingsPrivacy}</span>
-      </p>
+      {/* The privacy promise comes first, in one line: it is what the app is about. The details open under it. */}
+      <details className="settings-note">
+        <summary>
+          <ShieldCheck size={ICON.md} aria-hidden />
+          <span>{t.settingsPrivacy}</span>
+          <ChevronDown size={ICON.sm} className="settings-note-more" aria-hidden />
+        </summary>
+        <p>{t.settingsPrivacyMore}</p>
+      </details>
       <div className="pref">
         <span className="field-label">{t.language}</span>
         <div className="segmented">
