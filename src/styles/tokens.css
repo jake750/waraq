@@ -65,6 +65,10 @@
   --page-bg-night: #121212;
   --page-ink: #10172a;
   --page-ink-2: #6b7489;
+  /* Text drawn by the app on a night or sepia page (the text view). */
+  --page-ink-night: #d8d5ce;
+  --page-ink-2-night: #8d8a84;
+  --page-ink-sepia: #4a3417;
   /* Search hits and selections on pages (the page is always light, so these don't change with the theme). */
   --highlight: rgba(255, 196, 0, 0.45);
   --highlight-current: rgba(255, 120, 0, 0.55);

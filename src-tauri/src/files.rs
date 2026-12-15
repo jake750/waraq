@@ -341,9 +341,67 @@ pub fn reveal_output(app: tauri::AppHandle, path: String) -> Result<(), String> 
     app.opener().reveal_item_in_dir(PathBuf::from(path)).map_err(|e| e.to_string())
 }
 
+/// Folders this deep below the chosen one are still searched; deeper ones are not.
+const FOLDER_DEPTH: usize = 3;
+/// At most this many PDFs are listed from one folder (searching reads every one).
+pub const FOLDER_MAX_FILES: usize = 500;
+
+/// The PDFs in `dir` and its subfolders (hidden ones skipped), sorted, at most `max`.
+pub fn pdfs_in(dir: &Path, max: usize) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: usize, max: usize, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            if out.len() >= max {
+                return;
+            }
+            let name = e.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let Ok(kind) = e.file_type() else { continue };
+            let path = e.path();
+            if kind.is_dir() {
+                if depth < FOLDER_DEPTH {
+                    walk(&path, depth + 1, max, out);
+                }
+            } else if kind.is_file() && path.extension().is_some_and(|x| x.eq_ignore_ascii_case("pdf")) {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, 0, max, &mut out);
+    out
+}
+
+/// The PDFs in a folder the user picked, to search inside them.
+#[tauri::command]
+pub async fn list_pdfs(dir: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || pdfs_in(Path::new(&dir), FOLDER_MAX_FILES).into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_lists_pdfs_below_it_but_not_hidden_or_too_deep() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for f in ["b.pdf", "a.PDF", "notes.txt", ".hidden/x.pdf", "sub/ملف.pdf", "1/2/3/deep.pdf", "1/2/3/4/too-deep.pdf"] {
+            let p = d.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"%PDF").unwrap();
+        }
+        let names: Vec<String> = pdfs_in(d, 100).iter().map(|p| p.strip_prefix(d).unwrap().to_string_lossy().replace('\\', "/")).collect();
+        assert_eq!(names, ["1/2/3/deep.pdf", "a.PDF", "b.pdf", "sub/ملف.pdf"]);
+        assert_eq!(pdfs_in(d, 2).len(), 2);
+        assert!(pdfs_in(&d.join("missing"), 10).is_empty());
+    }
 
     #[test]
     fn reads_arabic_path_with_spaces() {

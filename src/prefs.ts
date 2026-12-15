@@ -33,6 +33,13 @@ export function loadTheme(): ThemePref {
 }
 export const saveTheme = (t: ThemePref) => write("waraq.theme", t);
 
+/** The text view's size, as a multiple of the base text size (1 when never set). */
+export function loadReflowSize(): number {
+  const n = Number(read("waraq.reflowSize"));
+  return Number.isFinite(n) && n >= 0.5 && n <= 3 ? n : 1;
+}
+export const saveReflowSize = (n: number) => write("waraq.reflowSize", String(n));
+
 export function resolveTheme(t: ThemePref): "light" | "dark" {
   if (t !== "system") return t;
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";

@@ -52,6 +52,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             files::read_file,
+            files::list_pdfs,
             files::save_output,
             files::open_output,
             files::reveal_output,

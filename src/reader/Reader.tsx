@@ -17,7 +17,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus } from "lucide-react";
+  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import Snapshot from "./SnapLayer";
 import PageJump from "./PageJump";
@@ -41,6 +41,7 @@ import Presence, { EXIT_MS } from "../ui/Presence";
 import { ICON } from "../shell/icons";
 import FileName from "../ui/FileName";
 import SelectionMenu from "./SelectionMenu";
+import ReflowView from "./ReflowView";
 import type { Mark } from "../editor/marks";
 
 export type ViewMode = "continuous" | "single" | "spread";
@@ -148,6 +149,8 @@ export default function Reader(p: Props) {
   }, [autoScroll]);
   // Rotate view: pages turned on screen only, in quarter turns (the file is unchanged).
   const [turn, setTurn] = useState(0);
+  // Text view: the document as flowing text over the pages (closing goes back to the page read).
+  const [reflow, setReflow] = useState(false);
   const rotateView = useCallback(() => {
     setTurn((v) => (turnNow.current = (v + 90) % 360));
     // Every page's width and height swap at once, so the layout doesn't wait for each page.
@@ -755,6 +758,7 @@ export default function Reader(p: Props) {
   const more: MoreItem[] = [
     ...(onBookmark ? [{ label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current) }] : []),
     ...(p.onReadAloud ? [{ label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
+    { label: t.reflowOpen, icon: TextAlignStart, run: () => setReflow(true) },
     { label: t.rotateView, icon: RotateCw, run: rotateView },
     ...(p.onSnapshot ? [{ label: t.snapshot, icon: Camera, run: () => setSnap(true) }] : []),
     ...(view !== "single" ? [{ label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
@@ -1077,6 +1081,17 @@ export default function Reader(p: Props) {
           )}
         </div>
       </div>
+      {reflow && (
+        <ReflowView
+          doc={doc}
+          start={current}
+          toneClass={toneClass}
+          onClose={(page) => {
+            setReflow(false);
+            if (page !== current) goTo(page);
+          }}
+        />
+      )}
       <SelectionMenu
         host={pagesEl}
         doc={doc}

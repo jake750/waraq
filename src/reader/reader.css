@@ -1530,3 +1530,104 @@ kbd {
   margin: var(--sp-2);
   background: var(--surface);
 }
+
+/* Text view: the document as flowing text, over the pages. */
+.reflow {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  display: flex;
+  flex-direction: column;
+  color: var(--page-ink);
+  background: var(--page-bg);
+}
+.reflow.sepia {
+  color: var(--page-ink-sepia);
+  background: var(--page-bg-sepia);
+}
+.reflow.secret {
+  color: var(--secret-ink);
+  background: var(--page-bg-secret);
+}
+.reflow.night {
+  color: var(--page-ink-night);
+  background: var(--page-bg-night);
+}
+.reflow-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: calc(var(--sp-2) + env(safe-area-inset-top)) var(--sp-3) var(--sp-2);
+  border-bottom: 1px solid currentcolor;
+  border-bottom-color: color-mix(in srgb, currentcolor 15%, transparent);
+}
+.reflow-bar .btn,
+.reflow-bar .icon-btn {
+  color: inherit;
+}
+.reflow-spacer {
+  flex: 1;
+}
+.reflow-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-4) var(--sp-4) calc(var(--sp-10) + env(safe-area-inset-bottom));
+  line-height: 1.75;
+  overscroll-behavior: contain;
+}
+.reflow-text {
+  max-inline-size: 40em;
+  margin-inline: auto;
+}
+.reflow-text p,
+.reflow-text h3 {
+  margin: 0 0 0.9em;
+  overflow-wrap: anywhere;
+}
+.reflow-text h3 {
+  font-size: 1.2em;
+  line-height: 1.4;
+}
+.reflow-note,
+.reflow-empty {
+  font-size: var(--fs-sm);
+  color: var(--page-ink-2);
+}
+.reflow.night :is(.reflow-note, .reflow-empty) {
+  color: var(--page-ink-2-night);
+}
+.reflow-page-no {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: var(--sp-6) 0 var(--sp-3);
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.6;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.reflow-page:first-of-type .reflow-page-no {
+  margin-block-start: var(--sp-2);
+}
+.reflow-earlier {
+  margin-block-end: var(--sp-2);
+}
+.reflow-end {
+  block-size: 1px;
+}
+
+/* A tagged page's structure for screen readers: read, never seen (it owns the text layer's spans). */
+.struct-host {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

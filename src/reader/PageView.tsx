@@ -1,6 +1,7 @@
 import { pageCanvas } from "../pdf/pageCanvas";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PageCache, pageKey } from "./pageCache";
+import { buildStructTree, type StructNode } from "./structTree";
 import { TextLayer, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from "pdfjs-dist";
 import { buildPageText, type GlyphItem } from "../text/search";
 import { detectRtl } from "../text/arabic";
@@ -92,6 +93,8 @@ let lastHit = "";
 function PageView({ doc, pageNumber, scale: wanted, near = true, night, highlights, width, height, onSize, onGoTo, marked, turn = 0, layersKey = 0 }: Props) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
+  /** The page's structure (tagged PDFs) for screen readers, over the text layer. */
+  const structRef = useRef<HTMLDivElement>(null);
   const hlRef = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState<Viewport | null>(null);
   const [links, setLinks] = useState<PageLink[]>([]);
@@ -288,6 +291,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     const textKept = textFor.current?.doc === doc && textFor.current.page === pageNumber;
     if (!textKept) {
       textDiv.replaceChildren();
+      structRef.current?.replaceChildren();
       textFor.current = null;
     }
     // A new text layer is built at this scale; a kept one is only transformed (fitText).
@@ -374,12 +378,14 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       if (r?.doc !== doc || r.page !== pageNumber) read.current = r = { doc, page: pageNumber };
       (r.links ??= pageLinks(doc, page)).then((l) => !cancelled && setLinks(l), () => {});
       if (textFor.current) return; // the text layer is already there, rescaled above
-      const content = await (r.text ??= page.getTextContent());
+      // With marked content: tagged files' structure points at it (see structTree.ts).
+      const content = await (r.text ??= page.getTextContent({ includeMarkedContent: true }));
       if (cancelled) return;
-      const items = content.items.filter((it) => "str" in it && it.str !== "") as unknown as GlyphItem[];
+      const kept = content.items.filter((it) => !("str" in it) || it.str !== "");
+      const items = kept.filter((it) => "str" in it) as unknown as GlyphItem[];
       textDiv.replaceChildren();
       layer = new TextLayer({
-        textContentSource: { ...content, items: items as never },
+        textContentSource: { ...content, items: kept as never },
         container: textDiv,
         viewport,
       });
@@ -393,6 +399,12 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       const divs = layer.textDivs;
       if (divs.length === items.length) divs.forEach((d, i) => itemOf.set(d, items[i]));
       textFor.current = { doc, page: pageNumber };
+      const tree = (await page.getStructTree().catch(() => null)) as StructNode | null;
+      const holder = structRef.current;
+      if (cancelled || !tree || !holder) return;
+      const ids = new Set([...textDiv.querySelectorAll("[id]")].map((e) => e.id));
+      const built = buildStructTree(tree, document, (id) => ids.has(id));
+      holder.replaceChildren(...(built ? [built] : []));
     })().catch(() => {
       /* page left the screen or the document closed mid-render */
       finish();
@@ -444,6 +456,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       <div ref={detailHost} className="detail-host" />
       <div ref={hlRef} className="hl-layer" />
       <div ref={textRef} className="textLayer" />
+      <div ref={structRef} className="struct-host" />
       {marked && <span className="page-ribbon" aria-hidden />}
       {vp && links.length > 0 && (
         <div className="link-layer">

@@ -8,7 +8,7 @@ import Home, { type QuickAction } from "./shell/Home";
 import ReaderScreen from "./reader/ReaderScreen";
 import { printDocument } from "./reader/print";
 import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, resolveName, type DocRef } from "./files/docRef";
-import { saveOutput } from "./convert/native";
+import { pickFolder, saveOutput } from "./convert/native";
 import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
 import type { EditSource } from "./editor/EditorScreen";
@@ -40,6 +40,18 @@ import { useUpdates } from "./update/useUpdates";
 import { BACK_DIALOG, BACK_ROUTE, useBack } from "./shell/back";
 
 const inTauri = () => "__TAURI_INTERNALS__" in window;
+
+/** Desktop: a folder the user picks, and the PDFs in it (and below it) as Recent-like items to search. */
+async function folderPdfs(): Promise<{ name: string; items: RecentItem[] } | null> {
+  const dir = await pickFolder();
+  if (!dir) return null;
+  const paths = await invoke<string[]>("list_pdfs", { dir });
+  const items = paths.map((path): RecentItem => {
+    const ref: DocRef = { kind: "path", path };
+    return { key: docKey(ref), name: path.split(/[\\/]/).pop() ?? path, ref, openedAt: 0, lastPage: 1 };
+  });
+  return { name: dir.split(/[\\/]/).filter(Boolean).pop() ?? dir, items };
+}
 
 // The editor and the tools are big (fontkit, pdf-lib) and not needed to show Home: load them on first use.
 const EditorScreen = lazy(() => import("./editor/EditorScreen"));
@@ -576,7 +588,14 @@ export default function App() {
             recent={
               <RecentList
                 textOf={recentText}
-                onOpenAt={(item, page) => recentStore.setLastPage(item.key, page).finally(() => openDocument(item.ref))}
+                onOpenAt={(item, page) =>
+                  // A file from a searched folder may not be in Recent yet: add it, then open it at the hit.
+                  recentStore
+                    .touch(item.ref, item.name)
+                    .then(() => recentStore.setLastPage(item.key, page))
+                    .finally(() => openDocument(item.ref))
+                }
+                folderFiles={!isAndroid() && inTauri() ? folderPdfs : undefined}
                 onStar={(item) => recentStore.setStarred(item.key, !item.starred).then(refreshRecent, () => showToast(t.recentFailed))}
                 items={recent}
                 onOpen={(item) => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { searchFiles, type FileHit, type TextOf } from "../files/searchAll";
 import { RECENT_MAX, starredFirst } from "../files/recent";
-import { Search, X, Lock, Star, FileSearch } from "lucide-react";
+import { Search, X, Lock, Star, FileSearch, FolderSearch } from "lucide-react";
 import { EXIT_MS } from "../ui/Presence";
 import { useT } from "../i18n";
 import type { RecentItem } from "../files/recent";
@@ -18,6 +18,8 @@ type Props = {
   /** Reads a file's text, to search inside all the files; and opens a file at a page. */
   textOf?: TextOf;
   onOpenAt?(item: RecentItem, page: number): void;
+  /** Desktop: asks for a folder and gives the PDFs in it, to search inside them too. */
+  folderFiles?(): Promise<{ name: string; items: RecentItem[] } | null>;
 };
 
 function folderOf(item: RecentItem): string {
@@ -36,11 +38,11 @@ export function matchesName(name: string, query: string): boolean {
 // The filter (and searching inside the files) appears once there is more than one file.
 const FILTER_FROM = 2;
 
-export default function RecentList({ items, onOpen, onRemove, onStar, textOf, onOpenAt }: Props) {
+export default function RecentList({ items, onOpen, onRemove, onStar, textOf, onOpenAt, folderFiles }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
   // Searching inside the files: what was asked, what came back, and whether it is still running.
-  const [inside, setInside] = useState<{ q: string; hits: FileHit[]; done: boolean; failed: number } | null>(null);
+  const [inside, setInside] = useState<{ q: string; hits: FileHit[]; done: boolean; failed: number; folder?: string; empty?: boolean } | null>(null);
   const searching = useRef<AbortController | null>(null);
   useEffect(() => {
     // A new query (or none) ends a search for the old one.
@@ -50,14 +52,14 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
     }
   }, [query, inside]);
   useEffect(() => () => searching.current?.abort(), []);
-  const searchInside = () => {
+  const searchInside = (list = items, folder?: string) => {
     if (!textOf) return;
     const q = query.trim();
     searching.current?.abort();
     const ctl = new AbortController();
     searching.current = ctl;
-    setInside({ q, hits: [], done: false, failed: 0 });
-    searchFiles(items, q, textOf, (hit) => !ctl.signal.aborted && setInside((s) => (s && s.q === q ? { ...s, hits: [...s.hits, hit] } : s)), ctl.signal).then(
+    setInside({ q, hits: [], done: !list.length, failed: 0, ...(folder !== undefined ? { folder, empty: !list.length } : {}) });
+    searchFiles(list, q, textOf, (hit) => !ctl.signal.aborted && setInside((s) => (s && s.q === q ? { ...s, hits: [...s.hits, hit] } : s)), ctl.signal).then(
       (r) => !ctl.signal.aborted && setInside((s) => (s && s.q === q ? { ...s, done: true, failed: r.failed } : s)),
     );
   };
@@ -168,14 +170,29 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
       })}
     </ul>
     {textOf && query.trim().length >= 2 && !inside && (
-      <button type="button" className="btn btn-sm recent-inside-btn" onClick={searchInside}>
-        <FileSearch size={ICON.sm} />
-        <span>{t.recentSearchInside(query.trim())}</span>
-      </button>
+      <div className="recent-inside-btns">
+        <button type="button" className="btn btn-sm recent-inside-btn" onClick={() => searchInside()}>
+          <FileSearch size={ICON.sm} />
+          <span>{t.recentSearchInside(query.trim())}</span>
+        </button>
+        {folderFiles && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost recent-inside-btn"
+            onClick={async () => {
+              const got = await folderFiles().catch(() => null);
+              if (got) searchInside(got.items, got.name);
+            }}
+          >
+            <FolderSearch size={ICON.sm} />
+            <span>{t.recentSearchFolder}</span>
+          </button>
+        )}
+      </div>
     )}
     {inside && (
       <section className="recent-inside" aria-live="polite">
-        <h3>{t.recentInside}</h3>
+        <h3>{inside.folder !== undefined ? t.recentInsideFolder(inside.folder) : t.recentInside}</h3>
         {inside.hits.length > 0 && (
           <ul className="recent-hits">
             {inside.hits.map((h) => (
@@ -196,7 +213,7 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
           </ul>
         )}
         <p className="settings-hint" role="status">
-          {!inside.done ? t.recentSearching : inside.hits.length ? "" : t.recentInsideNone}
+          {!inside.done ? t.recentSearching : inside.hits.length ? "" : inside.empty ? t.recentFolderEmpty : t.recentInsideNone}
           {inside.done && inside.failed > 0 ? ` ${t.recentInsideFailed(inside.failed)}` : ""}
         </p>
       </section>
