@@ -69,3 +69,13 @@ describe("tool settings", () => {
     expect(loadToolOpts("wm", fallback)).toEqual(fallback);
   });
 });
+
+test("the reading view's layout and the search options come back, bad values as the default", async () => {
+  const { loadReflowLayout, saveReflowLayout, loadSearchOptions, saveSearchOptions } = await import("../src/prefs");
+  saveReflowLayout({ spacing: "loose", width: "narrow" });
+  expect(loadReflowLayout()).toEqual({ spacing: "loose", width: "narrow" });
+  localStorage.setItem("waraq.tool.reflow", JSON.stringify({ spacing: "huge", width: 3 }));
+  expect(loadReflowLayout()).toEqual({ spacing: "normal", width: "wide" });
+  saveSearchOptions({ exact: true, matchCase: false, wholeWord: true });
+  expect(loadSearchOptions()).toEqual({ exact: true, matchCase: false, wholeWord: true });
+});

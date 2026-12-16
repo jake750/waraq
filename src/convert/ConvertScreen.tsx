@@ -1,11 +1,12 @@
-import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, ClipboardCopy, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
 import { useWakeLock } from "../ui/wakeLock";
 import { useT } from "../i18n";
 import { isAndroid, isMac } from "../platform";
 import { pickFiles } from "../files/docRef";
 import { TARGET_MIME as MIME, targetsFor, type Target } from "./formats";
 import { officeCancel, openOutput, pickFolder, revealOutput, shareOutput } from "./native";
-import { finished as isFinished, sharedFolder, type Job, type Saved } from "./queue";
+import { finished as isFinished, queueSummary, sharedFolder, type Job, type Saved } from "./queue";
+import { copyText } from "../ui/clipboard";
 import { skippedText, type ConvertApi } from "./useConvert";
 import OfficePromptDialog from "./OfficePrompt";
 import Presence, { EXIT_MS } from "../ui/Presence";
@@ -158,6 +159,15 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
               )}
             </div>
 
+            {/* Once something has finished: where the batch stands, in one line (read out as it changes). */}
+            {(() => {
+              const s = queueSummary(queue.jobs);
+              return (
+                <p className="convert-summary" role="status">
+                  {s.done + s.failed > 0 ? t.convertSummary(s.done, s.failed, s.left) : ""}
+                </p>
+              );
+            })()}
             <ul className="job-list">
               {queue.jobs.map((j) => (
                 <JobRow key={j.id} job={j} api={api} platform={platform} onToast={onToast} onOpenPdf={onOpenPdf} />
@@ -235,6 +245,7 @@ function JobRow({
   const isImage = IMAGE.includes(job.fmt);
   // Native errors are technical text: show a plain sentence instead.
   const fail = () => onToast(t.actionFailed);
+  const openResult = () => job.output && (job.target === "pdf" && !job.output.count ? onOpenPdf(job.output) : openOutput(job.output, MIME[job.target]).catch(fail));
   // The row folds away first, then leaves the list.
   const [removing, setRemoving] = useState(false);
   const removeRow = () => {
@@ -270,7 +281,16 @@ function JobRow({
       </span>
       <span className="job-text">
         <span className="job-name" title={job.name}>
-          {job.inputs.length > 1 ? `${job.name} + ${job.inputs.length - 1}` : <FileName name={job.name} />}
+          {job.inputs.length > 1 ? (
+            `${job.name} + ${job.inputs.length - 1}`
+          ) : job.state === "done" && job.output ? (
+            // A finished file's name opens the result, as in a file manager.
+            <button type="button" className="job-name-open" onClick={openResult} title={t.openFile}>
+              <FileName name={job.name} />
+            </button>
+          ) : (
+            <FileName name={job.name} />
+          )}
         </span>
         {/* State changes (done, failed) are read out; the progress bar is not, so it doesn't chatter. */}
         <span className="job-meta" role={job.state === "error" ? "alert" : undefined} aria-live={job.state === "error" ? undefined : "polite"}>
@@ -343,7 +363,7 @@ function JobRow({
       <span className="job-actions">
         {job.state === "done" && job.output && (
           <>
-            <button className="btn btn-ghost btn-sm" onClick={() => (job.target === "pdf" && !job.output!.count ? onOpenPdf(job.output!) : openOutput(job.output!, MIME[job.target]).catch(fail))}>
+            <button className="btn btn-ghost btn-sm" onClick={openResult}>
               <ExternalLink size={ICON.sm} />
               {job.output.count && job.output.count > 1 ? t.openFirstPage : t.openFile}
             </button>
@@ -357,6 +377,22 @@ function JobRow({
               </button>
             )}
           </>
+        )}
+        {job.state === "error" && (
+          // For a bug report: the file, the formats and what went wrong, in one line.
+          <button
+            className="icon-btn"
+            title={t.copyErrorDetails}
+            aria-label={t.copyErrorDetails}
+            onClick={() =>
+              copyText(`${job.name} (${job.fmt} → ${job.target}): ${t.convertErrors[job.error ?? "engine-failed"]} [${job.error ?? "engine-failed"}]`).then(
+                () => onToast(t.copied),
+                () => onToast(t.copyFailed),
+              )
+            }
+          >
+            <ClipboardCopy size={ICON.sm} />
+          </button>
         )}
         {(job.state === "error" || job.state === "cancelled") && (
           <button className="icon-btn" title={t.retry} aria-label={t.retry} onClick={() => api.dispatch({ type: "retry", id: job.id })}>

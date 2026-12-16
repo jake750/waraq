@@ -148,3 +148,9 @@ test("results in one folder share it; different folders don't", () => {
   expect(sharedFolder(["C:\\out\\a.pdf", "C:\\other\\b.pdf"])).toBeNull();
   expect(sharedFolder([])).toBeNull();
 });
+
+test("the summary counts finished, failed and left jobs", async () => {
+  const { queueSummary } = await import("../../src/convert/queue");
+  const job = (state: string) => ({ state }) as never;
+  expect(queueSummary([job("done"), job("done"), job("error"), job("queued"), job("running"), job("cancelled")])).toEqual({ done: 2, failed: 1, left: 2 });
+});

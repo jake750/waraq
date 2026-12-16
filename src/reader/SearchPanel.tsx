@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, LoaderCircle, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ClipboardCopy, LoaderCircle, Search, X } from "lucide-react";
+import { onRovingKey } from "../ui/roving";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
-import { snippet, type Match, type PageLayout } from "../text/search";
+import { matchesPerPage, snippet, type Match, type PageLayout } from "../text/search";
 import { ICON } from "../shell/icons";
 import { clearSearchHistory, loadSearchHistory, saveSearchHistory, SEARCH_HISTORY_MAX } from "../prefs";
 import { pushRecent } from "../files/mru";
 
-/** The results list shows this many hits; the counter still counts them all. */
+/** The results list shows this many hits at a time ("Show more" adds as many); the counter counts them all. */
 export const SHOWN_RESULTS = 500;
 
 export type SearchState = {
@@ -29,9 +30,11 @@ type Props = {
   onPick(index: number): void;
   /** False in a password-protected file: its searches are not remembered. */
   keepHistory?: boolean;
+  /** Copies the results as text. */
+  onCopy?(): void;
 };
 
-export default function SearchPanel({ state, layouts, focusToken, onChange, onPick, keepHistory = true }: Props) {
+export default function SearchPanel({ state, layouts, focusToken, onChange, onPick, keepHistory = true, onCopy }: Props) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -57,6 +60,10 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
   };
 
   const n = state.results.length;
+  // A new search starts with the first page of results again.
+  const [shown, setShown] = useState(SHOWN_RESULTS);
+  useEffect(() => setShown(SHOWN_RESULTS), [state.results]);
+  const perPage = matchesPerPage(state.results);
   const step = (d: 1 | -1) => {
     if (!n) return;
     remember();
@@ -80,6 +87,10 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
             if (e.key === "Enter") {
               e.preventDefault();
               step(e.shiftKey ? -1 : 1);
+            } else if (e.key === "ArrowDown" && n) {
+              // Into the results; the arrows then move between them.
+              e.preventDefault();
+              listRef.current?.querySelector<HTMLElement>("button")?.focus();
             } else if (e.key === "Escape" && state.query) {
               // First Escape empties the box; the next one is the reader's (it closes the file).
               e.preventDefault();
@@ -122,9 +133,24 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
           </span>
           <span className="search-history-list">
             {history.map((q) => (
-              <button key={q} type="button" className="chip" dir="auto" onClick={() => onChange({ query: q })}>
-                {q}
-              </button>
+              <span key={q} className="chip-pair">
+                <button type="button" className="chip" dir="auto" onClick={() => onChange({ query: q })}>
+                  {q}
+                </button>
+                <button
+                  type="button"
+                  className="chip-x"
+                  aria-label={t.searchForget(q)}
+                  title={t.searchForget(q)}
+                  onClick={() => {
+                    const next = history.filter((h) => h !== q);
+                    setHistory(next);
+                    saveSearchHistory(next);
+                  }}
+                >
+                  <X size={ICON.sm} />
+                </button>
+              </span>
             ))}
           </span>
         </div>
@@ -160,6 +186,11 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
                 : ""}
         </span>
         <span className="search-nav">
+          {onCopy && n > 0 && (
+            <button className="icon-btn" onClick={onCopy} aria-label={t.searchCopy} title={t.searchCopy}>
+              <ClipboardCopy size={ICON.sm} />
+            </button>
+          )}
           <button className="icon-btn" disabled={!n} onClick={() => step(-1)} aria-label={t.prevResult} title={t.prevResult}>
             <ChevronUp size={ICON.md} />
           </button>
@@ -169,14 +200,19 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
         </span>
       </div>
 
-      <ol className="search-results" ref={listRef}>
-        {state.results.slice(0, SHOWN_RESULTS).map((m, i) => {
+      <ol className="search-results" ref={listRef} onKeyDown={onRovingKey} aria-label={n ? t.searchCount(n) : undefined}>
+        {state.results.slice(0, shown).map((m, i) => {
           const text = layouts.get(m.page)?.text ?? "";
           const [a, b, c] = snippet(text, m);
           const firstOfPage = i === 0 || state.results[i - 1].page !== m.page;
           return (
             <li key={`${m.page}-${m.start}`}>
-              {firstOfPage && <div className="result-page">{t.recentPage(m.page + 1)}</div>}
+              {firstOfPage && (
+                <div className="result-page">
+                  {t.recentPage(m.page + 1)}
+                  {(perPage.get(m.page) ?? 0) > 1 && <span className="result-page-n"> · {perPage.get(m.page)}</span>}
+                </div>
+              )}
               <button
                 dir="auto"
                 aria-current={i === at ? "true" : undefined}
@@ -193,7 +229,14 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
           );
         })}
       </ol>
-      {n > SHOWN_RESULTS && <p className="search-more">{t.searchShowingFirst(SHOWN_RESULTS, n)}</p>}
+      {n > shown && (
+        <p className="search-more">
+          {t.searchShowingFirst(shown, n)}
+          <button type="button" className="link-btn" onClick={() => setShown((s) => s + SHOWN_RESULTS)}>
+            {t.searchShowMore}
+          </button>
+        </p>
+      )}
     </div>
   );
 }

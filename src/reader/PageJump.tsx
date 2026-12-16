@@ -61,6 +61,13 @@ export default function PageJump({ current, total, labels, onGo, onClose }: Prop
           onChange={(e) => setPage(Number(e.target.value))}
           onPointerUp={commit}
           onKeyUp={commit}
+          // The slider's own keys move it (arrows, Home/End, Page Up/Down); Enter goes there and closes.
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            commit();
+            onClose();
+          }}
         />
         <form
           className="page-jump-type"

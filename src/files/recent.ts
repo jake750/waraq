@@ -4,10 +4,31 @@ import { docKey, type DocRef } from "./docRef";
  * `thumb`: a small JPEG data URL of page 1 (never kept for password-protected files); `thumbOf`:
  * the PDF fingerprint it was drawn from, so it is redrawn only when the file changed.
  */
-export type RecentItem = { key: string; name: string; ref: DocRef; openedAt: number; lastPage: number; thumb?: string; thumbOf?: string; locked?: boolean; starred?: boolean };
+export type RecentItem = { key: string; name: string; ref: DocRef; openedAt: number; lastPage: number; thumb?: string; thumbOf?: string; locked?: boolean; starred?: boolean; pages?: number };
 
 /** Starred files first (each group most recent first). */
 export const starredFirst = (items: RecentItem[]): RecentItem[] => [...items.filter((i) => i.starred), ...items.filter((i) => !i.starred)];
+
+export type RecentSort = "recent" | "name";
+/** Starred first, then by when they were opened (the list's own order) or by name, in the UI's language. */
+export function sortRecent(items: RecentItem[], by: RecentSort, locale?: string): RecentItem[] {
+  if (by === "recent") return starredFirst(items);
+  const byName = (a: RecentItem, b: RecentItem) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: "base" });
+  return [...items.filter((i) => i.starred).sort(byName), ...items.filter((i) => !i.starred).sort(byName)];
+}
+
+export type RecentGroup = "starred" | "today" | "week" | "older";
+/** Which heading a file goes under when the list is by date. "today" is since midnight, local time. */
+export function recentGroup(item: RecentItem, now: number): RecentGroup {
+  if (item.starred) return "starred";
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  if (item.openedAt >= midnight.getTime()) return "today";
+  return item.openedAt >= midnight.getTime() - 6 * 86_400_000 ? "week" : "older";
+}
+
+/** How far through the file the last page read is, 0..1 (null when the page count isn't known). */
+export const readProgress = (item: RecentItem): number | null => (item.pages && item.pages > 1 ? Math.min(1, Math.max(0, (item.lastPage - 1) / (item.pages - 1))) : null);
 
 /** Keeps at most `max` files, but never drops a starred one. */
 function trim(items: RecentItem[], max: number): RecentItem[] {
@@ -57,16 +78,16 @@ export class RecentStore {
     return this.kv.set(KEY, items);
   }
 
-  touch(ref: DocRef, name: string): Promise<RecentItem> {
-    return this.serial(() => this.doTouch(ref, name));
+  touch(ref: DocRef, name: string, pages?: number): Promise<RecentItem> {
+    return this.serial(() => this.doTouch(ref, name, pages));
   }
-  private async doTouch(ref: DocRef, name: string): Promise<RecentItem> {
+  private async doTouch(ref: DocRef, name: string, pages?: number): Promise<RecentItem> {
     const key = docKey(ref);
     const items = await this.read();
     // Android gives the same file a new content:// URI each time another app shares it: one entry per name.
     const same = (i: RecentItem) => i.key === key || (ref.kind === "uri" && i.ref.kind === "uri" && i.name === name);
     const old = items.find((i) => i.key === key) ?? items.find(same);
-    const item: RecentItem = { key, name, ref, openedAt: this.now(), lastPage: old?.lastPage ?? 1, ...(old?.thumb ? { thumb: old.thumb, ...(old.thumbOf ? { thumbOf: old.thumbOf } : {}) } : {}), ...(old?.locked ? { locked: true } : {}), ...(old?.starred ? { starred: true } : {}) };
+    const item: RecentItem = { key, name, ref, openedAt: this.now(), lastPage: old?.lastPage ?? 1, ...(old?.thumb ? { thumb: old.thumb, ...(old.thumbOf ? { thumbOf: old.thumbOf } : {}) } : {}), ...(old?.locked ? { locked: true } : {}), ...(old?.starred ? { starred: true } : {}), ...(pages ? { pages } : old?.pages ? { pages: old.pages } : {}) };
     await this.save(trim([item, ...items.filter((i) => !same(i))], this.max));
     return item;
   }

@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { copyText } from "../ui/clipboard";
+import { cycleMark } from "./cycle";
 import { isMac } from "../platform";
 import { onRovingFocus, onRovingKey } from "../ui/roving";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -600,8 +602,29 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     if (id) setTool("select");
   });
 
-  // Copy and paste keep the mark in memory; a paste lands on the page in view.
-  const clip = useRef<Mark | null>(null);
+  // Copy and paste keep the marks in memory (one, or a whole group); a paste lands on the page in view.
+  const clip = useRef<Mark[] | null>(null);
+  const copySel = () => {
+    if (group.length) clip.current = groupMarks;
+    else if (sel) clip.current = [sel];
+    return !!(group.length || sel);
+  };
+  const paste = (page: number) => {
+    const from = clip.current;
+    if (!from?.length) return;
+    if (from.length === 1) return duplicate(from[0], page);
+    const copies = from.map((m) => duplicateMark(m, newId(), page));
+    dispatch({ type: "addMany", marks: copies });
+    setGroup(copies.map((m) => m.id));
+  };
+  // Tab and Shift+Tab: the next or previous mark on the page in view.
+  const cycle = (dir: 1 | -1) => {
+    const page = currentPage();
+    const next = cycleMark(marks.filter((m) => m.page === page).map((m) => m.id), selected, dir);
+    if (!next) return false;
+    select(next);
+    return true;
+  };
   const duplicate = (m: Mark | null, page = m?.page) => {
     if (!m) return;
     const id = newId();
@@ -678,11 +701,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   // Keyboard: undo/redo, delete, escape, nudge.
   // `blocked`: a dialog (save, leave, signature) or a save in progress owns the keyboard.
-  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage(), findReplace: () => {
+  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage(), copySel, paste, cycle, numPages: sizes.length, tool, toSelect: () => pickTool("select"), findReplace: () => {
       pickTool("retext");
       // The box appears with the tool: focus it on the next frame.
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".ed-replace input")?.focus());
-    }, goPage: (d: 1 | -1) => scrollToPage(Math.min(Math.max(0, currentPage() + d), sizes.length - 1)) });
+    }, goPage: (d: number) => scrollToPage(Math.min(Math.max(0, currentPage() + d), sizes.length - 1)) });
   const keys = useRef(keyState());
   keys.current = keyState();
   useEffect(() => {
@@ -726,11 +749,21 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         e.preventDefault();
         if (keys.current.grouped) keys.current.duplicateGroup();
         else keys.current.duplicate(keys.current.sel);
-      } else if (mod && e.key.toLowerCase() === "c" && keys.current.sel) {
-        clip.current = keys.current.sel;
+      } else if (mod && e.key.toLowerCase() === "c" && keys.current.hasSel) {
+        keys.current.copySel();
+      } else if (mod && e.key.toLowerCase() === "x" && keys.current.hasSel) {
+        // Cut: copied, then taken off the page (Undo brings it back).
+        e.preventDefault();
+        if (keys.current.copySel()) keys.current.remove();
       } else if (mod && e.key.toLowerCase() === "v" && clip.current) {
         e.preventDefault();
-        keys.current.duplicate(clip.current, keys.current.page());
+        keys.current.paste(keys.current.page());
+      } else if (!mod && e.key === "Tab" && !keys.current.editing && (target === document.body || target.closest(".ed-pages"))) {
+        // Tab moves the selection through the marks on the page; with none there, focus moves on as usual.
+        if (keys.current.cycle(e.shiftKey ? -1 : 1)) e.preventDefault();
+      } else if (!mod && (e.key === "Home" || e.key === "End") && !keys.current.hasSel) {
+        e.preventDefault();
+        keys.current.goPage(e.key === "Home" ? -Infinity : Infinity);
       } else if (mod && (e.key === "]" || e.key === "[") && keys.current.sel) {
         e.preventDefault();
         dispatch({ type: "reorder", id: keys.current.sel.id, to: e.key === "]" ? "front" : "back" });
@@ -739,6 +772,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         keys.current.editSelected();
       } else if (e.key === "Delete" || e.key === "Backspace") keys.current.remove();
       else if (e.key === "Escape") {
+        // Escape lets go of the selection; with nothing selected, it goes back to the Select tool.
+        if (!keys.current.hasSel && keys.current.tool !== "select") keys.current.toSelect();
         setSelected(null);
         setGroupIds([]);
       }
@@ -1328,6 +1363,13 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               if (id === selected) setSelected(null);
             }}
             onClose={() => setMarksOpen(false)}
+            onDeleteMany={(ids) => {
+              dispatch({ type: "removeMany", ids });
+              if (selected && ids.includes(selected)) setSelected(null);
+              setGroupIds([]);
+              onToast(t.edMarksDeleted(ids.length), () => dispatch({ type: "undo" }));
+            }}
+            onCopy={(text) => copyText(text).then(() => onToast(t.edMarksCopied), () => onToast(t.copyFailed))}
             onExport={() =>
               saveOutput(new TextEncoder().encode(marksToXfdf(marks, src.name)), src.name.replace(/\.pdf$/i, "") + " (comments).xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
                 (s) => onToast(t.savedAs(s.name)),

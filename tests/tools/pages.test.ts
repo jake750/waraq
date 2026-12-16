@@ -126,3 +126,10 @@ test("the split button's count is the number of groups", async () => {
   expect(splitGroups(5, { kind: "each" })!.length).toBe(5);
   expect(splitGroups(10, { kind: "ranges", text: "1-3; 7" })!.length).toBe(2);
 });
+
+test("split parts preview as page ranges", async () => {
+  const { groupsPreview } = await import("../../src/tools/pages");
+  expect(groupsPreview([[0, 1, 2], [3, 4, 5], [6]])).toBe("1–3, 4–6, 7");
+  expect(groupsPreview([[0, 1, 5]])).toBe("1–2+6");
+  expect(groupsPreview([[0], [1], [2]], 2)).toBe("1, 2, …");
+});

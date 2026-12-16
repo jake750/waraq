@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { pastedPaths } from "./files/pasted";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { dict, dirFor, LangContext, type Lang, type Strings } from "./i18n";
-import { loadLang, loadMotion, loadTextScale, loadTheme, resolveTheme, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
+import { loadLang, loadMotion, loadResume, loadTextScale, loadTheme, resolveTheme, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
 import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
@@ -220,10 +220,10 @@ export default function App() {
             : undefined;
         const name = temp?.name ?? (real && /\.pdf$/i.test(real) ? real : displayName(ref, title));
         // A converted temporary PDF (opened from a non-PDF) doesn't go into Recent.
-        const item = temp ? null : await recentStore.touch(ref, name).catch(() => null);
+        const item = temp ? null : await recentStore.touch(ref, name, doc.numPages).catch(() => null);
         if (!temp) refreshRecent();
         const prev = openRef.current;
-        const initialPage = Math.min(item?.lastPage ?? 1, doc.numPages);
+        const initialPage = loadResume() ? Math.min(item?.lastPage ?? 1, doc.numPages) : 1;
         if (stale()) {
           doc.loadingTask.destroy().catch(() => {});
           return;
@@ -506,8 +506,11 @@ export default function App() {
     },
     [recentStore],
   );
+  // Files closed in this session, newest last: Ctrl+Shift+T opens the last one again (as a browser does).
+  const closed = useRef<DocRef[]>([]);
   const onClose = useCallback(() => {
     const prev = openRef.current;
+    if (prev && !prev.locked) closed.current = [...closed.current.filter((r) => docKey(r) !== prev.key), prev.ref].slice(-10);
     // Closing a file that has other tabs open shows the next one instead of going Home.
     if (prev) {
       const { tabs: rest, next } = closeTab(tabsRef.current, prev.key, prev.key);
@@ -533,6 +536,10 @@ export default function App() {
       if (e.code === "KeyO" && !e.shiftKey) {
         e.preventDefault();
         k.onPick();
+      } else if (e.code === "KeyT" && e.shiftKey && k.route !== "editor" && closed.current.length) {
+        e.preventDefault();
+        const ref = closed.current.pop()!;
+        k.openDocument(ref);
       } else if (k.route === "reader" && k.open && e.code === "KeyW") {
         e.preventDefault();
         k.onClose();

@@ -173,3 +173,18 @@ export async function partsUnder(groups: number[][], max: number, make: (pages: 
 
 /** Whether item `i` repeats a file already earlier in the list (merge says so; it is still allowed). */
 export const repeatsEarlier = (keys: string[], i: number): boolean => keys.indexOf(keys[i]) !== i;
+
+/** The parts a split makes, as page ranges ("1–3, 4–6, 7"), the first `max` of them. */
+export function groupsPreview(groups: number[][], max = 6): string {
+  const range = (g: number[]) => {
+    const parts: string[] = [];
+    for (let i = 0; i < g.length; ) {
+      let j = i;
+      while (j + 1 < g.length && g[j + 1] === g[j] + 1) j++;
+      parts.push(j > i ? `${g[i] + 1}–${g[j] + 1}` : `${g[i] + 1}`);
+      i = j + 1;
+    }
+    return parts.join("+");
+  };
+  return groups.slice(0, max).map(range).join(", ") + (groups.length > max ? ", …" : "");
+}

@@ -1004,3 +1004,69 @@ kbd {
   background: var(--surface-2);
   color: var(--text);
 }
+
+/* A finished file's name opens its result: a plain-looking link. */
+.job-name-open {
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.job-name-open:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.convert-summary {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.convert-summary:empty {
+  display: none;
+}
+
+/* A new password's strength: three steps, filled in the colour of the verdict. */
+.pw-strength {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.pw-bar {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+.pw-bar i {
+  inline-size: 24px;
+  block-size: 4px;
+  border-radius: var(--r-pill);
+  background: var(--stroke);
+}
+.pw-weak .pw-bar i:nth-child(1) {
+  background: var(--danger);
+}
+.pw-fair .pw-bar i:nth-child(-n + 2) {
+  background: var(--warning);
+}
+.pw-strong .pw-bar i {
+  background: var(--success);
+}
+
+/* Tools: what the result will look like, in one quiet line (page numbers, split parts). */
+.num-preview {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.num-preview bdi {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}

@@ -78,3 +78,15 @@ export async function unlockPdf(bytes: Uint8Array, password: string): Promise<Ui
   }
   return doc.save();
 }
+
+/**
+ * A rough strength for a new password, from its length and how many kinds of characters it mixes
+ * (lower, upper, digits, other; Arabic letters count as a kind of their own). Not a promise: a hint.
+ */
+export function passwordStrength(pw: string): "weak" | "fair" | "strong" {
+  const kinds = [/[a-z]/, /[A-Z]/, /\d|[\u0660-\u0669]/, /[\u0600-\u06FF]/, /[^a-zA-Z\d\u0600-\u06FF\s]/].filter((r) => r.test(pw)).length;
+  const repeats = /^(.)\1+$/.test(pw) || /^(?:0123|1234|2345|3456|4567|5678|6789|abcd|qwer|password|كلمةالسر)/i.test(pw);
+  if (pw.length < 8 || repeats) return "weak";
+  if (pw.length >= 14 || (pw.length >= 10 && kinds >= 3)) return "strong";
+  return kinds >= 2 || pw.length >= 12 ? "fair" : "weak";
+}

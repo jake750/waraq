@@ -7,7 +7,9 @@ import { useT } from "../i18n";
 import { pageLabel } from "./pageLabels";
 import MoreMenu from "./MoreMenu";
 import Presence from "../ui/Presence";
-import { Bookmark, BookmarkMinus, ClipboardCopy } from "lucide-react";
+import { Bookmark, BookmarkMinus, ClipboardCopy, ZoomIn, ZoomOut } from "lucide-react";
+import { ICON } from "../shell/icons";
+import { loadThumbSize, saveThumbSize } from "../prefs";
 
 /** Larger thumbnails (and a wider panel, in reader.css) on big screens; follows the window as it is resized. */
 const thumbWidth = () => (typeof window !== "undefined" && window.innerWidth >= 1400 ? 168 : 132);
@@ -26,8 +28,8 @@ type Props = {
   ratio: number;
   current: number;
   night?: NightOptions | false;
-  /** Bookmarked pages (1-based) get a small ribbon. */
-  marked?: ReadonlySet<number>;
+  /** Bookmarked pages (1-based) get a small ribbon; a bookmark's name shows as the thumbnail's tooltip. */
+  marked?: ReadonlyMap<number, string>;
   labels?: string[] | null;
   onPick(page: number): void;
   /** A right click (or long press) on a thumbnail offers these for its page. */
@@ -50,7 +52,9 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
     setMenuAt(phone || (!e.clientX && !e.clientY) ? null : { x: e.clientX, y: e.clientY });
     setMenuFor(page);
   };
-  const width = useThumbWidth();
+  // Small thumbnails fit more pages; large ones are easier to tell apart. The choice is kept.
+  const [big, setBig] = useState(() => loadThumbSize() === "large");
+  const width = Math.round(useThumbWidth() * (big ? 1.4 : 1));
   useEffect(() => {
     listRef.current
       ?.querySelector(`[data-thumb="${current}"]`)
@@ -59,6 +63,12 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const at = Number((document.activeElement as HTMLElement | null)?.dataset.thumb);
     if (!at) return;
+    // B bookmarks the focused page (or takes its bookmark away), as Ctrl+D does for the page on screen.
+    if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey && !e.altKey && onBookmark) {
+      e.preventDefault();
+      onBookmark(at);
+      return;
+    }
     const to = e.key === "ArrowDown" || e.key === "ArrowRight" ? at + 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 1 : e.key === "End" ? doc.numPages : 0;
     if (to < 1 || to > doc.numPages) return;
     e.preventDefault();
@@ -67,7 +77,23 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
     el?.scrollIntoView({ block: "nearest" });
   };
   return (
-    <div className="thumbs" ref={listRef} onKeyDown={onKey} onContextMenu={onMenu}>
+    <>
+    <div className="thumbs-bar">
+      <button
+        type="button"
+        className="icon-btn"
+        aria-pressed={big}
+        onClick={() => {
+          setBig(!big);
+          saveThumbSize(big ? "small" : "large");
+        }}
+        aria-label={big ? t.thumbsSmaller : t.thumbsLarger}
+        title={big ? t.thumbsSmaller : t.thumbsLarger}
+      >
+        {big ? <ZoomOut size={ICON.sm} /> : <ZoomIn size={ICON.sm} />}
+      </button>
+    </div>
+    <div className="thumbs" ref={listRef} onKeyDown={onKey} onContextMenu={onMenu} aria-keyshortcuts={onBookmark ? "B" : undefined}>
       {Array.from({ length: doc.numPages }, (_, i) => (
         <Thumb
           key={i}
@@ -77,6 +103,7 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
           height={width * ratio}
           active={current === i + 1}
           marked={!!marked?.has(i + 1)}
+          markName={marked?.get(i + 1) || undefined}
           label={pageLabel(labels, i + 1)}
           night={night}
           onPick={onPick}
@@ -102,6 +129,7 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
       document.body,
       )}
     </div>
+    </>
   );
 }
 
@@ -113,6 +141,7 @@ const Thumb = memo(function Thumb({
   active,
   marked,
   label,
+  markName,
   night,
   onPick,
 }: {
@@ -123,6 +152,7 @@ const Thumb = memo(function Thumb({
   active: boolean;
   marked: boolean;
   label: string | null;
+  markName?: string;
   night: NightOptions | false;
   onPick(page: number): void;
 }) {
@@ -132,7 +162,8 @@ const Thumb = memo(function Thumb({
       className="thumb"
       data-thumb={page}
       aria-current={active ? "page" : undefined}
-      aria-label={`${t.page} ${page}${label ? ` (${label})` : ""}${marked ? `, ${t.bookmarked}` : ""}`}
+      aria-label={`${t.page} ${page}${label ? ` (${label})` : ""}${marked ? `, ${t.bookmarked}${markName ? `: ${markName}` : ""}` : ""}`}
+      title={markName}
       onClick={() => onPick(page)}
     >
       <PdfThumb className={night ? (night.secret ? "thumb-canvas sepia secret" : night.sepia ? "thumb-canvas sepia" : "thumb-canvas night") : "thumb-canvas"} doc={doc} index={page - 1} width={width} height={height} night={night} margin={300} />

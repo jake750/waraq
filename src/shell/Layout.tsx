@@ -5,7 +5,7 @@ import { CREDITS } from "./credits";
 import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
 import { BACK_DIALOG, useBack } from "./back";
-import { clearSearchHistory, loadSearchHistory, resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
+import { clearSearchHistory, loadResume, loadSearchHistory, saveResume, resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
 import ShortcutsDialog, { readerShortcuts } from "./Shortcuts";
 import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
@@ -201,6 +201,7 @@ function Prefs({
   const { lang, setLang } = useLang();
   // Past searches live on this device only; one button forgets them.
   const [searches, setSearches] = useState(() => loadSearchHistory().length);
+  const [resume, setResume] = useState(loadResume);
   const langs: [Lang, string][] = [
     ["en", t.langEnglish],
     ["ar", t.langArabic],
@@ -264,6 +265,17 @@ function Prefs({
           {t.reduceMotion}
         </label>
         <p className="settings-hint">{t.reduceMotionHint}</p>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={resume}
+            onChange={(e) => {
+              setResume(e.target.checked);
+              saveResume(e.target.checked);
+            }}
+          />
+          {t.resumeReading}
+        </label>
         {(display.textScale !== 1 || display.motion !== "system") && (
           <button type="button" className="link-btn" onClick={() => onDisplay({ textScale: 1, motion: "system" })}>
             {t.displayReset}

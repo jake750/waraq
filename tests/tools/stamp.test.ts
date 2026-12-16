@@ -79,3 +79,9 @@ test("sanitizing removes scripts, attached files and automatic actions, and keep
   expect((annots.lookup(1) as PDFDict).has(PDFName.of("A"))).toBe(false);
   expect((await pageText(await openPdf(bytes), 0)).trim()).toBe("Hello");
 });
+
+test("the numbers preview shows the first labels", async () => {
+  const { numbersPreview } = await import("../../src/tools/stamp");
+  expect(numbersPreview(12, { start: 1, pos: "center", skipFirst: true, format: "n-of" })).toBe("— · 1 / 11 · 2 / 11 …");
+  expect(numbersPreview(2, { start: 5, pos: "center", skipFirst: false, format: "n", prefix: "A-", digits: 3 })).toBe("A-005 · A-006");
+});

@@ -21,12 +21,12 @@ import { startLayout } from "../ui/breakpoints";
 import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle, Pencil, ClipboardCopy } from "lucide-react";
 import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
 import { useWakeLock } from "../ui/wakeLock";
-import { loadPanelOpen, loadPanelTab, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
+import { loadPanelOpen, loadPanelTab, loadSearchOptions, saveSearchOptions, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
 import { bookmarkLabel, bookmarksText, renameBookmark, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadPageLabels } from "./pageLabels";
 import { NO_JUMPS, recordJump, walkJumps } from "./jumps";
 import { loadBookmarks, saveBookmarks } from "../prefs";
-import { pageText } from "../text/search";
+import { pageText, resultsText } from "../text/search";
 import CommentsPanel, { type CommentsState } from "./CommentsPanel";
 import { documentComments, hasComments, type Comment } from "./comments";
 import { isAndroid } from "../platform";
@@ -139,7 +139,7 @@ export default function ReaderScreen(p: Props) {
   // The user's bookmarks in this document (kept on this device).
   const [marks, setMarks] = useState<Bookmark[]>(() => loadBookmarks(p.docKey));
   const [renaming, setRenaming] = useState<number | null>(null);
-  const markedPages = useMemo(() => new Set(marks.map((b) => b.page)), [marks]);
+  const markedPages = useMemo(() => new Map(marks.map((b) => [b.page, b.label])), [marks]);
   // Printed page names ("iv"), for the page box and the thumbnails; most files have none.
   const [labels, setLabels] = useState<string[] | null>(null);
   useEffect(() => {
@@ -161,16 +161,16 @@ export default function ReaderScreen(p: Props) {
     [doc, marks, p.docKey],
   );
   const outline = useRef<OutlineCache | null>(null);
-  const [search, setSearch] = useState<SearchState>({
+  const [search, setSearch] = useState<SearchState>(() => ({
     query: "",
-    exact: false,
-    matchCase: false,
-    wholeWord: false,
+    ...loadSearchOptions(),
     results: [],
     current: 0,
     scanning: null,
     noText: false,
-  });
+  }));
+  // The options carry over to the next file.
+  useEffect(() => saveSearchOptions({ exact: search.exact, matchCase: search.matchCase, wholeWord: search.wholeWord }), [search.exact, search.matchCase, search.wholeWord]);
 
   useEffect(() => {
     doc
@@ -379,6 +379,7 @@ export default function ReaderScreen(p: Props) {
         onFind={openSearch}
         onFindStep={findStep}
         onCopyPageText={copyPageText}
+        onCopyText={(text) => (text.trim() ? copyText(text).then(() => p.onNotice?.(t.reflowCopied), () => p.onNotice?.(t.copyFailed)) : p.onNotice?.(t.pageTextEmpty))}
         labels={labels}
         onLinkJump={jumped}
         onHistory={walkHistory}
@@ -550,6 +551,12 @@ export default function ReaderScreen(p: Props) {
                     layouts={layouts.current}
                     focusToken={focusToken}
                     keepHistory={!p.locked}
+                    onCopy={() =>
+                      copyText(resultsText(search.results, (pg) => layouts.current.get(pg)?.text ?? "", (n) => t.edPage(n))).then(
+                        () => p.onNotice?.(t.searchCopied),
+                        () => p.onNotice?.(t.copyFailed),
+                      )
+                    }
                     onChange={(patch) => setSearch((s) => ({ ...s, ...patch, current: 0 }))}
                     onPick={(i) => {
                       jumped(pageRef.current);

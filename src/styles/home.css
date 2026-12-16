@@ -426,3 +426,40 @@
     margin-block: auto;
   }
 }
+
+/* The filter and the sort button share a row. */
+.recent-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.recent-tools .recent-filter {
+  flex: 1;
+  min-inline-size: 0;
+  margin-bottom: 0;
+}
+/* By date: a quiet heading over each group. */
+.recent-group h3 {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-1);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-3);
+}
+.recent-list > .recent-group + li {
+  border-top: 0;
+}
+/* How far the reading got: a thin line under the file's details. */
+.recent-progress {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 160px;
+  block-size: 3px;
+  margin-block-start: var(--sp-1);
+  border-radius: var(--r-pill);
+  background: linear-gradient(to var(--progress-end, right), var(--accent) calc(var(--p) * 100%), var(--stroke) 0);
+}
+:root[dir="rtl"] .recent-progress {
+  --progress-end: left;
+}

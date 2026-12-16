@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { searchFiles, type FileHit, type TextOf } from "../files/searchAll";
-import { RECENT_MAX, starredFirst } from "../files/recent";
-import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis, FolderOpen } from "lucide-react";
+import { readProgress, RECENT_MAX, recentGroup, sortRecent, type RecentGroup } from "../files/recent";
+import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis, FolderOpen, ArrowDownAZ, Clock } from "lucide-react";
+import { loadRecentSort, saveRecentSort } from "../prefs";
+import { useLang } from "../i18n";
 import Presence, { EXIT_MS } from "../ui/Presence";
 import MoreMenu from "../reader/MoreMenu";
 import { useT } from "../i18n";
@@ -45,6 +47,8 @@ const FILTER_FROM = 2;
 export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
+  const { lang } = useLang();
+  const [sort, setSort] = useState(loadRecentSort);
   // Searching inside the files: what was asked, what came back, and whether it is still running.
   const [inside, setInside] = useState<{ q: string; hits: FileHit[]; done: boolean; failed: number; folder?: string; empty?: boolean } | null>(null);
   const searching = useRef<AbortController | null>(null);
@@ -114,7 +118,10 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
           ? t.hoursAgo(a.n)
           : t.daysAgo(a.n);
   };
-  const shown = starredFirst(query.trim() ? items.filter((i) => matchesName(i.name, query)) : items);
+  const shown = sortRecent(query.trim() ? items.filter((i) => matchesName(i.name, query)) : items, sort, lang);
+  // By date, the list gets headings (Starred, Today, This week, Older) once it spans more than one.
+  const groups = sort === "recent" && !query.trim() ? shown.map((i) => recentGroup(i, now)) : null;
+  const headed = !!groups && new Set(groups).size > 1;
   // ↑/↓ step between the rows' open buttons, Home/End go to the ends (↑ from the first: the filter).
   const onListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -129,6 +136,7 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
   return (
     <>
     {items.length >= FILTER_FROM && (
+      <div className="recent-tools">
       <label className="recent-filter">
         <Search size={ICON.sm} aria-hidden />
         <input
@@ -159,6 +167,20 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
           </button>
         )}
       </label>
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={() => {
+          const next = sort === "recent" ? "name" : "recent";
+          setSort(next);
+          saveRecentSort(next);
+        }}
+        aria-label={sort === "recent" ? t.recentSortName : t.recentSortRecent}
+        title={sort === "recent" ? t.recentSortName : t.recentSortRecent}
+      >
+        {sort === "recent" ? <ArrowDownAZ size={ICON.md} /> : <Clock size={ICON.md} />}
+      </button>
+      </div>
     )}
     <ul className="recent-list" ref={list} onKeyDown={onListKey}>
       {shown.length === 0 && (
@@ -167,11 +189,18 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
           {t.recentNoMatch}
         </li>
       )}
-      {shown.map((item) => {
+      {shown.map((item, k) => {
         const folder = folderOf(item);
+        const group = headed ? groups![k] : null;
+        const progress = readProgress(item);
         return (
+          <Fragment key={item.key}>
+          {group && group !== groups![k - 1] && (
+            <li className="recent-group" role="presentation">
+              <h3>{t.recentGroups[group as RecentGroup]}</h3>
+            </li>
+          )}
           <li
-            key={item.key}
             className={`recent-item${item.starred ? " starred" : ""}${removing === item.key ? " removing" : fresh.has(item.key) ? " flash" : ""}`}
             // Right-click (or long press, or the menu key) opens the row's menu, as in a file manager.
             onContextMenu={(e) => {
@@ -185,12 +214,15 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
               className="recent-open"
               onClick={() => onOpen(item)}
               title={item.key}
-              aria-keyshortcuts="Delete"
+              aria-keyshortcuts={onStar ? "Delete S" : "Delete"}
               onKeyDown={(e) => {
-                // Delete removes the focused file from the list (it can be undone).
+                // Delete removes the focused file from the list (it can be undone); S stars it.
                 if (e.key === "Delete" && removing !== item.key) {
                   e.preventDefault();
                   remove(item);
+                } else if (e.code === "KeyS" && !e.ctrlKey && !e.metaKey && !e.altKey && onStar) {
+                  e.preventDefault();
+                  onStar(item);
                 }
               }}
             >
@@ -209,8 +241,10 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
                   <FileName name={item.name} />
                 </span>
                 <span className="recent-meta">
-                  {[folder, t.recentPage(item.lastPage), when(item.openedAt)].filter(Boolean).join(" · ")}
+                  {[folder, item.pages ? t.recentPageOf(item.lastPage, item.pages) : t.recentPage(item.lastPage), when(item.openedAt)].filter(Boolean).join(" · ")}
                 </span>
+                {/* How far through the file the reading got. */}
+                {progress !== null && progress > 0 && <span className="recent-progress" style={{ "--p": progress } as React.CSSProperties} aria-hidden />}
               </span>
             </button>
             {onStar && (
@@ -246,6 +280,7 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
               <Ellipsis size={ICON.md} />
             </button>
           </li>
+          </Fragment>
         );
       })}
     </ul>

@@ -78,12 +78,12 @@ import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/na
 import type { Saved } from "../convert/queue";
 import { OPEN_DOC, TOOL_DROP } from "../shell/events";
 import { nearestInDirection } from "../ui/roving";
-import { assemble, loadPdf, outlineGroups, pageWeights, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
+import { assemble, groupsPreview, loadPdf, outlineGroups, pageWeights, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
 import { compressPdf, type EncodePixels, type Reencode } from "./compress";
-import { latinPrefix, numberPages, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
-import { MIN_PASSWORD, isProtected, protectPdf, unlockPdf, type Allow } from "./protect";
+import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
+import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
 import { pageCanvas } from "../pdf/pageCanvas";
@@ -854,6 +854,12 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
         ))}
       </div>
       {mode === "ranges" && ranges && !groups && <p className="field-error" id="split-ranges-error">{t.badRanges}</p>}
+      {/* Which pages each part will hold, before anything is written. */}
+      {groups && groups.length > 1 && mode !== "size" && (
+        <p className="num-preview" aria-live="polite">
+          <span>{t.splitPreview}</span> <bdi dir="ltr">{groupsPreview(groups)}</bdi>
+        </p>
+      )}
       <div className="convert-actions">
         <Results saved={saved} />
         <button
@@ -930,7 +936,15 @@ const mb = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max
 function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
-  const [preset, setPreset] = useState<keyof typeof PRESETS>("balanced");
+  // The level last used comes back.
+  const [preset, setPresetState] = useState<keyof typeof PRESETS>(() => {
+    const p = loadToolOpts("compress", { preset: "balanced" }).preset;
+    return p in PRESETS ? (p as keyof typeof PRESETS) : "balanced";
+  });
+  const setPreset = (p: keyof typeof PRESETS) => {
+    setPresetState(p);
+    saveToolOpts("compress", { preset: p });
+  };
   const [result, setResult] = useState<{ before: number; after: number } | null>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
@@ -997,6 +1011,19 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
   useEffect(() => saveToolOpts("numbers", { pos: opts.pos, skipFirst: opts.skipFirst, format: opts.format, prefix: opts.prefix ?? "", digits: opts.digits ?? 1 }), [opts]);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
+  // The file's page count, for the preview of the numbers (read once it is picked).
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    setCount(null);
+    if (!file) return;
+    let live = true;
+    readDocument(file.ref)
+      .then(loadPdf)
+      .then((d) => live && setCount(d.getPageCount()), () => {});
+    return () => {
+      live = false;
+    };
+  }, [file]);
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
   const seg = <K extends "pos" | "format">(key: K, items: [NumberOpts[K], string][]) => (
     <div className="segmented">
@@ -1055,6 +1082,11 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
           </select>
         </label>
       </div>
+      {count !== null && (
+        <p className="num-preview" aria-live="polite">
+          <span>{t.numPreview}</span> <bdi dir="ltr">{numbersPreview(count, opts)}</bdi>
+        </p>
+      )}
       <div className="convert-actions">
         <Results saved={saved} />
         <button
@@ -2238,6 +2270,17 @@ function Protect({ fail }: { fail(e: unknown): void }) {
       {adding && field(again, setAgain, t.protectAgain, "new-password")}
       {mismatch && <p className="field-error" role="alert">{t.protectMismatch}</p>}
       {adding && pw.length > 0 && pw.length < MIN_PASSWORD && <p className="settings-hint">{t.protectShort(MIN_PASSWORD)}</p>}
+      {/* How hard the new password is to guess, as a three-step bar and a word (read out as it changes). */}
+      {adding && pw.length >= MIN_PASSWORD && (
+        <p className={`pw-strength pw-${passwordStrength(pw)}`} aria-live="polite">
+          <span className="pw-bar" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+          {t.protectStrength[passwordStrength(pw)]}
+        </p>
+      )}
       <button type="button" className="btn btn-ghost btn-sm protect-show" onClick={() => setShow((s) => !s)} aria-pressed={show}>
         {show ? <EyeOff size={ICON.sm} /> : <Eye size={ICON.sm} />}
         {show ? t.protectHide : t.protectShow}

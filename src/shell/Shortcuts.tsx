@@ -41,6 +41,7 @@ export function readerShortcuts(t: Strings): ShortcutSection[] {
       rows: [
         [[`${m} O`], t.kbdOpen],
         [[`${m} V`], t.kbdPastePath],
+        [[`${m} ⇧ T`], t.kbdReopen],
         [[`${m} Tab`, `${m} ⇧ Tab`], t.kbdTabs],
         [[`${m} W`], t.kbdCloseTab],
         [[`${m} D`], t.kbdBookmark],
@@ -62,6 +63,8 @@ export function editorShortcuts(t: Strings, tools: [string, string][]): Shortcut
       rows: [
         [[`${m} S`], t.kbdSave],
         [[`${m} F`, `${m} H`], t.kbdFindReplace],
+        [[`${m} X`], t.kbdCut],
+        [["Tab", "⇧ Tab"], t.kbdNextMark],
         [[`${m} Z`, `${m} ⇧ Z`], t.kbdUndo],
         [[`${m} C`, `${m} V`], t.kbdCopyMark],
         [[`${m} D`], t.kbdDuplicate],
@@ -80,6 +83,7 @@ export function editorShortcuts(t: Strings, tools: [string, string][]): Shortcut
         [[`${m} +`, `${m} −`], t.kbdZoom],
         [[`${m} 0`], t.kbdFit],
         [["PgUp", "PgDn"], t.kbdPageStep],
+        [["Home", "End"], t.kbdFirstLast],
       ],
     },
   ];

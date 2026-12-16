@@ -335,3 +335,20 @@ export function snippet(text: string, m: Match): [string, string, string] {
     flat(text.slice(m.end, to)) + (to < text.length ? "…" : ""),
   ];
 }
+
+/** How many matches each page has (page index → count), for the page headings of the results. */
+export function matchesPerPage(results: Match[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const m of results) out.set(m.page, (out.get(m.page) ?? 0) + 1);
+  return out;
+}
+
+/** The results as text, one a line: "Page 3: …before [match] after…". */
+export function resultsText(results: Match[], textOf: (page: number) => string, pageName: (page: number) => string): string {
+  return results
+    .map((m) => {
+      const [a, b, c] = snippet(textOf(m.page), m);
+      return `${pageName(m.page + 1)}: ${a}[${b}]${c}`.replace(/\s+/g, " ").trim();
+    })
+    .join("\n");
+}

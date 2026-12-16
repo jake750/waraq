@@ -40,6 +40,29 @@ export function loadReflowSize(): number {
 }
 export const saveReflowSize = (n: number) => write("waraq.reflowSize", String(n));
 
+/** Whether a file opens at the page last read (on by default) or at its first page. */
+export const loadResume = (): boolean => read("waraq.resume") !== "off";
+export const saveResume = (on: boolean) => write("waraq.resume", on ? "on" : "off");
+
+/** Recent files: by when they were opened (with date headings) or by name. */
+export const loadRecentSort = (): "recent" | "name" => (read("waraq.recentSort") === "name" ? "name" : "recent");
+export const saveRecentSort = (s: "recent" | "name") => write("waraq.recentSort", s);
+
+/** The reader's page thumbnails: small (more pages in view) or large. */
+export const loadThumbSize = (): "small" | "large" => (read("waraq.thumbSize") === "large" ? "large" : "small");
+export const saveThumbSize = (s: "small" | "large") => write("waraq.thumbSize", s);
+
+/** The text view's line spacing and column width. */
+export type ReflowLayout = { spacing: "tight" | "normal" | "loose"; width: "narrow" | "wide" };
+export function loadReflowLayout(): ReflowLayout {
+  const o = loadToolOpts("reflow", { spacing: "normal", width: "wide" });
+  return {
+    spacing: o.spacing === "tight" || o.spacing === "loose" ? o.spacing : "normal",
+    width: o.width === "narrow" ? "narrow" : "wide",
+  };
+}
+export const saveReflowLayout = (l: ReflowLayout) => saveToolOpts("reflow", l);
+
 export function resolveTheme(t: ThemePref): "light" | "dark" {
   if (t !== "system") return t;
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -204,3 +227,11 @@ export function loadToolOpts<T extends Record<string, unknown>>(tool: string, fa
   return out as T;
 }
 export const saveToolOpts = (tool: string, opts: Record<string, unknown>) => write(`waraq.tool.${tool}`, JSON.stringify(opts));
+
+// Reader: the search options (literal, match case, whole word) carry over to the next file.
+export type SearchOptions = { exact: boolean; matchCase: boolean; wholeWord: boolean };
+export function loadSearchOptions(): SearchOptions {
+  const o = loadToolOpts("search", { exact: false, matchCase: false, wholeWord: false });
+  return { exact: o.exact, matchCase: o.matchCase, wholeWord: o.wholeWord };
+}
+export const saveSearchOptions = (o: SearchOptions) => saveToolOpts("search", o);

@@ -138,3 +138,11 @@ test("the marks list counts kinds and finds marks by their words", async () => {
   expect(listMarks(t, marks as never, null, "page", "total").map((m) => m.id)).toEqual(["c", "a"]);
   expect(listMarks(t, marks as never, t.edKinds.note, "page", "").map((m) => m.id)).toEqual(["b", "a"]);
 });
+
+test("the marks list copies as lines", async () => {
+  const { marksText } = await import("../../src/editor/MarksPanel");
+  const { dict } = await import("../../src/i18n");
+  const t = dict.en;
+  const note = { id: "a", page: 2, kind: "note" as const, at: [0, 0] as [number, number], text: "check  the total", color: [1, 1, 0] as [number, number, number] };
+  expect(marksText(t, [note] as never)).toBe(`${t.edPage(3)} · ${t.edKinds.note} · check the total`);
+});

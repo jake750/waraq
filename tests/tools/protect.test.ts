@@ -51,3 +51,13 @@ test("a limited copy opens without a password and carries the limits", async () 
   expect(perms).not.toContain(16);
   expect((await unlockPdf(limited, "owner1")).length).toBeGreaterThan(0);
 });
+
+test("password strength is a rough hint from length and mix", async () => {
+  const { passwordStrength } = await import("../../src/tools/protect");
+  expect(passwordStrength("1234")).toBe("weak");
+  expect(passwordStrength("aaaaaaaaaa")).toBe("weak");
+  expect(passwordStrength("12345678abc")).toBe("weak");
+  expect(passwordStrength("garden42")).toBe("fair");
+  expect(passwordStrength("Garden-42-sky")).toBe("strong");
+  expect(passwordStrength("حديقة الياسمين بعد المطر")).toBe("strong");
+});

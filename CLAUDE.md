@@ -111,7 +111,10 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   Alt+←/→ walk the reader's jump history (`src/reader/jumps.ts`); every jump goes through `jumped()`.
 - **Clipboard:** copy text with `copyText()` (`src/ui/clipboard.ts`): it falls back to `execCommand` where
   `navigator.clipboard` is missing. Ctrl+V of copied file paths opens them (`pastedPaths`, `src/files/pasted.ts`).
-  A file opened with a password keeps nothing on the device: no thumbnail in Recent, no past searches.
+  A file opened with a password keeps nothing on the device: no thumbnail in Recent, no past searches, and
+  it is not offered again by Ctrl+Shift+T (reopen the last closed file).
+- **Recent files** (`src/files/recent.ts`): `sortRecent` (by date with `recentGroup` headings, or by name),
+  `readProgress` from `pages` (stored by `touch`). The editor's Tab walks a page's marks (`cycleMark`).
 - **Keep the screen on** with `useWakeLock(active)` (`src/ui/wakeLock.ts`): the Wake Lock API, or on Android the
   window flag (`keepAwake` in WaraqPlugin.kt), since the WebView lacks the API.
 - **Remembered choices:** small settings live in `src/prefs.ts`; a tool's last options use `loadToolOpts`/`saveToolOpts`

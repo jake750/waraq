@@ -144,3 +144,12 @@ export function sharedFolder(paths: string[]): string | null {
   const dirs = paths.map((p) => p.replace(/[\\/][^\\/]*$/, ""));
   return dirs.length > 0 && dirs.every((d) => d === dirs[0]) && dirs[0] !== "" ? dirs[0] : null;
 }
+
+/** How the batch stands: finished, failed, still to run (queued or running). */
+export function queueSummary(jobs: Job[]): { done: number; failed: number; left: number } {
+  return {
+    done: jobs.filter((j) => j.state === "done").length,
+    failed: jobs.filter((j) => j.state === "error").length,
+    left: jobs.filter((j) => j.state === "queued" || j.state === "running").length,
+  };
+}

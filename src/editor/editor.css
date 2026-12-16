@@ -1020,3 +1020,8 @@
 .ed-marks-search {
   margin: 0 0 var(--sp-2);
 }
+
+.ed-marks-delall {
+  margin-block-end: var(--sp-2);
+  color: var(--danger);
+}

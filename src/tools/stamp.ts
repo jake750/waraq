@@ -161,3 +161,10 @@ export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Arra
   }
   return { bytes: await doc.save(), removed };
 }
+
+/** The first few labels as they will be drawn ("— · 1 / 12 · 2 / 12 …"), so the choices can be checked before saving. */
+export function numbersPreview(count: number, o: NumberOpts, shown = 3): string {
+  const n = Math.min(count, shown);
+  const labels = Array.from({ length: n }, (_, i) => pageLabel(i, count, o) ?? "—");
+  return labels.join(" · ") + (count > n ? " …" : "");
+}

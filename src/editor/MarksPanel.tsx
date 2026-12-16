@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FileText, Search, Trash2, Upload } from "lucide-react";
+import { ClipboardCopy, Download, FileText, Search, Trash2, Upload } from "lucide-react";
 import { matchWords } from "../text/fold";
 import { onRovingKey } from "../ui/roving";
 
@@ -19,7 +19,15 @@ type Props = {
   onExport?(): void;
   onImport?(xml: string): void;
   onSummary?(): void;
+  /** Deletes the marks the list shows (when it is filtered); the editor's Undo brings them back. */
+  onDeleteMany?(ids: string[]): void;
+  /** Copies the list as text. */
+  onCopy?(text: string): void;
 };
+
+/** The marks as text, one a line: "Page 3 · Highlight · the words". */
+export const marksText = (t: Strings, list: Mark[]): string =>
+  list.map((m) => [t.edPage(m.page + 1), kindLabel(t, m), markExcerpt(m, 400)].filter(Boolean).join(" · ")).join("\n");
 
 /** The words a mark carries, if any: a note's or text box's text, the text under a highlight. */
 export function markExcerpt(m: Mark, max = 80): string {
@@ -54,7 +62,7 @@ export function listMarks(t: Strings, marks: Mark[], kind: string | null, order:
 }
 
 /** Everything added to the document, page by page (a bottom sheet on phones), to find, select or delete it. */
-export default function MarksPanel({ marks, selected, onPick, onDelete, onClose, onExport, onImport, onSummary }: Props) {
+export default function MarksPanel({ marks, selected, onPick, onDelete, onClose, onExport, onImport, onSummary, onDeleteMany, onCopy }: Props) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<string | null>(null);
@@ -85,6 +93,11 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
           {onExport && marks.length > 0 && (
             <button className="icon-btn" onClick={onExport} title={t.edMarksExport} aria-label={t.edMarksExport}>
               <Download size={ICON.sm} />
+            </button>
+          )}
+          {onCopy && sorted.length > 0 && (
+            <button className="icon-btn" onClick={() => onCopy(marksText(t, sorted))} title={t.edMarksCopy} aria-label={t.edMarksCopy}>
+              <ClipboardCopy size={ICON.sm} />
             </button>
           )}
           {onSummary && marks.length > 0 && (
@@ -131,6 +144,13 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
           {query.trim() || kind ? t.commentsShown(sorted.length, marks.length) : ""}
         </p>
         {marks.length > 0 && !sorted.length && <p className="ed-muted">{t.searchNone}</p>}
+        {/* Filtered: everything shown can go at once (the editor's Undo brings it back). */}
+        {onDeleteMany && (query.trim() || kind) && sorted.length > 1 && (
+          <button type="button" className="btn btn-ghost btn-sm ed-marks-delall" onClick={() => onDeleteMany(sorted.map((m) => m.id))}>
+            <Trash2 size={ICON.sm} />
+            {t.edMarksDeleteShown(sorted.length)}
+          </button>
+        )}
         <ul className="ed-marks" ref={list} onKeyDown={onRovingKey}>
           {sorted.map((m) => {
             const ex = markExcerpt(m);

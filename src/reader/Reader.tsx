@@ -82,6 +82,8 @@ type Props = {
   onFindStep?(dir: 1 | -1): void;
   /** Copies the text of `page` (1-based), in reading order. */
   onCopyPageText?(page: number): void;
+  /** Copies text the reader already has (the reading view's). */
+  onCopyText?(text: string): void;
   /** The file's printed page names ("iv"), when it has them (pageLabels.ts). */
   labels?: string[] | null;
   /** Alt+←/→: back or forward through the jumps; false when there is nowhere to go. */
@@ -105,7 +107,7 @@ type Props = {
   /** The file has comments and can be printed without them (desktop). */
   printClean?: boolean;
   /** Pages the user bookmarked, and marking or unmarking one. */
-  bookmarks?: ReadonlySet<number>;
+  bookmarks?: { has(page: number): boolean };
   onBookmark?(page: number): void;
   /** A part of a page as a PNG, and whether it is already on the clipboard. */
   onSnapshot?(png: Uint8Array, page: number, copied: boolean): void;
@@ -1225,6 +1227,7 @@ export default function Reader(p: Props) {
           doc={doc}
           start={current}
           toneClass={toneClass}
+          onCopy={p.onCopyText}
           onClose={(page) => {
             setReflow(false);
             if (page !== current) goTo(page);
