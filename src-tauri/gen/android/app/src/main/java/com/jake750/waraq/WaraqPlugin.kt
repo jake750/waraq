@@ -209,8 +209,13 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
       putExtra(Intent.EXTRA_STREAM, uri)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    activity.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-    invoke.resolve()
+    // A device with nothing to share to (or a locked-down profile) throws instead of showing an empty sheet.
+    try {
+      activity.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("no-app", e)
+    }
   }
 
   /** Opens the system installer on a downloaded update (the same signing key is required to install over this app). */
@@ -218,7 +223,11 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
   fun installApk(invoke: Invoke) {
     val path = invoke.getArgs().getString("path") ?: return invoke.reject("missing path")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
-      activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+      try {
+        activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+      } catch (e: Exception) {
+        /* no such settings screen on this device: the "permission" answer still explains what to do */
+      }
       return invoke.reject("permission")
     }
     try {
@@ -354,6 +363,8 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.getArgs()
     val text = args.getString("text") ?: return invoke.reject("bad-input")
     val lang = args.getString("lang") ?: "ar"
+    // Set before every piece, so a speed changed in the reader applies from the next paragraph on.
+    val rate = args.optDouble("rate", 1.0).toFloat().coerceIn(0.5f, 2.0f)
     withTts {
       val engine = tts
       if (!ttsReady || engine == null) return@withTts invoke.reject("engine-failed")
@@ -361,6 +372,7 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
       val id = "w" + System.nanoTime()
       speaking = id to invoke
       engine.language = locale(lang)
+      engine.setSpeechRate(rate)
       if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) finishPiece(id, "engine-failed")
     }
   }

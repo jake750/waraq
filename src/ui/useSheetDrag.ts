@@ -13,7 +13,7 @@ export function useSheetDrag(onClose: () => void) {
   const offset = (dy: number) => (dy < 0 ? dy / 4 : dy);
   return {
     onPointerDown(e: PointerEvent<HTMLElement>) {
-      const sheet = e.currentTarget.closest<HTMLElement>(".sheet, .reader-panel");
+      const sheet = e.currentTarget.closest<HTMLElement>(".sheet, .reader-panel, .more-menu");
       if (!sheet || e.button !== 0) return;
       drag.current = { y: e.clientY, t: performance.now(), id: e.pointerId, sheet };
       e.currentTarget.setPointerCapture(e.pointerId);

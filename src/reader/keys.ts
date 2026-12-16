@@ -1,0 +1,61 @@
+// The reader's keyboard: which action a key press asks for. Pure, so the whole map is tested
+// (tests/reader/keys.test.ts); Reader.tsx runs the action.
+
+export type ReaderKey = { key: string; code: string; ctrl: boolean; meta: boolean; shift: boolean; alt: boolean };
+
+export type ReaderAction =
+  | "help"
+  | "zoomIn"
+  | "zoomOut"
+  | "fitWidth"
+  | "fitPage"
+  | "actualSize"
+  | "find"
+  | "findNext"
+  | "findPrev"
+  | "goToPage"
+  | "print"
+  | "bookmark"
+  | "next"
+  | "prev"
+  | "first"
+  | "last"
+  | "screenDown"
+  | "screenUp"
+  | "fullscreen"
+  | "night"
+  | "escape";
+
+/**
+ * The action for a key press, or null when the reader leaves it alone. `rtl`: the arrows follow
+ * the reading direction (→ goes back in an Arabic book). `single`: PageUp/PageDown turn the page;
+ * in a scrolling view they keep scrolling as usual.
+ */
+export function readerAction(k: ReaderKey, o: { rtl: boolean; single: boolean }): ReaderAction | null {
+  const mod = k.ctrl || k.meta;
+  // Letters by key position (e.code), so the shortcuts work on an Arabic keyboard layout too.
+  const letter = k.code.startsWith("Key") ? k.code.slice(3) : "";
+  if (k.key === "?") return "help";
+  if (mod && (k.key === "+" || k.key === "=")) return "zoomIn";
+  if (mod && (k.key === "-" || k.key === "_")) return "zoomOut";
+  if (mod && (k.key === "0" || k.code === "Digit0")) return "fitWidth";
+  if (mod && (k.key === "1" || k.code === "Digit1")) return "actualSize";
+  if (mod && (k.key === "2" || k.code === "Digit2")) return "fitPage";
+  if (mod && letter === "F") return "find";
+  if (mod && letter === "G") return "goToPage";
+  if (mod && letter === "P") return "print";
+  if (mod && letter === "D") return "bookmark";
+  if (k.key === "F3") return k.shift ? "findPrev" : "findNext";
+  if (mod || k.alt) return null;
+  if (k.key === "ArrowRight") return o.rtl ? "prev" : "next";
+  if (k.key === "ArrowLeft") return o.rtl ? "next" : "prev";
+  if (k.key === "Home") return "first";
+  if (k.key === "End") return "last";
+  if (o.single && k.key === "PageDown") return "next";
+  if (o.single && k.key === "PageUp") return "prev";
+  if (k.key === " ") return k.shift ? "screenUp" : "screenDown";
+  if (k.key === "F11") return "fullscreen";
+  if (letter === "N") return "night";
+  if (k.key === "Escape") return "escape";
+  return null;
+}

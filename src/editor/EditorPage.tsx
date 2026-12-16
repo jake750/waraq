@@ -18,6 +18,7 @@ import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
+import { reducedMotion } from "../ui/motion";
 
 export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | "polygon" | "polyline" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
@@ -931,7 +932,7 @@ function EditorPage(p: Props) {
     const now = new Map(drawn.filter((m) => m.kind !== "text" && m.id !== "draft").map((m) => [m.id, m]));
     const before = lastDrawn.current;
     lastDrawn.current = now;
-    if (!before || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!before || reducedMotion()) return;
     const gone = [...before.values()].filter((m) => !now.has(m.id) && !p.marks.some((x) => x.id === m.id));
     if (!gone.length) return;
     setGhosts((g) => [...g, ...gone]);

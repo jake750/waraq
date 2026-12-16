@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { pageLayout, type PageLayout } from "../text/search";
+import { matchWords } from "../text/fold";
 
 export type OutlineItem = { title: string; page: number /* 1-based */; depth: number };
 
@@ -115,4 +116,16 @@ export async function headingOutline(doc: PDFDocumentProxy, read = pageLayout, a
     pages.push(await read(doc, i).catch(() => ({ text: "", boxes: [] })));
   }
   return headingsFromLayouts(pages);
+}
+
+/**
+ * The entries the contents panel shows: with `topOnly`, only the top-level chapters (plus the
+ * entry you're in, so where you are stays visible); with a `query`, the entries whose title has
+ * every word of it (hamza and diacritics ignored). Indexes into `items` come back with each entry.
+ */
+export function shownOutline(items: OutlineItem[], o: { topOnly: boolean; query: string; here: number }): { item: OutlineItem; i: number }[] {
+  const q = o.query.trim();
+  return items
+    .map((item, i) => ({ item, i }))
+    .filter(({ item, i }) => (q ? matchWords(q, item.title) : !o.topOnly || item.depth === 0 || i === o.here));
 }

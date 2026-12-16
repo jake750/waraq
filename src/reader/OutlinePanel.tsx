@@ -3,7 +3,10 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
 import { pageLayout, type PageLayout } from "../text/search";
-import { flattenOutline, headingOutline, type OutlineItem } from "./outline";
+import { flattenOutline, headingOutline, shownOutline, type OutlineItem } from "./outline";
+
+/** From this many entries on, the contents get a filter box. */
+const OUTLINE_FILTER_AT = 20;
 
 /** The list once built, kept by the reader so switching tabs doesn't build it again. */
 export type OutlineCache = { doc: PDFDocumentProxy; items: OutlineItem[]; built: boolean };
@@ -23,6 +26,9 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
   const [items, setItems] = useState<OutlineItem[] | null>(kept?.items ?? null);
   /** True when the list was built from the document's headings (it has no outline of its own). */
   const [built, setBuilt] = useState(kept?.built ?? false);
+  // Long contents: fold to the chapters, or filter by a word.
+  const [topOnly, setTopOnly] = useState(false);
+  const [query, setQuery] = useState("");
   useEffect(() => {
     if (cache.current?.doc === doc) return;
     let alive = true;
@@ -69,11 +75,36 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
     if (it.page <= current) here = i;
   });
 
+  const nested = items.some((it) => it.depth > 0);
+  const long = items.length > OUTLINE_FILTER_AT;
+  const shown = shownOutline(items, { topOnly, query, here });
+
   return (
     <>
     {built && <p className="panel-note">{t.outlineBuilt}</p>}
+    {(nested || long) && (
+      <div className="outline-tools">
+        {long && (
+          <input
+            type="search"
+            className="outline-filter"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t.outlineFilter}
+            aria-label={t.outlineFilter}
+            dir="auto"
+          />
+        )}
+        {nested && !query && (
+          <button type="button" className="link-btn" aria-pressed={topOnly} onClick={() => setTopOnly((v) => !v)}>
+            {topOnly ? t.outlineExpand : t.outlineCollapse}
+          </button>
+        )}
+      </div>
+    )}
+    {shown.length === 0 && <p className="panel-note">{t.searchNone}</p>}
     <ul className="outline">
-      {items.map((it, i) => (
+      {shown.map(({ item: it, i }) => (
         <li key={i}>
           <button
             dir="auto"

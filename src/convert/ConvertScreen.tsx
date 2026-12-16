@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowRight, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
 import { useT } from "../i18n";
 import { isAndroid } from "../platform";
 import { pickFiles } from "../files/docRef";
@@ -8,7 +8,7 @@ import { finished as isFinished, type Job, type Saved } from "./queue";
 import { skippedText, type ConvertApi } from "./useConvert";
 import OfficePromptDialog from "./OfficePrompt";
 import Presence, { EXIT_MS } from "../ui/Presence";
-import { loadPaper, PAPERS, savePaper, type Paper } from "../prefs";
+import { loadPaper, PAPERS, savePaper, saveTarget, type Paper } from "../prefs";
 import { useState, type CSSProperties } from "react";
 import "./convert.css";
 import { ICON } from "../shell/icons";
@@ -239,13 +239,47 @@ function JobRow({
         <span className="job-name" title={job.name}>
           {job.inputs.length > 1 ? `${job.name} + ${job.inputs.length - 1}` : <FileName name={job.name} />}
         </span>
-        <span className="job-meta" role={job.state === "error" ? "alert" : undefined}>
+        {/* State changes (done, failed) are read out; the progress bar is not, so it doesn't chatter. */}
+        <span className="job-meta" role={job.state === "error" ? "alert" : undefined} aria-live={job.state === "error" ? undefined : "polite"}>
           {job.inputs.length > 1 && <>{t.imagesCount(job.inputs.length)} · </>}
           {status}
         </span>
+        {/* Combined pictures, in page order: put them in order before converting. */}
+        {job.inputs.length > 1 && job.state === "queued" && (
+          <details className="job-order">
+            <summary>{t.imagesOrder}</summary>
+            <ol>
+              {job.inputs.map((input, k) => (
+                <li key={`${input.name}-${k}`}>
+                  <span className="job-order-name" dir="auto">
+                    {input.name}
+                  </span>
+                  <button
+                    className="icon-btn"
+                    aria-label={`${t.moveUp}: ${input.name}`}
+                    title={t.moveUp}
+                    disabled={k === 0}
+                    onClick={() => api.dispatch({ type: "moveInput", id: job.id, from: k, to: k - 1 })}
+                  >
+                    <ArrowUp size={ICON.sm} />
+                  </button>
+                  <button
+                    className="icon-btn"
+                    aria-label={`${t.moveDown}: ${input.name}`}
+                    title={t.moveDown}
+                    disabled={k === job.inputs.length - 1}
+                    onClick={() => api.dispatch({ type: "moveInput", id: job.id, from: k, to: k + 1 })}
+                  >
+                    <ArrowDown size={ICON.sm} />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
         {job.state === "running" && (
           // No progress reported yet: an indeterminate sweep instead of an empty bar.
-          <span className={job.progress > 0 ? "job-progress" : "job-progress indeterminate"} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}>
+          <span className={job.progress > 0 ? "job-progress" : "job-progress indeterminate"} role="progressbar" aria-label={t.jobProgress(job.name)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={job.progress > 0 ? Math.round(job.progress * 100) : undefined}>
             <span style={{ "--p": Math.max(0.04, job.progress) } as CSSProperties} />
           </span>
         )}
@@ -257,7 +291,11 @@ function JobRow({
           <select
             aria-label={t.convertTo}
             value={job.target}
-            onChange={(e) => api.dispatch({ type: "setTarget", id: job.id, target: e.target.value as Target })}
+            onChange={(e) => {
+              // Remembered per format: the next file of this kind starts on the same choice.
+              saveTarget(job.fmt, e.target.value);
+              api.dispatch({ type: "setTarget", id: job.id, target: e.target.value as Target });
+            }}
           >
             {targets.map((tg) => (
               <option key={tg} value={tg}>

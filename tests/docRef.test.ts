@@ -39,3 +39,17 @@ test("a desktop file name is never percent-decoded or cut at a colon", () => {
   expect(docName({ kind: "path", path: "/x/a:b.pdf" })).toBe("a:b.pdf");
   expect(docName({ kind: "uri", uri: "content://x/document/primary%3Aa%20b.pdf" })).toBe("a b.pdf");
 });
+
+test("output names follow the app's language", async () => {
+  const { setSuffixLanguage, localSuffix } = await import("../src/files/docRef");
+  setSuffixLanguage({ merged: "مدمج" }, (n) => `جزء ${n}`);
+  try {
+    expect(suffixName("تقرير.pdf", "merged")).toBe("تقرير (مدمج).pdf");
+    expect(localSuffix("part 3")).toBe("جزء 3");
+    expect(localSuffix("A4")).toBe("A4");
+    // Saving again with the same word doesn't stack it.
+    expect(suffixName("تقرير (مدمج).pdf", "merged")).toBe("تقرير (مدمج).pdf");
+  } finally {
+    setSuffixLanguage({}, (n) => `part ${n}`);
+  }
+});

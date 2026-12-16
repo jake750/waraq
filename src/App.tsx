@@ -1,14 +1,14 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { dict, dirFor, LangContext, type Lang, type Strings } from "./i18n";
-import { loadLang, loadTheme, resolveTheme, saveLang, saveTheme, type ThemePref } from "./prefs";
+import { loadLang, loadMotion, loadTextScale, loadTheme, resolveTheme, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
 import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import ReaderScreen from "./reader/ReaderScreen";
 import { printDocument } from "./reader/print";
-import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, resolveName, type DocRef } from "./files/docRef";
-import { pickFolder, saveOutput } from "./convert/native";
+import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, resolveName, setSuffixLanguage, type DocRef } from "./files/docRef";
+import { pickFolder, revealOutput, saveOutput } from "./convert/native";
 import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
 import type { EditSource } from "./editor/EditorScreen";
@@ -78,6 +78,19 @@ const AFTER_OPEN_MS = 1500;
 export default function App() {
   const [lang, setLangState] = useState<Lang>(loadLang);
   const [theme, setThemeState] = useState<ThemePref>(loadTheme);
+  // Text size scales the whole app (every size is in rem); "Reduce motion" calms it like the OS setting.
+  const [display, setDisplay] = useState(() => ({ textScale: loadTextScale(), motion: loadMotion() }));
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.fontSize = display.textScale === 1 ? "" : `${display.textScale * 100}%`;
+    if (display.motion === "reduce") root.dataset.motion = "reduce";
+    else delete root.dataset.motion;
+  }, [display]);
+  const onDisplay = useCallback((change: Partial<{ textScale: number; motion: MotionPref }>) => {
+    if (change.textScale !== undefined) saveTextScale(change.textScale);
+    if (change.motion !== undefined) saveMotion(change.motion);
+    setDisplay((d) => ({ ...d, ...change }));
+  }, []);
   const [route, setRoute] = useState<Route>("home");
   // A tool picked from Home's quick actions; the Tools screen opens straight into it.
   const [toolStart, setToolStart] = useState<{ tool: Tool; n: number } | null>(null);
@@ -99,7 +112,8 @@ export default function App() {
   // An optional Undo for the current toast (removing a Recent entry).
   const [toastUndo, setToastUndo] = useState<(() => void) | null>(null);
   const [toastSaid, setToastSaid] = useState<ToastKind | undefined>(undefined);
-  const [locked, setLocked] = useState<{ ref: DocRef; wrong: boolean } | null>(null);
+  // `tries` counts wrong passwords, so each new miss selects the field again.
+  const [locked, setLocked] = useState<{ ref: DocRef; wrong: boolean; tries?: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const conv = useConvert();
   const updates = useUpdates();
@@ -239,7 +253,7 @@ export default function App() {
         if (stale()) return;
         const code = e instanceof PdfError ? e.code : "read-failed";
         if (code === "password-required" || code === "wrong-password") {
-          setLocked({ ref, wrong: code === "wrong-password" });
+          setLocked((l) => ({ ref, wrong: code === "wrong-password", tries: (l?.tries ?? 0) + 1 }));
           return;
         }
         if (code === "file-missing") await recentStore.remove(docKey(ref)).then(refreshRecent, () => {});
@@ -279,6 +293,12 @@ export default function App() {
       );
       if (seq !== null && seq !== openSeq.current) return;
       if (!toQueue && named.length === 1 && /\.pdf$/i.test(named[0].name)) return openDocument(named[0].ref);
+      // Several PDFs open as tabs: the last one is shown, the others load when picked.
+      if (!toQueue && named.length > 1 && named.every((f) => /\.pdf$/i.test(f.name))) {
+        const last = named[named.length - 1];
+        setTabs((ts) => named.slice(0, -1).reduce((acc, f) => addTab(acc, { key: docKey(f.ref), ref: f.ref, name: f.name }, docKey(last.ref)), ts));
+        return openDocument(last.ref);
+      }
       if (!toQueue && named.length === 1) {
         // Unknown types can't be read or converted: say so instead of offering choices that fail.
         if (!fmtOf(named[0].name)) return showToast(skippedText(t, [{ name: named[0].name, unknown: true }]));
@@ -291,13 +311,15 @@ export default function App() {
     [openDocument, conv, t, go, showToast],
   );
 
-  // Browser preview only: window.__waraqQueue(["/fixtures/office/sample.docx"]) queues dev files.
-  if (import.meta.env.DEV)
-    (window as unknown as { __waraqQueue: unknown }).__waraqQueue = (paths: string[]) =>
-      handleFiles(
-        paths.map((p) => ({ kind: "path", path: `dev:${p}` })),
-        true,
-      );
+  // Browser preview only: window.__waraqQueue(["/fixtures/office/sample.docx"]) queues dev files,
+  // window.__waraqOpen([...]) opens them as if picked together.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { __waraqQueue: unknown; __waraqOpen: unknown };
+    const refs = (paths: string[]): DocRef[] => paths.map((p) => ({ kind: "path", path: `dev:${p}` }));
+    w.__waraqQueue = (paths: string[]) => handleFiles(refs(paths), true);
+    w.__waraqOpen = (paths: string[]) => handleFiles(refs(paths), false);
+  }, [handleFiles]);
 
   // Launcher shortcuts (Android): open a file, the last one, or the converter.
   const onShortcut = async (which: "open" | "last" | "convert") => {
@@ -313,16 +335,14 @@ export default function App() {
   latest.current = { openDocument, t, handleFiles, route, onShortcut };
   useEffect(() => {
     if (!inTauri()) return;
-    const openDocument = (ref: DocRef) => latest.current.openDocument(ref);
     let alive = true;
     const offs: (() => void)[] = [];
     // Desktop: files from the command line, a second launch or macOS "Open" wait in a native queue
-    // until taken, so one sent before this listener existed isn't lost. The newest one is shown.
+    // until taken, so one sent before this listener existed isn't lost. Several PDFs open as tabs.
     const takePending = () =>
       invoke<string[]>("take_pending_files")
         .then((paths) => {
-          const path = paths[paths.length - 1];
-          if (alive && path) openDocument({ kind: "path", path });
+          if (alive && paths.length) latest.current.handleFiles(paths.map((path) => ({ kind: "path", path })), false);
         })
         .catch(() => {});
     // Android: files from "Open with" / "Share", at launch and whenever we come back to the front.
@@ -361,6 +381,11 @@ export default function App() {
         else if (p.type === "drop") {
           setDragOver(false);
           const { handleFiles, route } = latest.current;
+          // A tool waiting for its file (its drop zone is on screen) takes the drop.
+          if (route === "tools" && document.querySelector(".tools .dropzone")) {
+            window.dispatchEvent(new CustomEvent("waraq-tool-drop", { detail: p.paths.map((path) => ({ kind: "path", path })) }));
+            return;
+          }
           handleFiles(
             p.paths.map((path) => ({ kind: "path", path })),
             route === "convert",
@@ -375,6 +400,9 @@ export default function App() {
     };
   }, []);
 
+  // Output file names use the app's language ("report (مدمج).pdf").
+  useEffect(() => setSuffixLanguage(t.suffixWords, t.partWord), [t]);
+
   const langCtx = useMemo(
     () => ({
       lang,
@@ -386,7 +414,7 @@ export default function App() {
     [lang],
   );
 
-  const onPick = async () => handleFiles(await pickFiles(false).catch(() => []), false);
+  const onPick = async () => handleFiles(await pickFiles(true).catch(() => []), false);
 
   const onOpenAsPdf = async () => {
     if (!notPdf) return;
@@ -459,6 +487,33 @@ export default function App() {
     refreshRecent();
   }, [refreshRecent, go, openDocument]);
 
+  // App-wide keys (desktop): Ctrl+O opens a file anywhere; in the reader Ctrl+W closes the file
+  // and Ctrl+Tab / Ctrl+PageDown (Shift or PageUp: back) moves between the open files.
+  const appKeys = useRef({ onPick, onClose, route, tabs, open, openDocument });
+  appKeys.current = { onPick, onClose, route, tabs, open, openDocument };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const k = appKeys.current;
+      if (e.code === "KeyO" && !e.shiftKey) {
+        e.preventDefault();
+        k.onPick();
+      } else if (k.route === "reader" && k.open && e.code === "KeyW") {
+        e.preventDefault();
+        k.onClose();
+      } else if (k.route === "reader" && k.open && k.tabs.length > 1 && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
+        e.preventDefault();
+        const back = e.key === "PageUp" || (e.key === "Tab" && e.shiftKey);
+        const i = k.tabs.findIndex((x) => x.key === k.open!.key);
+        const next = k.tabs[(i + (back ? -1 : 1) + k.tabs.length) % k.tabs.length];
+        if (next && next.key !== k.open.key) k.openDocument(next.ref);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Android back: the reader closes like its close button; other screens go back to Home.
   // The editor handles back itself (it asks before dropping unsaved changes).
   useBack(route !== "home" && route !== "editor", () => (route === "reader" ? onClose() : go("home")), BACK_ROUTE);
@@ -476,6 +531,20 @@ export default function App() {
           conv.askOffice();
           go("convert");
         }}
+        display={display}
+        onDisplay={onDisplay}
+        onClearRecent={
+          recent.length
+            ? () =>
+                recentStore.clear().then(
+                  (old) => {
+                    refreshRecent();
+                    showToast(t.recentCleared, () => recentStore.restoreAll(old).then(refreshRecent, () => showToast(t.recentFailed)));
+                  },
+                  () => showToast(t.recentFailed),
+                )
+            : undefined
+        }
         theme={theme}
         onTheme={(v) => {
           haptic();
@@ -561,22 +630,23 @@ export default function App() {
             onSaveFile={(name, bytes) =>
               saveOutput(bytes, name, folderOf(open.ref), "application/octet-stream").then(
                 (s: { label?: string; name: string }) => showToast(t.attachmentSaved(s.label ?? s.name)),
-                (e: unknown) => showToast(String(e)),
+                () => showToast(t.saveFailed),
               )
             }
             onSnapshot={(png, page, copied) => {
               if (copied) return showToast(t.snapCopied);
               // Where pictures can't go on the clipboard (Android), the part is saved as a file.
               const base = open.name.replace(/\.pdf$/i, "");
-              saveOutput(png, `${base} (page ${page}).png`, folderOf(open.ref), "image/png").then(
+              saveOutput(png, t.snapName(base, page), folderOf(open.ref), "image/png").then(
                 (s: { label?: string; name: string }) => showToast(t.attachmentSaved(s.label ?? s.name)),
-                (e: unknown) => showToast(String(e)),
+                () => showToast(t.saveFailed),
               );
             }}
             onSnapshotMiss={() => showToast(t.snapMissed)}
+            onNotice={showToast}
             onShare={
               open.ref.kind === "uri"
-                ? () => invoke("android_share", { uri: (open.ref as { uri: string }).uri, mime: "application/pdf" }).catch((e) => showToast(String(e)))
+                ? () => invoke("android_share", { uri: (open.ref as { uri: string }).uri, mime: "application/pdf" }).catch(() => showToast(t.actionFailed))
                 : undefined
             }
           />
@@ -602,6 +672,11 @@ export default function App() {
                   setOpeningName(item.name);
                   openDocument(item.ref);
                 }}
+                onReveal={
+                  !isAndroid() && inTauri()
+                    ? (item) => item.ref.kind === "path" && revealOutput({ path: item.ref.path, name: item.name }).catch(() => showToast(t.actionFailed))
+                    : undefined
+                }
                 onRemove={(item) => {
                   haptic();
                   recentStore.remove(item.key).then(
@@ -628,6 +703,7 @@ export default function App() {
         <PasswordPrompt
           name={displayName(locked.ref)}
           wrong={locked.wrong}
+          tries={locked.tries ?? 0}
           onSubmit={(pw) => openDocument(locked.ref, pw)}
           onCancel={() => setLocked(null)}
         />

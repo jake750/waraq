@@ -124,3 +124,46 @@ export function saveBookmarks(key: string, list: StoredBookmark[]) {
   const rest = allBookmarks().filter(([k]) => k !== key);
   write(BOOKMARKS, JSON.stringify((list.length ? [[key, list], ...rest] : rest).slice(0, BOOKMARKS_MAX)));
 }
+
+// Reader: the last few searches, offered again when the search box is empty.
+export const SEARCH_HISTORY_MAX = 5;
+export function loadSearchHistory(): string[] {
+  try {
+    const v = JSON.parse(read("waraq.searches") ?? "[]");
+    return Array.isArray(v) ? v.filter((q): q is string => typeof q === "string").slice(0, SEARCH_HISTORY_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+export const saveSearchHistory = (list: string[]) => write("waraq.searches", JSON.stringify(list.slice(0, SEARCH_HISTORY_MAX)));
+export const clearSearchHistory = () => write("waraq.searches", "[]");
+
+// Read aloud: how fast the voice speaks (1 = the engine's normal speed).
+export const SPEECH_RATES = [0.75, 1, 1.25, 1.5] as const;
+export function loadSpeechRate(): number {
+  const v = Number(read("waraq.speechRate"));
+  return (SPEECH_RATES as readonly number[]).includes(v) ? v : 1;
+}
+export const saveSpeechRate = (r: number) => write("waraq.speechRate", String(r));
+
+// Convert: the format last chosen for each kind of file ("docx" → "pdf").
+export function loadTargets(): Record<string, string> {
+  try {
+    const v = JSON.parse(read("waraq.targets") ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+export const saveTarget = (fmt: string, target: string) => write("waraq.targets", JSON.stringify({ ...loadTargets(), [fmt]: target }));
+
+// Display: text size (the whole app scales with the root font size) and motion.
+export const TEXT_SCALES = [0.9, 1, 1.15, 1.3] as const;
+export function loadTextScale(): number {
+  const v = Number(read("waraq.textScale"));
+  return (TEXT_SCALES as readonly number[]).includes(v) ? v : 1;
+}
+export const saveTextScale = (s: number) => write("waraq.textScale", String(s));
+export type MotionPref = "system" | "reduce";
+export const loadMotion = (): MotionPref => (read("waraq.motion") === "reduce" ? "reduce" : "system");
+export const saveMotion = (m: MotionPref) => write("waraq.motion", m);

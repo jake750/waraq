@@ -5,7 +5,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { folderOf, resolveName, type DocRef } from "../files/docRef";
 import type { Strings } from "../i18n";
 import { isAndroid } from "../platform";
-import { loadOfficeDeclined, loadPaper, loadSaveFolder, paperPage, saveOfficeDeclined, saveSaveFolder } from "../prefs";
+import { loadOfficeDeclined, loadPaper, loadSaveFolder, loadTargets, paperPage, saveOfficeDeclined, saveSaveFolder } from "../prefs";
 import { asConvertError, type ConvertErrorCode } from "./errors";
 import { engineFor, fmtOf, targetsFor, type Target } from "./formats";
 import { appDeps, NO_OFFICE, officeInstall, officeStatus, type OfficeStatus } from "./native";
@@ -85,7 +85,7 @@ export function useConvert() {
   const add = useCallback(async (refs: DocRef[], opts?: { start?: boolean }): Promise<Skipped[]> => {
     const inputs: Input[] = await Promise.all(refs.map(async (ref) => ({ ref, name: await resolveName(ref) })));
     if (opts?.start) startWhenQueued.current = true;
-    dispatch({ type: "add", inputs, platform: platform() });
+    dispatch({ type: "add", inputs, platform: platform(), preferred: loadTargets() });
     return inputs.flatMap((i): Skipped[] => {
       const f = fmtOf(i.name);
       if (!f) return [{ name: i.name, unknown: true }];

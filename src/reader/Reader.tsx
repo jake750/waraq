@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   BookOpen,
+  ClipboardCopy,
+  Keyboard,
   ChevronsLeftRightEllipsis,
   File,
   Maximize,
@@ -21,7 +23,9 @@ import MoreMenu, { type MoreItem } from "./MoreMenu";
 import Snapshot from "./SnapLayer";
 import PageJump from "./PageJump";
 import { haptic } from "../ui/haptic";
-import { isMac } from "../platform";
+import { isAndroid, isMac } from "../platform";
+import { readerAction } from "./keys";
+import { pageFromLabel, pageLabel } from "./pageLabels";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
 import { detectRtl } from "../text/arabic";
@@ -31,7 +35,7 @@ import type { NightOptions } from "./night";
 import ToneMenu from "./ToneMenu";
 import SecretReveal from "./SecretReveal";
 import { secretSession, secretTap, type TapStreak } from "./secretInk";
-import ShortcutsDialog from "./ShortcutsDialog";
+import ShortcutsDialog, { readerShortcuts } from "../shell/Shortcuts";
 import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { drawnPages, readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
@@ -42,6 +46,7 @@ import FileName from "../ui/FileName";
 import SelectionMenu from "./SelectionMenu";
 import ReflowView from "./ReflowView";
 import type { Mark } from "../editor/marks";
+import { reducedMotion } from "../ui/motion";
 
 export type ViewMode = "continuous" | "single" | "spread";
 type Size = { w: number; h: number };
@@ -52,6 +57,10 @@ const PAD = typeof window !== "undefined" && window.innerWidth < 720 ? 10 : 24;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 5;
 const ZOOM_STEP = 1.2;
+/** How long the "Esc to leave" note stays after going full screen. */
+const FULL_HINT_MS = 2500;
+/** The steps the zoom menu offers, in percent. */
+const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300];
 
 export type ReaderApi = { goTo(page: number): void };
 
@@ -67,6 +76,14 @@ type Props = {
   panelOpen?: boolean;
   onPanelToggle?(): void;
   onFind?(): void;
+  /** F3 / Shift+F3: the next or previous search result, with the panel open or not. */
+  onFindStep?(dir: 1 | -1): void;
+  /** Copies the text of `page` (1-based), in reading order. */
+  onCopyPageText?(page: number): void;
+  /** The file's printed page names ("iv"), when it has them (pageLabels.ts). */
+  labels?: string[] | null;
+  /** A link inside a page jumped away from `from` (the screen offers the way back). */
+  onLinkJump?(from: number): void;
   /** Opens this document in the editor, at `page` (1-based) and with `marks` already added. */
   onEdit?(start?: { page: number; marks: Mark[] }): void;
   /** Searches the document for selected text. */
@@ -210,6 +227,8 @@ export default function Reader(p: Props) {
   const [toneMenu, setToneMenu] = useState(false);
   const [moreMenu, setMoreMenu] = useState(false);
   const [viewMenu, setViewMenu] = useState(false);
+  const [zoomMenu, setZoomMenu] = useState(false);
+  const closeZoomMenu = useCallback(() => setZoomMenu(false), []);
   const [snap, setSnap] = useState(false);
   const endSnap = useCallback(() => setSnap(false), []);
   const [jumpOpen, setJumpOpen] = useState(false);
@@ -223,7 +242,7 @@ export default function Reader(p: Props) {
   const setFull = useCallback((v: boolean | ((f: boolean) => boolean)) => {
     const f = fullRef.current;
     const next = typeof v === "function" ? v(f) : v;
-    if (next && !f && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (next && !f && !reducedMotion()) {
       setLeavingBars(true);
       setTimeout(() => {
         setLeavingBars(false);
@@ -237,6 +256,7 @@ export default function Reader(p: Props) {
   const [scrollTop, setScrollTop] = useState(0);
   const [current, setCurrent] = useState(Math.min(Math.max(p.initialPage ?? 1, 1), n));
   const [pageInput, setPageInput] = useState(String(current));
+  const pageBox = useRef<HTMLInputElement>(null);
 
   // Page sizes at scale 1: assume page 1's size everywhere, correct pages as they load.
   useEffect(() => {
@@ -499,6 +519,14 @@ export default function Reader(p: Props) {
   useEffect(() => {
     void setFullscreen(full);
   }, [full]);
+  // Where there is a keyboard, a moment's reminder of the way out.
+  const [fullHint, setFullHint] = useState(false);
+  useEffect(() => {
+    if (!full || isAndroid() || !window.matchMedia?.("(hover: hover)").matches) return setFullHint(false);
+    setFullHint(true);
+    const id = setTimeout(() => setFullHint(false), FULL_HINT_MS);
+    return () => clearTimeout(id);
+  }, [full]);
   useEffect(() => () => void setFullscreen(false), []);
   useBack(full, () => setFull(false));
   // The browser's own exit (Esc in a browser, the Android back gesture) turns it off here too.
@@ -511,7 +539,7 @@ export default function Reader(p: Props) {
   }, [setFull]);
 
   // Keyboard (desktop). Arrow keys follow the reading direction.
-  const { onFind, onClose, onPrint, onBookmark } = p;
+  const { onFind, onFindStep, onClose, onPrint, onBookmark } = p;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
@@ -519,33 +547,54 @@ export default function Reader(p: Props) {
       if (keysHelp) return; // the dialog handles its own keys
       // Settings, a password or another dialog on top owns the keyboard (one Escape closes only it).
       if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (e.key === "?") setKeysHelp(true);
-      else if (mod && (e.key === "+" || e.key === "=")) zoomBy(ZOOM_STEP);
-      else if (mod && e.key === "-") zoomBy(1 / ZOOM_STEP);
-      else if (mod && e.key === "0") setFit("width");
-      else if (mod && e.key.toLowerCase() === "f") onFind?.();
-      else if (mod && e.code === "KeyP" && onPrint) onPrint();
-      else if (mod && e.code === "KeyD" && onBookmark) onBookmark(current);
-      else if (e.key === "ArrowRight") step(rtl ? -1 : 1);
-      else if (e.key === "ArrowLeft") step(rtl ? 1 : -1);
-      else if (e.key === "Home") goTo(1);
-      else if (e.key === "End") goTo(n);
-      else if (view === "single" && e.key === "PageDown") step(1);
-      else if (view === "single" && e.key === "PageUp") step(-1);
-      else if (e.key === "F11") setFull((f) => !f);
-      // N (by key position, so it works on an Arabic layout too): night pages on and off.
-      else if (!mod && !e.altKey && e.code === "KeyN") pickNight({ tone: shown === "night" && !secret ? "day" : "night" });
-      else if (e.key === "Escape") {
-        if (full) setFull(false);
-        else onClose();
+      const action = readerAction(
+        { key: e.key, code: e.code, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey, alt: e.altKey },
+        { rtl, single: view === "single" },
+      );
+      const el = scroller.current;
+      switch (action) {
+        case "help": setKeysHelp(true); break;
+        case "zoomIn": zoomBy(ZOOM_STEP); break;
+        case "zoomOut": zoomBy(1 / ZOOM_STEP); break;
+        case "fitWidth": setFit("width"); break;
+        case "fitPage": setFit("page"); break;
+        case "actualSize":
+          setManualScale(1);
+          setFit(null);
+          break;
+        case "find": onFind?.(); break;
+        case "findNext": if (!onFindStep) return; onFindStep(1); break;
+        case "findPrev": if (!onFindStep) return; onFindStep(-1); break;
+        case "goToPage":
+          if (pageBox.current?.offsetParent) {
+            pageBox.current.focus();
+            pageBox.current.select();
+          } else setJumpOpen(true);
+          break;
+        case "print": if (!onPrint) return; onPrint(); break;
+        case "bookmark": if (!onBookmark) return; onBookmark(current); break;
+        case "next": step(1); break;
+        case "prev": step(-1); break;
+        case "first": goTo(1); break;
+        case "last": goTo(n); break;
+        case "screenDown":
+        case "screenUp":
+          if (view === "single") step(action === "screenDown" ? 1 : -1);
+          else el?.scrollBy({ top: (action === "screenDown" ? 1 : -1) * el.clientHeight * 0.9, behavior: "smooth" });
+          break;
+        case "fullscreen": setFull((f) => !f); break;
+        case "night": pickNight({ tone: shown === "night" && !secret ? "day" : "night" }); break;
+        case "escape":
+          if (full) setFull(false);
+          else onClose();
+          break;
+        default: return;
       }
-      else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onClose, onPrint, onBookmark, current, full, keysHelp, shown, secret, pickNight, setFull]);
+  }, [zoomBy, step, rtl, goTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, current, full, keysHelp, shown, secret, pickNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -624,7 +673,7 @@ export default function Reader(p: Props) {
       if (back) setFit("width");
     };
     zooming.current = true;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (reducedMotion()) {
       liveZoom(target / scale, clientX, clientY);
       return finish();
     }
@@ -690,11 +739,15 @@ export default function Reader(p: Props) {
   );
   shownKey.current = `${shownRows.join()}|${[...onScreen].join()}`;
 
+  // A number goes to that page; a word goes to the page printed with it ("iv"), when the file names its pages.
   const submitPage = () => {
     const v = parsePageNumber(pageInput);
+    const byLabel = Number.isFinite(v) ? null : pageFromLabel(p.labels, pageInput);
     if (Number.isFinite(v)) goTo(v);
+    else if (byLabel) goTo(byLabel);
     else setPageInput(String(current));
   };
+  const label = pageLabel(p.labels, current);
 
   const views: [ViewMode, LucideIcon, string][] = [
     ["continuous", Rows3, t.viewContinuous],
@@ -719,6 +772,21 @@ export default function Reader(p: Props) {
     })),
   ];
   const ViewIcon = views.find(([v]) => v === view)?.[1] ?? Rows3;
+  const zmod = isMac() ? "⌘" : "Ctrl+";
+  const zoomItems: MoreItem[] = [
+    ...ZOOM_STEPS.map((z) => ({
+      group: 1,
+      label: `${z}%`,
+      checked: !fit && Math.round(manualScale * 100) === z,
+      run: () => {
+        setManualScale(z / 100);
+        setFit(null);
+      },
+      keys: z === 100 ? `${zmod}1` : undefined,
+    })),
+    { group: 2, label: t.fitWidth, icon: ChevronsLeftRightEllipsis, checked: fit === "width", run: () => setFit("width"), keys: `${zmod}0` },
+    { group: 2, label: t.fitPage, icon: Proportions, checked: fit === "page", run: () => setFit("page"), keys: `${zmod}2` },
+  ];
 
   const api = { goTo, page: current, rtl, night };
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
@@ -745,7 +813,7 @@ export default function Reader(p: Props) {
       btn.classList.remove("tone-nudge");
       secretSession.found = true;
       haptic(40);
-      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return setSecret(true);
+      if (reducedMotion()) return setSecret(true);
       const b = btn.getBoundingClientRect();
       return setReveal({ x: b.left + b.width / 2, y: b.top + b.height / 2 });
     }
@@ -756,6 +824,7 @@ export default function Reader(p: Props) {
   // The ⋯ menu: phones and upright tablets fold full screen, share and convert into it (wider
   // screens show them as buttons, .fold-md); printing lives there on every screen.
   const folded = window.matchMedia?.("(max-width: 1023px)").matches ?? false;
+  const phone = window.matchMedia?.("(max-width: 719px)").matches ?? false;
   const marked = !!p.bookmarks?.has(current);
   // Groups: this page, how it reads, paper, the file. Shortcuts show where there is a keyboard.
   const mod = isMac() ? "⌘" : "Ctrl+";
@@ -763,11 +832,27 @@ export default function Reader(p: Props) {
   const more: MoreItem[] = [
     ...(onBookmark ? [{ group: 1, label: marked ? t.bookmarkRemove : t.bookmarkAdd, icon: marked ? BookmarkMinus : Bookmark, run: () => onBookmark(current), keys: kb(`${mod}D`) }] : []),
     ...(p.onSnapshot ? [{ group: 1, label: t.snapshot, icon: Camera, run: () => setSnap(true) }] : []),
+    ...(p.onCopyPageText ? [{ group: 1, label: t.copyPageText, icon: ClipboardCopy, run: () => p.onCopyPageText!(current) }] : []),
     { group: 2, label: t.reflowOpen, icon: TextAlignStart, run: () => setReflow(true) },
     ...(p.onReadAloud ? [{ group: 2, label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
     ...(view !== "single" ? [{ group: 2, label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
     { group: 2, label: t.rotateView, icon: RotateCw, run: rotateView },
+    ...(!folded ? [{ group: 2, label: t.kbdTitle, icon: Keyboard, run: () => setKeysHelp(true), keys: "?" }] : []),
     ...(folded ? [{ group: 2, label: t.fullscreen, icon: Maximize, run: () => setFull(true) }] : []),
+    // Phones have no View menu: the reading direction (which way the arrows and pages turn) lives here.
+    ...(phone
+      ? [
+          {
+            group: 2,
+            label: rtl ? t.dirReadLtr : t.dirReadRtl,
+            icon: rtl ? ArrowRight : ArrowLeft,
+            run: () => {
+              rtlKnown.current = true;
+              setRtl(!rtl);
+            },
+          },
+        ]
+      : []),
     ...(p.onPrint ? [{ group: 3, label: t.print, icon: Printer, run: () => p.onPrint!(), keys: kb(`${mod}P`) }] : []),
     ...(p.onPrint && p.printClean ? [{ group: 3, label: t.printNoComments, icon: MessageSquareOff, run: () => p.onPrint!({ comments: false }) }] : []),
     ...(folded && p.onShare ? [{ group: 4, label: t.share, icon: Share2, run: p.onShare }] : []),
@@ -789,8 +874,13 @@ export default function Reader(p: Props) {
         />
       )}
       {!full && p.tabs}
+      <Presence show={fullHint}>
+        <p className="full-hint" role="status">
+          {t.fullHint}
+        </p>
+      </Presence>
       <Presence show={keysHelp} modal>
-        <ShortcutsDialog onClose={() => setKeysHelp(false)} />
+        <ShortcutsDialog sections={readerShortcuts(t)} onClose={() => setKeysHelp(false)} />
       </Presence>
       {full && (
         <button className="icon-btn reader-unfull" onClick={() => setFull(false)} title={`${t.exitFullscreen} (Esc)`} aria-label={t.exitFullscreen}>
@@ -841,7 +931,7 @@ export default function Reader(p: Props) {
             aria-haspopup="dialog"
             aria-expanded={jumpOpen}
             onClick={() => setJumpOpen((o) => !o)}
-            aria-label={`${t.goToPage}: ${current} ${t.pageOf(n)}`}
+            aria-label={`${t.goToPage}: ${current} ${t.pageOf(n)}${label ? `, ${t.pagePrinted(label)}` : ""}`}
           >
             <span dir="ltr">
               <b>{current}</b> / {n}
@@ -853,22 +943,43 @@ export default function Reader(p: Props) {
         </div>
         <div className="reader-page desk-only">
           <input
+            ref={pageBox}
             value={pageInput}
             inputMode="numeric"
             aria-label={t.goToPage}
-            onChange={(e) => setPageInput(e.target.value.replace(/[^\d٠-٩۰-۹]/g, ""))}
+            onChange={(e) => setPageInput(p.labels ? e.target.value.slice(0, 12) : e.target.value.replace(/[^\d٠-٩۰-۹]/g, ""))}
             onFocus={(e) => e.target.select()}
             onKeyDown={(e) => e.key === "Enter" && submitPage()}
             onBlur={submitPage}
             style={{ width: `${Math.max(2, String(n).length) + 1.5}ch` }}
           />
           <span>{t.pageOf(n)}</span>
+          {label && (
+            <span className="page-label" title={t.pagePrinted(label)} dir="auto">
+              ({label})
+            </span>
+          )}
         </div>
         <div className="reader-tools">
           <button className="icon-btn zoom-ctl" onClick={() => zoomBy(1 / ZOOM_STEP)} title={t.zoomOut} aria-label={t.zoomOut}>
             <ZoomOut size={ICON.md} />
           </button>
-          <span className="zoom-value zoom-ctl">{Math.round(scale * 100)}%</span>
+          {/* The zoom: press for the usual steps, the page width or the whole page. */}
+          <div className="tone-wrap zoom-ctl">
+            <button
+              className="zoom-value"
+              aria-haspopup="menu"
+              aria-expanded={zoomMenu}
+              onClick={() => setZoomMenu((o) => !o)}
+              title={t.zoomChoose}
+              aria-label={`${t.zoomChoose}: ${Math.round(scale * 100)}%`}
+            >
+              {Math.round(scale * 100)}%
+            </button>
+            <Presence show={zoomMenu}>
+              <MoreMenu label={t.zoomChoose} items={zoomItems} onClose={closeZoomMenu} />
+            </Presence>
+          </div>
           <button className="icon-btn zoom-ctl" onClick={() => zoomBy(ZOOM_STEP)} title={t.zoomIn} aria-label={t.zoomIn}>
             <ZoomIn size={ICON.md} />
           </button>
@@ -880,6 +991,7 @@ export default function Reader(p: Props) {
               aria-expanded={viewMenu}
               onClick={() => setViewMenu((o) => !o)}
               title={`${t.viewMode}: ${views.find(([v]) => v === view)?.[2]}`}
+              aria-label={`${t.viewMode}: ${views.find(([v]) => v === view)?.[2]}`}
             >
               <ViewIcon size={ICON.md} aria-hidden />
               <span>{t.viewMode}</span>
@@ -1033,7 +1145,10 @@ export default function Reader(p: Props) {
                         height={sizes[pg - 1].h * scales[r]}
                         highlights={p.highlights?.get(pg) ?? NO_HIGHLIGHTS}
                         onSize={onPageSize}
-                        onGoTo={goTo}
+                        onGoTo={(pg) => {
+                          if (pg !== current) p.onLinkJump?.(current);
+                          goTo(pg);
+                        }}
                         marked={!!p.bookmarks?.has(pg)}
                         turn={turn}
                         layersKey={p.layersKey}

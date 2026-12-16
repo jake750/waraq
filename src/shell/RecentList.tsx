@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { searchFiles, type FileHit, type TextOf } from "../files/searchAll";
 import { RECENT_MAX, starredFirst } from "../files/recent";
-import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis } from "lucide-react";
+import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis, FolderOpen } from "lucide-react";
 import Presence, { EXIT_MS } from "../ui/Presence";
 import MoreMenu from "../reader/MoreMenu";
 import { useT } from "../i18n";
@@ -17,6 +17,8 @@ type Props = {
   onOpen(item: RecentItem): void;
   onRemove(item: RecentItem): void;
   onStar?(item: RecentItem): void;
+  /** Desktop: shows the file in its folder. */
+  onReveal?(item: RecentItem): void;
   /** Reads a file's text, to search inside all the files; and opens a file at a page. */
   textOf?: TextOf;
   onOpenAt?(item: RecentItem, page: number): void;
@@ -40,7 +42,7 @@ export function matchesName(name: string, query: string): boolean {
 // The filter (and searching inside the files) appears once there is more than one file.
 const FILTER_FROM = 2;
 
-export default function RecentList({ items, onOpen, onRemove, onStar, textOf, onOpenAt, folderFiles }: Props) {
+export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
   // Searching inside the files: what was asked, what came back, and whether it is still running.
@@ -129,8 +131,28 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
       {shown.map((item) => {
         const folder = folderOf(item);
         return (
-          <li key={item.key} className={`recent-item${item.starred ? " starred" : ""}${removing === item.key ? " removing" : fresh.has(item.key) ? " flash" : ""}`}>
-            <button className="recent-open" onClick={() => onOpen(item)} title={item.key}>
+          <li
+            key={item.key}
+            className={`recent-item${item.starred ? " starred" : ""}${removing === item.key ? " removing" : fresh.has(item.key) ? " flash" : ""}`}
+            // Right-click (or long press, or the menu key) opens the row's menu, as in a file manager.
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenuFor(item);
+            }}
+          >
+            <button
+              className="recent-open"
+              onClick={() => onOpen(item)}
+              title={item.key}
+              aria-keyshortcuts="Delete"
+              onKeyDown={(e) => {
+                // Delete removes the focused file from the list (it can be undone).
+                if (e.key === "Delete" && removing !== item.key) {
+                  e.preventDefault();
+                  remove(item);
+                }
+              }}
+            >
               {item.thumb ? (
                 <img className="recent-thumb" src={item.thumb} alt="" aria-hidden="true" />
               ) : (
@@ -189,10 +211,12 @@ export default function RecentList({ items, onOpen, onRemove, onStar, textOf, on
           <MoreMenu
             sheet
             label={menuFor.name}
+            title={menuFor.name}
             onClose={closeMenu}
             items={[
               ...(onStar ? [{ label: menuFor.starred ? t.unstar : t.star, icon: Star, run: () => onStar(menuFor) }] : []),
-              { group: 2, label: t.removeFromRecent, icon: X, run: () => remove(menuFor) },
+              ...(onReveal && menuFor.ref.kind === "path" ? [{ label: t.showInFolder, icon: FolderOpen, run: () => onReveal(menuFor) }] : []),
+              { group: 2, label: t.removeFromRecent, icon: X, run: () => remove(menuFor), keys: onReveal ? "Delete" : undefined },
             ]}
           />
         )}

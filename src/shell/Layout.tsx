@@ -1,9 +1,10 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { CREDITS } from "./credits";
-import { PanelLeft, BookOpen, Bug, Download, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
+import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
 import { BACK_DIALOG, useBack } from "./back";
-import type { ThemePref } from "../prefs";
+import { resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
+import ShortcutsDialog, { readerShortcuts } from "./Shortcuts";
 import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
 import { reportUrl, systemName } from "./report";
@@ -24,6 +25,11 @@ type Props = {
   /** Desktop: LibreOffice's state, and a way to get it. Absent on Android. */
   office?: { installed: boolean; version: string; canInstall: boolean } | null;
   onGetOffice?(): void;
+  /** Text size and motion, from Settings. */
+  display: { textScale: number; motion: MotionPref };
+  onDisplay(change: Partial<{ textScale: number; motion: MotionPref }>): void;
+  /** Empties Recent (the screen offers Undo). */
+  onClearRecent?(): void;
   children: ReactNode;
 };
 
@@ -33,6 +39,12 @@ const COMMIT = typeof __COMMIT__ === "string" ? __COMMIT__ : "";
 
 function UpdateSection({ u }: { u: Updates }) {
   const t = useT();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(id);
+  }, [copied]);
   const s = u.state;
   const status =
     s.status === "checking"
@@ -58,6 +70,16 @@ function UpdateSection({ u }: { u: Updates }) {
           <span className="update-version">
             {u.version ? t.updVersion(u.version) : t.appName}
             {COMMIT && <small className="update-commit"> · {COMMIT}</small>}
+            {u.version && (
+              <button
+                className="icon-btn icon-btn-sm"
+                onClick={() => navigator.clipboard?.writeText(`Waraq ${u.version}${COMMIT ? ` (${COMMIT})` : ""}`).then(() => setCopied(true), () => {})}
+                title={copied ? t.copied : t.copyVersion}
+                aria-label={copied ? t.copied : t.copyVersion}
+              >
+                {copied ? <Check size={ICON.sm} /> : <Copy size={ICON.sm} />}
+              </button>
+            )}
           </span>
           {s.status === "available" || s.status === "installing" || s.status === "permission" ? (
             <button className="btn btn-primary btn-sm" onClick={u.install} disabled={s.status === "installing"}>
@@ -77,7 +99,7 @@ function UpdateSection({ u }: { u: Updates }) {
           </p>
         )}
         {s.status === "installing" && s.progress !== null && (
-          <div className="update-bar" role="progressbar" aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100}>
+          <div className="update-bar" role="progressbar" aria-label={t.updProgress} aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100}>
             <span style={{ "--p": s.progress / 100 } as CSSProperties} />
           </div>
         )}
@@ -122,9 +144,16 @@ function UpdatePrompt({ u }: { u: Updates }) {
         </div>
       </div>
       {installing && (
-        <div className="update-bar" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+        <div className="update-bar" role="progressbar" aria-label={t.updProgress} aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ "--p": (pct ?? 0) / 100 } as CSSProperties} />
         </div>
+      )}
+      {/* What the new version brings, folded so the prompt stays small. */}
+      {s.found.notes && (
+        <details className="update-whatsnew">
+          <summary>{t.updWhatsNew}</summary>
+          <p dir="auto">{s.found.notes}</p>
+        </details>
       )}
       <div className="update-prompt-actions">
         <button className="btn btn-ghost btn-sm" onClick={u.dismiss} disabled={installing && !isAndroid()}>
@@ -155,7 +184,17 @@ function OfficeSection({ office, onGet }: { office: { installed: boolean; versio
   );
 }
 
-function Prefs({ theme, onTheme, updates, office, onGetOffice }: Pick<Props, "theme" | "onTheme" | "updates" | "office" | "onGetOffice">) {
+function Prefs({
+  theme,
+  onTheme,
+  updates,
+  office,
+  onGetOffice,
+  display,
+  onDisplay,
+  onClearRecent,
+  onShowKeys,
+}: Pick<Props, "theme" | "onTheme" | "updates" | "office" | "onGetOffice" | "display" | "onDisplay" | "onClearRecent"> & { onShowKeys?(): void }) {
   const t = useT();
   const { lang, setLang } = useLang();
   const langs: [Lang, string][] = [
@@ -202,6 +241,45 @@ function Prefs({ theme, onTheme, updates, office, onGetOffice }: Pick<Props, "th
           ))}
         </div>
       </div>
+      <div className="pref">
+        <span className="field-label" id="text-size-label">
+          {t.textSize}
+        </span>
+        <div className="segmented" role="group" aria-labelledby="text-size-label">
+          {TEXT_SCALES.map((v) => (
+            <button key={v} aria-pressed={display.textScale === v} onClick={() => onDisplay({ textScale: v })}>
+              <span style={{ fontSize: `${v}em` }} aria-hidden>
+                {t.textSizeSample}
+              </span>
+              <span className="sr-only">{`${Math.round(v * 100)}%`}</span>
+            </button>
+          ))}
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={display.motion === "reduce"} onChange={(e) => onDisplay({ motion: e.target.checked ? "reduce" : "system" })} />
+          {t.reduceMotion}
+        </label>
+        <p className="settings-hint">{t.reduceMotionHint}</p>
+      </div>
+      {(onShowKeys || onClearRecent) && (
+        <div className="pref">
+          <span className="field-label">{t.settingsMore}</span>
+          <div className="pref-actions">
+            {onShowKeys && (
+              <button className="btn btn-ghost btn-sm" onClick={onShowKeys}>
+                <Keyboard size={ICON.sm} />
+                {t.kbdTitle}
+              </button>
+            )}
+            {onClearRecent && (
+              <button className="btn btn-ghost btn-sm" onClick={onClearRecent}>
+                <Trash2 size={ICON.sm} />
+                {t.clearRecent}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <UpdateSection u={updates} />
       {office && onGetOffice && <OfficeSection office={office} onGet={onGetOffice} />}
       <div className="pref">
@@ -210,7 +288,8 @@ function Prefs({ theme, onTheme, updates, office, onGetOffice }: Pick<Props, "th
         <button
           className="btn btn-ghost btn-sm"
           onClick={async () => {
-            const url = reportUrl(updates.version, systemName(navigator.userAgent), t.reportIssueTitle, t.reportIssueBody);
+            const ui = `${lang} · ${resolveTheme(theme)}${display.textScale !== 1 ? ` · text ${Math.round(display.textScale * 100)}%` : ""}`;
+            const url = reportUrl(updates.version, systemName(navigator.userAgent), t.reportIssueTitle, t.reportIssueBody, ui);
             if ("__TAURI_INTERNALS__" in window) {
               const { openUrl } = await import("@tauri-apps/plugin-opener");
               await openUrl(url).catch(() => {});
@@ -267,6 +346,7 @@ export default function Layout(p: Props) {
   };
   const rail = autoRail || folded;
   const [settings, setSettings] = useState(false);
+  const [keys, setKeys] = useState(false);
   useBack(settings, () => setSettings(false), BACK_DIALOG);
   useEffect(() => {
     if (!settings) return;
@@ -298,6 +378,9 @@ export default function Layout(p: Props) {
   const tabIndex = tabOrder.indexOf(current);
   return (
     <div className={rail ? "shell rail" : "shell"}>
+      <a className="skip-link" href="#content">
+        {t.skipToContent}
+      </a>
       <aside className="sidebar">
         <div className="brand">
           <img src="/logo.svg" alt="" />
@@ -344,7 +427,9 @@ export default function Layout(p: Props) {
           </button>
         </div>
       </aside>
-      <div className="content">{p.children}</div>
+      <main className="content" id="content" tabIndex={-1}>
+        {p.children}
+      </main>
       <nav className="tabbar" style={{ "--tabs": tabOrder.length } as CSSProperties}>
         {tabIndex >= 0 && <span className="tab-ink" aria-hidden style={{ "--tab": tabIndex } as CSSProperties} />}
         {/* The reader tab, when a document is open, goes last so the other tabs never move. */}
@@ -389,6 +474,23 @@ export default function Layout(p: Props) {
             <Prefs
               theme={p.theme}
               onTheme={p.onTheme}
+              display={p.display}
+              onDisplay={p.onDisplay}
+              onClearRecent={
+                p.onClearRecent &&
+                (() => {
+                  setSettings(false);
+                  p.onClearRecent!();
+                })
+              }
+              onShowKeys={
+                isAndroid()
+                  ? undefined
+                  : () => {
+                      setSettings(false);
+                      setKeys(true);
+                    }
+              }
               updates={p.updates}
               office={p.office}
               onGetOffice={
@@ -401,6 +503,9 @@ export default function Layout(p: Props) {
             />
           </div>
         </>
+      </Presence>
+      <Presence show={keys} modal>
+        <ShortcutsDialog sections={readerShortcuts(t)} onClose={() => setKeys(false)} />
       </Presence>
     </div>
   );

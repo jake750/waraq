@@ -584,3 +584,33 @@
     text-overflow: ellipsis;
   }
 }
+
+/* A file's page count under its name (merge), and the total on the button. */
+.job-sub {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.btn-count {
+  margin-inline-start: var(--sp-1-5);
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+/* The searched word inside a tool's name. */
+.tool-title mark {
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: inherit;
+}
+/* "Clear" beside the "Recently used" heading. */
+.section-title:has(.section-action) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.section-action {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}

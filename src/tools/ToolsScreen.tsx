@@ -88,7 +88,8 @@ import PdfThumb from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
 import { pickPdfs } from "./pickPdfs";
-import { matchTool, pushRecentTool } from "./toolPicker";
+import { matchTool, RECENT_TOOLS } from "./toolPicker";
+import { pushRecent } from "../files/mru";
 import { appKV } from "../files/kv";
 export { pickPdfs };
 import "./tools.css";
@@ -128,6 +129,24 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       .then((r) => Array.isArray(r) && setRecent(r));
   }, []);
   useBack(!!tool, () => setTool(null));
+  // Keyboard: Escape leaves a tool for the list; "/" or Ctrl+F goes to the search box on the list.
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      const typing = (e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]");
+      if (tool && e.key === "Escape" && !typing) {
+        e.preventDefault();
+        setTool(null);
+      } else if (!tool && ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.code === "KeyF"))) {
+        e.preventDefault();
+        search.current?.focus();
+        search.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [tool]);
   const fail = (e: unknown) => onToast(t.convertErrors[asConvertError(e, "bad-input").code]);
   if (tool) {
     const back = () => setTool(null);
@@ -215,7 +234,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
   }
   const openTool = async (id: Tool | "edit") => {
     if (id !== "edit") {
-      const next = pushRecentTool(recent, id);
+      const next = pushRecent(recent, id, RECENT_TOOLS);
       setRecent(next);
       void appKV().set("recentTools", next);
       return setTool(id);
@@ -228,7 +247,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       <button className="tool-row" onClick={() => openTool(id)} title={sub}>
         <span className="tool-icon">{icon}</span>
         <span className="tool-text">
-          <span className="tool-title">{title}</span>
+          <span className="tool-title">{marked(title, query)}</span>
           <span className="tool-sub">{sub}</span>
         </span>
         <ChevronRight size={ICON.md} className="tool-chevron flip-rtl" />
@@ -281,7 +300,24 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         <ScreenHeader title={t.toolsTitle} sub={t.toolsSub} />
         <label className="recent-filter tool-search">
           <Search size={ICON.sm} aria-hidden />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.toolsSearch} aria-label={t.toolsSearch} dir="auto" />
+          <input
+            ref={search}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter opens the first match; Escape empties the box.
+              if (e.key === "Enter" && query.trim() && found[0]) openTool(found[0][0]);
+              else if (e.key === "Escape" && query) {
+                e.preventDefault();
+                setQuery("");
+              }
+            }}
+            placeholder={t.toolsSearch}
+            aria-label={t.toolsSearch}
+            aria-keyshortcuts="/"
+            dir="auto"
+          />
           {query && (
             <button type="button" className="field-clear" onClick={() => setQuery("")} aria-label={t.clear} title={t.clear}>
               <X size={ICON.sm} />
@@ -308,7 +344,21 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
         </button>
         {[...(recentItems.length ? ([[t.toolsRecent, recentItems]] as const) : []), ...groups].map(([name, items]) => (
           <section key={name} className="tool-group">
-            <h2 className="section-title">{name}</h2>
+            <h2 className="section-title">
+              {name}
+              {name === t.toolsRecent && (
+                <button
+                  type="button"
+                  className="link-btn section-action"
+                  onClick={() => {
+                    setRecent([]);
+                    void appKV().set("recentTools", []);
+                  }}
+                >
+                  {t.clear}
+                </button>
+              )}
+            </h2>
             <ul className="tool-list">{items.map(([id, title, sub, icon]) => row(id, title, sub, icon))}</ul>
           </section>
         ))}
@@ -319,17 +369,35 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
   );
 }
 
+/** `text` with the first place `query` appears in it marked (searching the tools). */
+function marked(text: string, query: string): ReactNode {
+  const q = query.trim();
+  const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{text.slice(at, at + q.length)}</mark>
+      {text.slice(at + q.length)}
+    </>
+  );
+}
+
 /** Saved results with open / show in folder (PC) / share (phone). */
 export function Results({ saved, mime = "application/pdf" }: { saved: Saved[]; mime?: string }) {
   const t = useT();
+  // A result that moved or has no app to open it says so, instead of a button that does nothing.
+  const [failed, setFailed] = useState(false);
   if (!saved.length) return null;
-  const err = () => {};
+  const err = () => setFailed(true);
   return (
     <div className="tool-results" role="status">
-      <span className="tool-results-text">{saved.length === 1 ? t.savedAs(saved[0].name) : t.savedParts(saved.length)}</span>
+      <span className="tool-results-text">
+        {failed ? t.actionFailed : saved.length === 1 ? t.savedAs(saved[0].name) : t.savedParts(saved.length)}
+      </span>
       <button className="btn btn-ghost btn-sm" onClick={() => openOutput(saved[0], mime).catch(err)}>
         <ExternalLink size={ICON.sm} />
-        {t.openFile}
+        {saved.length > 1 ? t.openFirstPart : t.openFile}
       </button>
       {isAndroid() ? (
         <button className="icon-btn" aria-label={t.share} title={t.share} onClick={() => shareOutput(saved[0], mime).catch(err)}>
@@ -344,9 +412,23 @@ export function Results({ saved, mime = "application/pdf" }: { saved: Saved[]; m
   );
 }
 
+/** The event App sends when files are dropped while a tool waits for them (see Pick). */
+export const TOOL_DROP = "waraq-tool-drop";
+
 function Pick({ label, multiple, onPicked }: { label: string; multiple: boolean; onPicked(refs: DocRef[]): void }) {
   const t = useT();
   const current = useContext(CurrentDoc);
+  // Files dropped on the window go to the tool waiting for them, not to the reader.
+  const picked = useRef(onPicked);
+  picked.current = onPicked;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const refs = (e as CustomEvent<DocRef[]>).detail;
+      if (refs?.length) picked.current(multiple ? refs : refs.slice(0, 1));
+    };
+    window.addEventListener(TOOL_DROP, on);
+    return () => window.removeEventListener(TOOL_DROP, on);
+  }, [multiple]);
   return (
     <section className="dropzone">
       <div className="dropzone-icon">
@@ -564,6 +646,28 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
 function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
   const t = useT();
   const [list, setList] = useState<{ ref: DocRef; name: string; id: number }[]>([]);
+  // Each file's page count, read in the background, so the order and the total are clear before merging.
+  const [counts, setCounts] = useState<Record<number, number>>({});
+  useEffect(() => {
+    let alive = true;
+    for (const f of list) {
+      if (counts[f.id] !== undefined) continue;
+      readDocument(f.ref)
+        .then((b) => openPdf(b))
+        .then((d) => {
+          const n = d.numPages;
+          d.loadingTask.destroy().catch(() => {});
+          if (alive) setCounts((c) => ({ ...c, [f.id]: n }));
+        })
+        .catch(() => alive && setCounts((c) => ({ ...c, [f.id]: 0 })));
+    }
+    return () => {
+      alive = false;
+    };
+    // Only new files are counted; a count once read stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list]);
+  const total = list.reduce((sum, f) => sum + (counts[f.id] ?? 0), 0);
   const rows = useFlip<HTMLUListElement>();
   const nextId = useRef(0);
   const [saved, setSaved] = useState<Saved[]>([]);
@@ -583,6 +687,7 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
             <span className="job-icon">{i + 1}</span>
             <span className="job-text">
               <span className="job-name"><FileName name={f.name} /></span>
+              {!!counts[f.id] && <span className="job-sub">{t.pagesTotal(counts[f.id])}</span>}
             </span>
             <span className="job-actions">
               <button className="icon-btn" aria-label={t.moveUp} title={t.moveUp} disabled={i === 0} onClick={() => move(i, -1)}>
@@ -621,6 +726,7 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
           }
         >
           {busy ? t.working : t.mergeBtn}
+          {!busy && list.length > 1 && total > 0 && <span className="btn-count">{t.pagesTotal(total)}</span>}
         </button>
       </div>
     </>
@@ -681,15 +787,15 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
               </span>
             )}
             {k === "every" && mode === "every" && (
-              <input className="num-input" type="number" min={1} max={src.doc.numPages} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} />
+              <input className="num-input" type="number" min={1} max={src.doc.numPages} value={n} onChange={(e) => setN(Math.max(1, Number(e.target.value) || 1))} aria-label={t.splitEveryN} />
             )}
             {k === "ranges" && mode === "ranges" && (
-              <input className="text-input" dir="ltr" placeholder={t.splitRangesHint} value={ranges} onChange={(e) => setRanges(e.target.value)} aria-invalid={!groups} />
+              <input className="text-input" dir="ltr" placeholder={t.splitRangesHint} value={ranges} onChange={(e) => setRanges(e.target.value)} aria-invalid={!groups} aria-label={t.splitRanges} aria-describedby={ranges && !groups ? "split-ranges-error" : undefined} />
             )}
           </label>
         ))}
       </div>
-      {mode === "ranges" && ranges && !groups && <p className="field-error">{t.badRanges}</p>}
+      {mode === "ranges" && ranges && !groups && <p className="field-error" id="split-ranges-error">{t.badRanges}</p>}
       <div className="convert-actions">
         <Results saved={saved} />
         <button

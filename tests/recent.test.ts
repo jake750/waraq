@@ -114,3 +114,14 @@ test("starred files come first and never drop off the end", async () => {
   await s.setStarred(docKey(ref("a")), false);
   expect((await s.list()).some((i) => i.starred)).toBe(false);
 });
+
+test("clear empties the list, and restoreAll brings it back with anything opened since", async () => {
+  let t = 0;
+  const s = new RecentStore(memKV(), () => ++t);
+  for (const p of ["a", "b"]) await s.touch({ kind: "path", path: p }, p);
+  const old = await s.clear();
+  expect(await s.list()).toEqual([]);
+  await s.touch({ kind: "path", path: "c" }, "c");
+  await s.restoreAll(old);
+  expect((await s.list()).map((i) => i.key)).toEqual(["c", "b", "a"]);
+});

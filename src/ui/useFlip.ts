@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
+import { reducedMotion } from "./motion";
 
 /** The shortest way round from the angle on screen to a new one (90 → 0 turns back 90°, not on 270°). */
 export function turnTo(shown: number, target: number): number {
@@ -18,7 +19,7 @@ export function useFlip<T extends HTMLElement>() {
     const list = ref.current;
     if (!list) return;
     const box = list.getBoundingClientRect();
-    const reduce = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const reduce = reducedMotion();
     const now = new Map<string, { x: number; y: number }>();
     for (const el of list.querySelectorAll<HTMLElement>(":scope > [data-flip]")) {
       const r = el.getBoundingClientRect();

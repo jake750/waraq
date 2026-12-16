@@ -126,6 +126,25 @@ export class RecentStore {
     return this.serial(async () => this.save((await this.read()).filter((i) => i.key !== key)));
   }
 
+  /** Empties the list; returns what it held, so Undo can put it all back (`restoreAll`). */
+  clear(): Promise<RecentItem[]> {
+    return this.serial(async () => {
+      const before = await this.read();
+      await this.save([]);
+      return before;
+    });
+  }
+
+  /** Undo of `clear`: the old items come back, together with anything opened since. */
+  restoreAll(old: RecentItem[]): Promise<void> {
+    return this.serial(async () => {
+      const now = await this.read();
+      const keys = new Set(now.map((i) => i.key));
+      const items = [...now, ...old.filter((i) => !keys.has(i.key))].sort((a, b) => b.openedAt - a.openedAt);
+      await this.save(trim(items, this.max));
+    });
+  }
+
   /** Put a removed item back where it was (undo). */
   restore(item: RecentItem): Promise<void> {
     return this.serial(async () => {

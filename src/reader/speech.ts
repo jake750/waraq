@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { isAndroid } from "../platform";
+import { loadSpeechRate } from "../prefs";
 
 /** Longest piece spoken at once: long utterances get cut off by some engines. */
 export const MAX_PIECE = 220;
@@ -83,6 +84,7 @@ function webVoice(): Voice {
       return new Promise<void>((res, rej) => {
         const u = new SpeechSynthesisUtterance(text);
         u.lang = voice?.lang ?? (lang === "ar" ? "ar-SA" : "en-US");
+        u.rate = loadSpeechRate();
         try {
           if (voice) u.voice = voice;
         } catch {
@@ -108,7 +110,7 @@ function androidVoice(): Voice {
       return invoke<boolean>("android_tts_has", { lang }).catch(() => false);
     },
     async speak(text, lang) {
-      await invoke("android_tts_speak", { text, lang });
+      await invoke("android_tts_speak", { text, lang, rate: loadSpeechRate() });
     },
     stop() {
       invoke("android_tts_stop").catch(() => {});

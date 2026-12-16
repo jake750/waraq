@@ -7,6 +7,7 @@ import { ICON } from "../shell/icons";
 import { inkBounds, inkFromPhoto } from "./photoSign";
 // A handwritten-looking face (Ruqaa, with Latin) for typed signatures and initials. Bundled: no network.
 import "@fontsource/aref-ruqaa/700.css";
+import { reducedMotion } from "../ui/motion";
 
 /** The face a typed signature is written in. */
 export const SIGN_FONT = '"Aref Ruqaa", "Noto Naskh Arabic", serif';
@@ -209,7 +210,7 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
     setTimeout(() => {
       c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
       c.classList.remove("clearing");
-    }, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 160);
+    }, reducedMotion() ? 0 : 160);
   };
 
   const use = async () => {

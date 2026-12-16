@@ -209,3 +209,29 @@ select:focus-visible {
     flex: 1;
   }
 }
+
+/* Combined pictures: their order, before converting. */
+.job-order {
+  margin-block-start: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+.job-order summary {
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.job-order ol {
+  margin: var(--sp-1) 0 0;
+  padding-inline-start: var(--sp-5);
+}
+.job-order li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.job-order-name {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

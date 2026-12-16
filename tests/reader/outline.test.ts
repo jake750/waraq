@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { openPdf } from "../../src/pdf/openPdf";
-import { headingOutline, headingsFromLayouts } from "../../src/reader/outline";
+import { headingOutline, headingsFromLayouts, shownOutline } from "../../src/reader/outline";
 import type { PageLayout } from "../../src/text/search";
 
 /** A page layout from lines of [text, font size], top to bottom. */
@@ -77,4 +77,23 @@ test("headingOutline stops reading pages once it is no longer wanted", async () 
   };
   await expect(headingOutline(doc, read, () => wanted)).rejects.toThrow("cancelled");
   expect(reads).toBe(3);
+});
+
+describe("shownOutline", () => {
+  const items = [
+    { title: "المقدمة", page: 1, depth: 0 },
+    { title: "أهداف البحث", page: 2, depth: 1 },
+    { title: "Chapter two", page: 5, depth: 0 },
+    { title: "Methods", page: 6, depth: 1 },
+  ];
+  it("shows every entry by default", () => {
+    expect(shownOutline(items, { topOnly: false, query: "", here: 0 })).toHaveLength(4);
+  });
+  it("keeps the chapters and the entry you're in when folded", () => {
+    expect(shownOutline(items, { topOnly: true, query: "", here: 3 }).map((x) => x.i)).toEqual([0, 2, 3]);
+  });
+  it("filters by the words typed, whatever the hamza", () => {
+    expect(shownOutline(items, { topOnly: true, query: "اهداف", here: 0 }).map((x) => x.i)).toEqual([1]);
+    expect(shownOutline(items, { topOnly: false, query: "chapter", here: 0 }).map((x) => x.i)).toEqual([2]);
+  });
 });

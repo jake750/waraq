@@ -708,6 +708,10 @@
   border: var(--hairline);
 }
 
+.ed-tool-now {
+  display: none;
+}
+
 @media (max-width: 719px) {
   .ed-title {
     display: none;
@@ -722,6 +726,21 @@
     padding-bottom: var(--sp-2);
     border-top: 0;
     border-bottom: var(--hairline);
+  }
+  /* The chosen tool's name, just above the bare-icon strip. */
+  .ed-tool-now {
+    display: block;
+    order: 9;
+    margin: 0;
+    padding: var(--sp-1) var(--sp-4) 0;
+    background: var(--surface);
+    border-top: var(--hairline);
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+    text-align: center;
+  }
+  .ed-tool-now + .ed-strip {
+    border-top: 0;
   }
   /* Tools sit at the bottom on a phone, where the thumb is. */
   .ed-strip {

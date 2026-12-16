@@ -3,10 +3,10 @@ import { Eye, EyeOff, Lock } from "lucide-react";
 import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
 
-type Props = { name: string; wrong: boolean; onSubmit(pw: string): void; onCancel(): void };
+type Props = { name: string; wrong: boolean; tries?: number; onSubmit(pw: string): void; onCancel(): void };
 
 /** Asks for a PDF's password. The password is only passed to pdf.js; never stored or logged. */
-export default function PasswordPrompt({ name, wrong, onSubmit, onCancel }: Props) {
+export default function PasswordPrompt({ name, wrong, tries = 0, onSubmit, onCancel }: Props) {
   const t = useT();
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
@@ -15,7 +15,7 @@ export default function PasswordPrompt({ name, wrong, onSubmit, onCancel }: Prop
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
-  }, [wrong]);
+  }, [wrong, tries]);
 
   return (
     <>

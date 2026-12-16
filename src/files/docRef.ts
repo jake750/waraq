@@ -135,10 +135,25 @@ export function folderOf(ref: DocRef): string {
   return dir === "" || /^[a-z]:$/i.test(dir) ? ref.path.slice(0, i + 1) : dir;
 }
 
+// The words of output names follow the app's language ("report (مدمج).pdf" in Arabic). App sets
+// them when the language changes; until then, and for a word without a translation, English stays.
+let suffixWords: Record<string, string> = {};
+let partWord: (n: number) => string = (n) => `part ${n}`;
+export function setSuffixLanguage(words: Record<string, string>, part: (n: number) => string): void {
+  suffixWords = words;
+  partWord = part;
+}
+/** The output-name word for `suffix` in the app's language ("merged" → "مدمج", "part 2" → "جزء 2"). */
+export function localSuffix(suffix: string): string {
+  const part = /^part (\d+)$/.exec(suffix);
+  if (part) return partWord(Number(part[1]));
+  return suffixWords[suffix] ?? suffix;
+}
+
 /** "report.pdf" + "edited" → "report (edited).pdf"; editing that again stays "report (edited).pdf". */
 export const suffixName = (name: string, suffix: string, ext = "pdf") => {
   let base = name.replace(/\.[^./\\]+$/, "");
-  const tail = ` (${suffix})`;
+  const tail = ` (${localSuffix(suffix)})`;
   while (base.endsWith(tail)) base = base.slice(0, -tail.length);
   return `${base}${tail}.${ext}`;
 };

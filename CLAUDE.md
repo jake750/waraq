@@ -102,6 +102,16 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   `data-closing` for `EXIT_MS`, traps Tab and gives focus back), sheets drag down via `useSheetDrag`.
   Lists listed in motion.css stagger by themselves. Only transform/opacity animate; the reduced-motion
   block at the end of motion.css settles everything. Plan: `docs/IMPROVE-200-UI.md`.
+- **Menus and keys:** every popup menu is `MoreMenu` (`src/reader/MoreMenu.tsx`, styles in components.css "Menus"):
+  rows of icon (optional), label, shortcut; `checked` makes radio rows; `sheet` makes a bottom sheet. The reader's
+  keys map through `readerAction()` (`src/reader/keys.ts`), the editor's tool letters through `toolForKey()`
+  (`src/editor/toolKeys.ts`); the "?" lists come from `src/shell/Shortcuts.tsx`, so add a new key there too.
+  Forgiving search (case, hamza, diacritics) is `foldText`/`matchWords` in `src/text/fold.ts`.
+- **Settings that change the whole UI:** text size scales the root font (all sizes are rem) and "Reduce motion" sets
+  `:root[data-motion="reduce"]`; both are applied before first paint by `public/boot.js`. Check motion with
+  `reducedMotion()` (`src/ui/motion.ts`), never `matchMedia` directly.
+- **Output names:** `suffixName(name, "merged")` translates the word through `setSuffixLanguage` (App sets it from
+  `t.suffixWords`); add a new suffix to `suffixWords` in both languages.
 - **i18n:** `ar: typeof en`, so a missing Arabic string fails `tsc`. `arCount()` handles Arabic plurals.
 - **Tests:** `tests/` mirrors `src/`; fixtures are original content (`fixtures/README.md`). Env is node; add
   `// @vitest-environment happy-dom` for DOM tests. Rust tests sit next to the code.

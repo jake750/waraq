@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { countAt } from "./useFlip";
+import { reducedMotion } from "./motion";
 
 /** Counts from 0 to `target` over `ms`; shows the target at once under reduced motion. */
 export function useCountUp(target: number, ms = 700): number {
   const [v, setV] = useState(target);
   useEffect(() => {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (reducedMotion()) {
       setV(target);
       return;
     }

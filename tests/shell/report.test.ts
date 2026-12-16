@@ -11,3 +11,8 @@ test("system names", () => {
   expect(systemName("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("Windows");
   expect(systemName("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")).toBe("macOS");
 });
+
+test("the report link can say the language and theme the app was in", () => {
+  const u = new URL(reportUrl("0.4.27", "Windows", "Problem", "What happened:", "ar · dark"));
+  expect(u.searchParams.get("body")).toBe("What happened:\n\n---\nWaraq 0.4.27 · Windows · ar · dark");
+});

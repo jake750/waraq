@@ -99,6 +99,8 @@ import { todayLabel } from "./date";
 import "./editor.css";
 import { ICON } from "../shell/icons";
 import FileName from "../ui/FileName";
+import { TOOL_KEYS, toolForKey, toolTitle } from "./toolKeys";
+import ShortcutsDialog, { editorShortcuts, toolKeyRows } from "../shell/Shortcuts";
 
 /** `pdf`: `bytes` already parsed by pdf-lib (the opener checks them), used once instead of a new parse. */
 export type EditSource = {
@@ -265,6 +267,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
   const [measureKind, setMeasureKind] = useState<MeasureKind>("distance");
   const [saveAsk, setSaveAsk] = useState(false);
+  const [keysHelp, setKeysHelp] = useState(false);
   const [flatten, setFlatten] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -669,7 +672,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   // Keyboard: undo/redo, delete, escape, nudge.
   // `blocked`: a dialog (save, leave, signature) or a save in progress owns the keyboard.
-  const keyState = () => ({ blocked: saveAsk || leaveAsk || signing || busy, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage() });
+  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage() });
   const keys = useRef(keyState());
   keys.current = keyState();
   useEffect(() => {
@@ -678,7 +681,17 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (keys.current.blocked) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "z") {
+      const picked = toolForKey(e.code, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey });
+      if (mod && e.code === "KeyS") {
+        e.preventDefault();
+        keys.current.askSave();
+      } else if (e.key === "?") {
+        e.preventDefault();
+        keys.current.showKeys();
+      } else if (picked && !keys.current.editing) {
+        e.preventDefault();
+        keys.current.pickTool(picked);
+      } else if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? "redo" : "undo" });
       } else if (mod && e.key.toLowerCase() === "y") {
@@ -746,33 +759,36 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     }
   };
 
-  const tools: [Tool, ReactNode, string][] = [
-    ["select", <MousePointer2 size={ICON.md} />, t.edSelect],
-    ["retext", <TextCursorInput size={ICON.md} />, t.edRetext],
-    ["highlight", <Highlighter size={ICON.md} />, t.edHighlight],
-    ["underline", <Underline size={ICON.md} />, t.edUnderline],
-    ["strike", <Strikethrough size={ICON.md} />, t.edStrike],
-    ["squiggly", <Spline size={ICON.md} />, t.edSquiggly],
-    ["ink", <Pencil size={ICON.md} />, t.edPen],
-    ["marker", <Brush size={ICON.md} />, t.edMarker],
-    ["eraser", <Eraser size={ICON.md} />, t.edEraser],
-    ["rect", <Square size={ICON.md} />, t.edRect],
-    ["cloud", <Cloud size={ICON.md} />, t.edCloud],
-    ["redact", <EyeOff size={ICON.md} />, t.edRedact],
-    ["link", <Link2 size={ICON.md} />, t.edLink],
-    ["field", <RectangleEllipsis size={ICON.md} />, t.edField],
-    ["ellipse", <Circle size={ICON.md} />, t.edEllipse],
-    ["polygon", <Pentagon size={ICON.md} />, t.edPolygon],
-    ["polyline", <Waypoints size={ICON.md} />, t.edPolyline],
-    ["line", <Minus size={ICON.md} />, t.edLine],
-    ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow],
-    ["text", <Type size={ICON.md} />, t.edText],
-    ["note", <StickyNote size={ICON.md} />, t.edNote],
-    ["callout", <MessageSquareQuote size={ICON.md} />, t.edCallout],
-    ["measure", <Ruler size={ICON.md} />, t.edMeasure],
-    ["caret", <ChevronUp size={ICON.md} />, t.edCaret],
-    ["date", <CalendarDays size={ICON.md} />, t.edDate],
+  // By job: select · mark up text · draw · shapes · add text and pictures · links, fields, redaction.
+  const tools: [Tool, ReactNode, string, number][] = [
+    ["select", <MousePointer2 size={ICON.md} />, t.edSelect, 0],
+    ["retext", <TextCursorInput size={ICON.md} />, t.edRetext, 0],
+    ["highlight", <Highlighter size={ICON.md} />, t.edHighlight, 1],
+    ["underline", <Underline size={ICON.md} />, t.edUnderline, 1],
+    ["strike", <Strikethrough size={ICON.md} />, t.edStrike, 1],
+    ["squiggly", <Spline size={ICON.md} />, t.edSquiggly, 1],
+    ["caret", <ChevronUp size={ICON.md} />, t.edCaret, 1],
+    ["ink", <Pencil size={ICON.md} />, t.edPen, 2],
+    ["marker", <Brush size={ICON.md} />, t.edMarker, 2],
+    ["eraser", <Eraser size={ICON.md} />, t.edEraser, 2],
+    ["rect", <Square size={ICON.md} />, t.edRect, 3],
+    ["cloud", <Cloud size={ICON.md} />, t.edCloud, 3],
+    ["ellipse", <Circle size={ICON.md} />, t.edEllipse, 3],
+    ["polygon", <Pentagon size={ICON.md} />, t.edPolygon, 3],
+    ["polyline", <Waypoints size={ICON.md} />, t.edPolyline, 3],
+    ["line", <Minus size={ICON.md} />, t.edLine, 3],
+    ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow, 3],
+    ["measure", <Ruler size={ICON.md} />, t.edMeasure, 3],
+    ["text", <Type size={ICON.md} />, t.edText, 4],
+    ["note", <StickyNote size={ICON.md} />, t.edNote, 4],
+    ["callout", <MessageSquareQuote size={ICON.md} />, t.edCallout, 4],
+    ["date", <CalendarDays size={ICON.md} />, t.edDate, 4],
+    ["link", <Link2 size={ICON.md} />, t.edLink, 5],
+    ["field", <RectangleEllipsis size={ICON.md} />, t.edField, 5],
+    ["redact", <EyeOff size={ICON.md} />, t.edRedact, 5],
   ];
+  const toolGroups = [0, 1, 2, 3, 4, 5].map((g) => tools.filter((x) => x[3] === g));
+  const toolName = tools.find(([k]) => k === tool)?.[2] ?? "";
   // Controls follow what they would change: the tool in hand, or the selected mark.
   const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact" && tool !== "link" && tool !== "field") || !!selColor || groupMarks.some((m) => "color" in m);
   const showStroke = sel ? SIZED.includes(sel.kind) && !redactSel : SIZED.includes(tool);
@@ -972,18 +988,22 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         </div>
       )}
 
+      {/* Phones show the tools as bare icons: the chosen one is named above the strip. */}
+      <p className="ed-tool-now" aria-live="polite">
+        {toolName}
+      </p>
       <div className="ed-strip" role="toolbar" aria-label={t.edTools}>
         {/* Grouped by job: select · mark up text · draw · insert. */}
-        {[tools.slice(0, 1), tools.slice(1, 4), tools.slice(4, 11), tools.slice(11)].map((group, gi) => (
+        {toolGroups.map((group, gi) => (
           <Fragment key={gi}>
             {gi > 0 && <span className="ed-sep" />}
             <div className="ed-group">
               {group.map(([k, icon, label]) => (
-                <button key={k} className="icon-btn" aria-pressed={tool === k} onClick={() => pickTool(k)} title={label} aria-label={label}>
+                <button key={k} className="icon-btn" aria-pressed={tool === k} onClick={() => pickTool(k)} title={toolTitle(label, k)} aria-label={label} aria-keyshortcuts={TOOL_KEYS[k]}>
                   {icon}
                 </button>
               ))}
-              {gi === 3 && (
+              {gi === 4 && (
                 <>
                   <button className="icon-btn" onClick={() => attachInput.current?.click()} title={t.edAttach} aria-label={t.edAttach}>
                     <Paperclip size={ICON.md} />
@@ -1456,6 +1476,13 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           }}
         />
       )}
+      </Presence>
+
+      <Presence show={keysHelp} modal>
+        <ShortcutsDialog
+          sections={editorShortcuts(t, toolKeyRows(Object.fromEntries(tools.map(([k, , label]) => [k, label]))))}
+          onClose={() => setKeysHelp(false)}
+        />
       </Presence>
 
       <Presence show={saveAsk} modal>

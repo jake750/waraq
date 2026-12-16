@@ -100,6 +100,18 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   const [links, setLinks] = useState<PageLink[]>([]);
   // The sticky note whose text is open (its index in `links`).
   const [openNote, setOpenNote] = useState<number | null>(null);
+  // An open note closes with Escape (before the reader takes Escape to close the file).
+  useEffect(() => {
+    if (openNote === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpenNote(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [openNote]);
   // Links and text don't change with the zoom: read them once per page.
   const read = useRef<{ doc: PDFDocumentProxy; page: number; links?: Promise<PageLink[]>; text?: ReturnType<PDFPageProxy["getTextContent"]> } | null>(null);
   const sizeCb = useRef(onSize);
@@ -473,9 +485,16 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
             if (l.note != null)
               return (
                 <span key={i} className="note-pin-wrap" style={style}>
-                  <button className="note-pin" title={l.note} aria-label={l.note} aria-expanded={openNote === i} onClick={() => setOpenNote(openNote === i ? null : i)} />
+                  <button
+                    className="note-pin"
+                    title={l.note}
+                    aria-label={l.note}
+                    aria-expanded={openNote === i}
+                    aria-controls={openNote === i ? `note-${pageNumber}-${i}` : undefined}
+                    onClick={() => setOpenNote(openNote === i ? null : i)}
+                  />
                   {openNote === i && (
-                    <span className="note-pop" dir="auto" onClick={() => setOpenNote(null)}>
+                    <span className="note-pop" id={`note-${pageNumber}-${i}`} role="note" dir="auto" onClick={() => setOpenNote(null)}>
                       {l.note}
                     </span>
                   )}

@@ -6,7 +6,7 @@ import { Undo2 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
-import { findMatches, pageLayout, type PageLayout } from "../text/search";
+import { findMatches, pageLayout, type Match, type PageLayout } from "../text/search";
 import { matchRects } from "./highlight";
 import OutlinePanel, { type OutlineCache } from "./OutlinePanel";
 import Reader from "./Reader";
@@ -19,7 +19,9 @@ import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
 import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle } from "lucide-react";
 import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
+import { loadSpeechRate, saveSpeechRate, SPEECH_RATES } from "../prefs";
 import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
+import { loadPageLabels } from "./pageLabels";
 import { loadBookmarks, saveBookmarks } from "../prefs";
 import { pageText } from "../text/search";
 import CommentsPanel, { type CommentsState } from "./CommentsPanel";
@@ -48,6 +50,8 @@ type Props = {
   onSnapshotMiss?(): void;
   /** The open files as tabs, shown over the reader. */
   tabs?: ReactNode;
+  /** A short message at the bottom of the screen (the app's toast). */
+  onNotice?(msg: string): void;
 };
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
@@ -87,6 +91,7 @@ export default function ReaderScreen(p: Props) {
     };
   }, [doc]);
   // Read aloud: one narrator per document; it turns the pages as it reads.
+  const [rate, setRate] = useState(loadSpeechRate);
   const [speech, setSpeech] = useState<{ status: NarratorStatus; page: number; error?: "no-voice" | "engine-failed" }>({ status: "idle", page: 1 });
   const voice = useMemo(
     () =>
@@ -110,6 +115,15 @@ export default function ReaderScreen(p: Props) {
   // The user's bookmarks in this document (kept on this device).
   const [marks, setMarks] = useState<Bookmark[]>(() => loadBookmarks(p.docKey));
   const markedPages = useMemo(() => new Set(marks.map((b) => b.page)), [marks]);
+  // Printed page names ("iv"), for the page box and the thumbnails; most files have none.
+  const [labels, setLabels] = useState<string[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    loadPageLabels(doc).then((l) => alive && setLabels(l));
+    return () => {
+      alive = false;
+    };
+  }, [doc]);
   const toggleMark = useCallback(
     async (page: number) => {
       const label = marks.some((b) => b.page === page) ? "" : bookmarkLabel(await pageText(doc, page - 1).catch(() => ""));
@@ -156,7 +170,7 @@ export default function ReaderScreen(p: Props) {
       // "No searchable text" only when every page is empty (a cover/title page may be an image).
       let anyText = false;
       const opts = { loose: !exact, caseSensitive: matchCase, wholeWord };
-      const found: typeof search.results = [];
+      const found: (Match & { page: number })[] = [];
       for (let i = 0; i < doc.numPages; i++) {
         if (cancelled) return;
         let layout = layouts.current.get(i);
@@ -186,19 +200,41 @@ export default function ReaderScreen(p: Props) {
     };
   }, [doc, query, exact, matchCase, wholeWord]);
 
-  const highlights = useMemo(() => {
+  // Every hit is outlined once per search; stepping to the next hit redraws only its page.
+  const { results, current: at } = search;
+  const allHits = useMemo(() => {
     const map = new Map<number, HighlightRect[]>();
-    search.results.forEach((m, i) => {
+    results.forEach((m) => {
       const layout = layouts.current.get(m.page);
       if (!layout) return;
       const list = map.get(m.page + 1) ?? [];
-      list.push(...matchRects(layout, m, i === search.current));
+      list.push(...matchRects(layout, m, false));
       map.set(m.page + 1, list);
     });
     return map;
-  }, [search.results, search.current]);
+  }, [results]);
+  const highlights = useMemo(() => {
+    const hit = results[at];
+    const layout = hit && layouts.current.get(hit.page);
+    if (!hit || !layout) return allHits;
+    const map = new Map(allHits);
+    map.set(
+      hit.page + 1,
+      results.flatMap((m, i) => (m.page === hit.page ? matchRects(layout, m, i === at) : [])),
+    );
+    return map;
+  }, [allHits, results, at]);
 
-  const focus = search.results[search.current] ?? null;
+  const focus = results[at] ?? null;
+  // F3 / Shift+F3: the next or previous hit, whether the panel is open or not.
+  const hitCount = useRef(0);
+  hitCount.current = results.length;
+  const findStep = useCallback((d: 1 | -1) => {
+    const n = hitCount.current;
+    if (!n) return;
+    setBackTo((b) => b ?? pageRef.current);
+    setSearch((s) => ({ ...s, current: (s.current + d + n) % n }));
+  }, []);
 
   // Whether "Print without comments" makes sense (desktop: Android prints the file as it is).
   const [printClean, setPrintClean] = useState(false);
@@ -263,14 +299,27 @@ export default function ReaderScreen(p: Props) {
     setFocusToken((x) => x + 1);
   }, []);
 
+  // Bookmarks and comments say how many there are, so an empty tab needn't be opened to find out.
+  const commentCount = comments && comments.done >= comments.total ? comments.list.length : 0;
   const tabs: [Tab, string][] = [
     ["thumbs", t.tabThumbs],
     ["outline", t.tabOutline],
     ["search", t.tabSearch],
-    ["comments", t.tabComments],
-    ["marks", t.tabBookmarks],
+    ["comments", commentCount ? `${t.tabComments} (${commentCount})` : t.tabComments],
+    ["marks", marks.length ? `${t.tabBookmarks} (${marks.length})` : t.tabBookmarks],
     ["info", t.tabInfo],
   ];
+  // Arrow keys move between the tabs (a tablist is one stop for Tab), Home/End to the ends.
+  const onTabsKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault();
+    const i = tabs.findIndex(([k]) => k === tab);
+    const fwd = (e.key === "ArrowRight") !== (document.documentElement.dir === "rtl");
+    const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (fwd ? 1 : -1) + tabs.length) % tabs.length;
+    setTab(tabs[next][0]);
+    e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  };
 
   return (
     <>
@@ -284,6 +333,17 @@ export default function ReaderScreen(p: Props) {
         panelOpen={panelOpen}
         onPanelToggle={() => setPanelOpen((o) => !o)}
         onFind={openSearch}
+        onFindStep={findStep}
+        onCopyPageText={async (page) => {
+          const text = (await pageText(doc, page - 1).catch(() => "")).trim();
+          if (!text) return p.onNotice?.(t.pageTextEmpty);
+          navigator.clipboard?.writeText(text).then(
+            () => p.onNotice?.(t.pageTextCopied(page)),
+            () => p.onNotice?.(t.copyFailed),
+          );
+        }}
+        labels={labels}
+        onLinkJump={(from) => setBackTo(from)}
         onEdit={p.onEdit}
         onConvert={p.onConvert}
         onShare={p.onShare}
@@ -321,12 +381,15 @@ export default function ReaderScreen(p: Props) {
           return (
             <>
               <div className="sheet-handle phone-only" {...panelDrag} />
-              <div className="panel-tabs" role="tablist">
+              <div className="panel-tabs" role="tablist" aria-label={t.panel} onKeyDown={onTabsKey}>
                 {tabs.map(([k, label]) => (
                   <button
                     key={k}
                     role="tab"
+                    id={`panel-tab-${k}`}
                     aria-selected={tab === k}
+                    aria-controls="panel-body"
+                    tabIndex={tab === k ? 0 : -1}
                     onClick={(e) => {
                       setTab(k);
                       e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -336,8 +399,8 @@ export default function ReaderScreen(p: Props) {
                   </button>
                 ))}
               </div>
-              <div className="panel-body">
-                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} onPick={pick} />}
+              <div className="panel-body" id="panel-body" role="tabpanel" aria-labelledby={`panel-tab-${tab}`}>
+                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} marked={markedPages} labels={labels} onPick={pick} />}
                 {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
                 {tab === "comments" && (
                   <CommentsPanel
@@ -404,6 +467,19 @@ export default function ReaderScreen(p: Props) {
               <>
                 <Volume2 size={ICON.sm} aria-hidden />
                 <span className="speech-msg">{t.speechReading(speech.page)}</span>
+                {/* Speed, as in a podcast player: each press the next step (from the next paragraph on). */}
+                <button
+                  className="speech-rate"
+                  aria-label={t.speechRate(rate)}
+                  title={t.speechRate(rate)}
+                  onClick={() => {
+                    const next = SPEECH_RATES[(SPEECH_RATES.indexOf(rate as (typeof SPEECH_RATES)[number]) + 1) % SPEECH_RATES.length];
+                    saveSpeechRate(next);
+                    setRate(next);
+                  }}
+                >
+                  <bdi dir="ltr">{`${rate}×`}</bdi>
+                </button>
                 <button
                   className="icon-btn"
                   aria-label={speech.status === "paused" ? t.speechResume : t.speechPause}

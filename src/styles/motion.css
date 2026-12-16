@@ -1759,3 +1759,15 @@ input[type="radio"].radio {
 .toast-action {
   border-radius: calc(var(--r-md) - var(--sp-1-5));
 }
+
+/* "Reduce motion" chosen in Settings: the same calm as the system setting, whatever the OS says. */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+  scroll-behavior: auto !important;
+}

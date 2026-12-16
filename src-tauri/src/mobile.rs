@@ -78,8 +78,9 @@ pub async fn android_tts_has(app: tauri::AppHandle, lang: String) -> Result<bool
 
 /// Speaks `text`; returns once it has been said, fails with "cancelled" when stopped.
 #[tauri::command]
-pub async fn android_tts_speak(app: tauri::AppHandle, text: String, lang: String) -> Result<(), String> {
-    let _: Value = call(&app, "ttsSpeak", serde_json::json!({ "text": text, "lang": lang })).await?;
+pub async fn android_tts_speak(app: tauri::AppHandle, text: String, lang: String, rate: Option<f32>) -> Result<(), String> {
+    let rate = rate.unwrap_or(1.0).clamp(0.5, 2.0);
+    let _: Value = call(&app, "ttsSpeak", serde_json::json!({ "text": text, "lang": lang, "rate": rate })).await?;
     Ok(())
 }
 

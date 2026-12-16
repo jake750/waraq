@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { reducedMotion } from "./motion";
 
 /** How long a closing overlay stays mounted: --t-med (220ms) covers every exit in motion.css. */
 export const EXIT_MS = 240;
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const reduced = reducedMotion;
 
 type Props = {
   show: boolean;

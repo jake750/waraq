@@ -1,9 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, LoaderCircle, Search, X } from "lucide-react";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
 import { snippet, type Match, type PageLayout } from "../text/search";
 import { ICON } from "../shell/icons";
+import { clearSearchHistory, loadSearchHistory, saveSearchHistory, SEARCH_HISTORY_MAX } from "../prefs";
+import { pushRecent } from "../files/mru";
+
+/** The results list shows this many hits; the counter still counts them all. */
+export const SHOWN_RESULTS = 500;
 
 export type SearchState = {
   query: string;
@@ -34,12 +39,27 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
     input.current?.select();
   }, [focusToken]);
 
+  const at = state.current;
   useEffect(() => {
     listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [state.current]);
+  }, [at]);
+
+  // The last few searches on this device, offered while the box is empty.
+  const [history, setHistory] = useState(loadSearchHistory);
+  const remember = () => {
+    const q = state.query.trim();
+    if (!q || !state.results.length) return;
+    const next = pushRecent(history, q, SEARCH_HISTORY_MAX);
+    setHistory(next);
+    saveSearchHistory(next);
+  };
 
   const n = state.results.length;
-  const step = (d: 1 | -1) => n && onPick((state.current + d + n) % n);
+  const step = (d: 1 | -1) => {
+    if (!n) return;
+    remember();
+    onPick((at + d + n) % n);
+  };
 
   return (
     <div className="search-panel">
@@ -58,6 +78,11 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
             if (e.key === "Enter") {
               e.preventDefault();
               step(e.shiftKey ? -1 : 1);
+            } else if (e.key === "Escape" && state.query) {
+              // First Escape empties the box; the next one is the reader's (it closes the file).
+              e.preventDefault();
+              e.stopPropagation();
+              onChange({ query: "" });
             }
           }}
         />
@@ -78,6 +103,30 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
       </div>
       {/* Say what the default does, so the vowel-blind search isn't a hidden feature. */}
       {!state.exact && !state.query && <p className="search-tip">{t.searchTip}</p>}
+      {!state.query && history.length > 0 && (
+        <div className="search-history">
+          <span className="search-history-head">
+            {t.searchRecent}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                clearSearchHistory();
+                setHistory([]);
+              }}
+            >
+              {t.clear}
+            </button>
+          </span>
+          <span className="search-history-list">
+            {history.map((q) => (
+              <button key={q} type="button" className="chip" dir="auto" onClick={() => onChange({ query: q })}>
+                {q}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
       <label className="check">
         <input type="checkbox" checked={state.exact} onChange={(e) => onChange({ exact: e.target.checked })} />
         {t.searchExact}
@@ -104,7 +153,7 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
               ? t.searchScanning(state.scanning.done, state.scanning.total)
               : state.query.trim()
                 ? n
-                  ? `${state.current + 1} / ${t.searchCount(n)}`
+                  ? `${at + 1} / ${t.searchCount(n)}`
                   : t.searchNone
                 : ""}
         </span>
@@ -119,14 +168,21 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
       </div>
 
       <ol className="search-results" ref={listRef}>
-        {state.results.slice(0, 500).map((m, i) => {
+        {state.results.slice(0, SHOWN_RESULTS).map((m, i) => {
           const text = layouts.get(m.page)?.text ?? "";
           const [a, b, c] = snippet(text, m);
           const firstOfPage = i === 0 || state.results[i - 1].page !== m.page;
           return (
             <li key={`${m.page}-${m.start}`}>
               {firstOfPage && <div className="result-page">{t.recentPage(m.page + 1)}</div>}
-              <button dir="auto" aria-current={i === state.current ? "true" : undefined} onClick={() => onPick(i)}>
+              <button
+                dir="auto"
+                aria-current={i === at ? "true" : undefined}
+                onClick={() => {
+                  remember();
+                  onPick(i);
+                }}
+              >
                 {a}
                 <mark>{b}</mark>
                 {c}
@@ -135,6 +191,7 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
           );
         })}
       </ol>
+      {n > SHOWN_RESULTS && <p className="search-more">{t.searchShowingFirst(SHOWN_RESULTS, n)}</p>}
     </div>
   );
 }

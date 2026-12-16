@@ -1,6 +1,7 @@
 // Smooth light/dark switch: the new theme is revealed by a circle that grows from where the user
 // pressed (View Transitions API), over a still picture of the old theme. Instant, clean swap when the
 // API is missing or the user asked for less motion. CSS lives in styles/components.css (theme switch).
+import { reducedMotion } from "../ui/motion";
 
 export type Theme = "light" | "dark";
 export type Point = { x: number; y: number };
@@ -13,8 +14,6 @@ const PRESS_WINDOW_MS = 1500;
 
 const root = () => document.documentElement;
 
-export const reducedMotion = (): boolean =>
-  root().dataset.motion === "reduce" || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 let lastPress: (Point & { at: number }) | null = null;
 

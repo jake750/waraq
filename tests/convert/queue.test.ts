@@ -117,3 +117,25 @@ test("restore brings cleared jobs back in their old order", () => {
   q = reduce(q, { type: "restore", jobs: gone });
   expect(q.jobs.map((j) => j.name)).toEqual(["a.docx", "b.docx", "c.docx"]);
 });
+
+test("a new file gets the target last chosen for its format, when offered", () => {
+  const q = run(emptyQueue, { type: "add", inputs: [ref("a.pdf"), ref("b.docx")], platform: "desktop", preferred: { pdf: "txt", docx: "nope" } });
+  expect(q.jobs.map((j) => j.target)).toEqual(["txt", "pdf"]);
+});
+
+test("the pictures of a combined job can be put in order", () => {
+  let q = run(emptyQueue, add("1.png", "2.jpg", "3.png"), { type: "combineImages" });
+  const id = q.jobs[0].id;
+  q = run(q, { type: "moveInput", id, from: 2, to: 0 });
+  expect(q.jobs[0].inputs.map((i) => i.name)).toEqual(["3.png", "1.png", "2.jpg"]);
+  expect(q.jobs[0].name).toBe("3.png");
+  // Out of range: nothing moves.
+  expect(run(q, { type: "moveInput", id, from: 0, to: 5 }).jobs[0].inputs.map((i) => i.name)).toEqual(["3.png", "1.png", "2.jpg"]);
+});
+
+test("the skipped-files message names one file or counts several", async () => {
+  const { skippedText } = await import("../../src/convert/useConvert");
+  const en = (await import("../../src/i18n")).dict.en;
+  expect(skippedText(en, [{ name: "a.exe", unknown: true }])).toContain("a.exe");
+  expect(skippedText(en, [{ name: "a.exe", unknown: true }, { name: "b.xyz", unknown: true }])).toMatch(/2/);
+});

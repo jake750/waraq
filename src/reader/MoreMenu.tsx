@@ -2,9 +2,12 @@ import { Fragment, useEffect, useRef } from "react";
 import { Check, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
+import { useSheetDrag } from "../ui/useSheetDrag";
+import { typeahead } from "./typeahead";
 
 /** `group`: items of one group sit together, a line between groups. `keys`: its shortcut, shown at the end (desktop). */
-export type MoreItem = { label: string; icon: LucideIcon; run(): void; group?: number; keys?: string; checked?: boolean };
+/** A row: its words, an icon (optional: a list of values such as zoom steps reads better without), and what it does. */
+export type MoreItem = { label: string; icon?: LucideIcon; run(): void; group?: number; keys?: string; checked?: boolean };
 
 /**
  * A menu of the reader bar (the ⋯ actions, the View choices): a list of rows (icon, label, shortcut)
@@ -12,13 +15,27 @@ export type MoreItem = { label: string; icon: LucideIcon; run(): void; group?: n
  * `label` names it for screen readers (the ⋯ menu's by default); items with `checked` are choices,
  * ticked when on. `sheet`: a sheet from the bottom on every screen (a row's menu).
  */
-export default function MoreMenu({ items, onClose, label, sheet }: { items: MoreItem[]; onClose(): void; label?: string; sheet?: boolean }) {
+export default function MoreMenu({
+  items,
+  onClose,
+  label,
+  sheet,
+  title,
+}: {
+  items: MoreItem[];
+  onClose(): void;
+  label?: string;
+  sheet?: boolean;
+  /** Shown at the top of the sheet (the file a menu acts on). */
+  title?: string;
+}) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
+  const drag = useSheetDrag(onClose);
 
-  // Focus the first item; Escape or a tap outside closes the menu.
+  // Focus the chosen item (or the first); Escape or a tap outside closes the menu.
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>(".more-item")?.focus();
+    (ref.current?.querySelector<HTMLElement>('.more-item[aria-checked="true"]') ?? ref.current?.querySelector<HTMLElement>(".more-item"))?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -29,11 +46,19 @@ export default function MoreMenu({ items, onClose, label, sheet }: { items: More
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  // Up/Down step through the rows, Home/End go to the ends, and a letter jumps to the next row
+  // that starts with it (as in any system menu).
   const onItemsKey = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const all = [...(ref.current?.querySelectorAll<HTMLElement>(".more-item") ?? [])];
     const i = all.indexOf(document.activeElement as HTMLElement);
-    all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+    let to = -1;
+    if (e.key === "ArrowDown") to = (i + 1) % all.length;
+    else if (e.key === "ArrowUp") to = (i + all.length - 1) % all.length;
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = all.length - 1;
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== " ") to = typeahead(items.map((x) => x.label), i, e.key);
+    if (to < 0) return;
+    all[to]?.focus();
     e.preventDefault();
   };
 
@@ -41,6 +66,13 @@ export default function MoreMenu({ items, onClose, label, sheet }: { items: More
     <>
       <div className="tone-scrim" onClick={onClose} />
       <div ref={ref} className={`tone-menu more-menu${sheet ? " more-sheet" : ""}`} role="menu" aria-label={label ?? t.moreActions} onKeyDown={onItemsKey}>
+        {/* Drag down to close, where the menu is a bottom sheet (phones). */}
+        <div className="more-handle" aria-hidden {...drag} />
+        {title && (
+          <p className="more-title" dir="auto">
+            {title}
+          </p>
+        )}
         {items.map(({ label, icon: Icon, run, group, keys, checked }, i) => (
           <Fragment key={label}>
             {i > 0 && group !== items[i - 1].group && <div className="more-sep" role="separator" />}
@@ -53,7 +85,7 @@ export default function MoreMenu({ items, onClose, label, sheet }: { items: More
                 run();
               }}
             >
-              <Icon size={ICON.md} aria-hidden />
+              {Icon ? <Icon size={ICON.md} aria-hidden /> : <span className="more-icon-gap" aria-hidden />}
               <span className="more-label">{label}</span>
               {checked && <Check size={ICON.sm} className="more-check" aria-hidden />}
               {keys && (

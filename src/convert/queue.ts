@@ -27,7 +27,10 @@ export type Job = {
 export type Queue = { jobs: Job[]; nextId: number; running: boolean };
 
 export type Action =
-  | { type: "add"; inputs: Input[]; platform: Platform }
+  /** `preferred`: the target last chosen for each format ("docx" → "pdf"), used when this platform offers it. */
+  | { type: "add"; inputs: Input[]; platform: Platform; preferred?: Record<string, string> }
+  /** Moves one picture of a combined images → PDF job (`from` and `to` are positions in its inputs). */
+  | { type: "moveInput"; id: number; from: number; to: number }
   | { type: "setTarget"; id: number; target: Target }
   | { type: "setAll"; target: Target; platform: Platform }
   | { type: "run" }
@@ -70,7 +73,9 @@ export function reduce(q: Queue, a: Action): Queue {
         const fmt = fmtOf(input.name);
         const targets = fmt ? targetsFor(fmt, a.platform) : [];
         if (!fmt || !targets.length) continue;
-        jobs.push({ id: nextId++, inputs: [input], name: input.name, fmt, target: targets[0], state: "queued", progress: 0 });
+        const liked = a.preferred?.[fmt] as Target | undefined;
+        const target = liked && targets.includes(liked) ? liked : targets[0];
+        jobs.push({ id: nextId++, inputs: [input], name: input.name, fmt, target, state: "queued", progress: 0 });
       }
       return { ...q, jobs, nextId };
     }
@@ -116,6 +121,14 @@ export function reduce(q: Queue, a: Action): Queue {
       const have = new Set(q.jobs.map((j) => j.id));
       return { ...q, jobs: [...q.jobs, ...a.jobs.filter((j) => !have.has(j.id))].sort((x, y) => x.id - y.id) };
     }
+    case "moveInput":
+      return update(q, a.id, (j) => {
+        if (j.state !== "queued" || a.from === a.to || a.to < 0 || a.to >= j.inputs.length || !j.inputs[a.from]) return null;
+        const inputs = [...j.inputs];
+        const [moved] = inputs.splice(a.from, 1);
+        inputs.splice(a.to, 0, moved);
+        return { ...j, inputs, name: inputs[0].name };
+      });
     case "combineImages": {
       const imgs = q.jobs.filter((j) => j.state === "queued" && IMAGE.includes(j.fmt));
       if (imgs.length < 2) return q;

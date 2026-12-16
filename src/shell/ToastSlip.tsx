@@ -56,6 +56,13 @@ export default function Toast({ msg, kind, action, onDismiss }: Props) {
       onPointerLeave={(e) => e.pointerType === "mouse" && setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
+      // Escape sends it away once it has the focus (reached with Tab, for its Undo).
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onDismiss();
+      }}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) return;
         drag.current = { x: e.clientX, t: performance.now(), id: e.pointerId };

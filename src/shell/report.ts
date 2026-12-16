@@ -3,8 +3,8 @@
 
 export const ISSUES_URL = "https://github.com/jake750/waraq/issues/new";
 
-export function reportUrl(version: string | null, system: string, title: string, body: string): string {
-  const facts = `\n\n---\nWaraq ${version ?? "dev"} · ${system}`;
+export function reportUrl(version: string | null, system: string, title: string, body: string, ui?: string): string {
+  const facts = `\n\n---\nWaraq ${version ?? "dev"} · ${system}${ui ? ` · ${ui}` : ""}`;
   const q = new URLSearchParams({ title, body: body + facts });
   return `${ISSUES_URL}?${q.toString()}`;
 }
