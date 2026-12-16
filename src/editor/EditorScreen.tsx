@@ -1,7 +1,11 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 import { copyText } from "../ui/clipboard";
 import { cycleMark } from "./cycle";
-import { WavyUnderline } from "./toolIcons";
+import { Initials, InsertCaret, MarkerPen, RedactBar, ReplaceText, WavyUnderline } from "./toolIcons";
+import { MORE_TOOLS, SIGN_TOOLS, SLOTS, loadSlots, remember as rememberSlot, saveSlots, slotPress, slotTool, type SlotId } from "./toolbar";
+import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
+import { PHONE_MAX, usePhone } from "../ui/breakpoints";
+import { loadColorNames, meaningOf, saveColorNames } from "./colorNames";
 import { isMac } from "../platform";
 import { onRovingFocus, onRovingKey } from "../ui/roving";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -15,9 +19,7 @@ import {
   AlignRight,
   BoxSelect,
   BringToFront,
-  Brush,
   Eraser,
-  Layers,
   PaintBucket,
   Stamp,
   CalendarDays,
@@ -34,9 +36,7 @@ import {
   Redo2,
   SendToBack,
   Signature,
-  PenLine,
   Square,
-  EyeOff,
   StickyNote,
   Strikethrough,
   Cloud,
@@ -48,7 +48,6 @@ import {
   TextCursorInput,
   RectangleEllipsis,
   Paperclip,
-  ChevronUp,
   Trash2,
   Type,
   Underline,
@@ -59,6 +58,10 @@ import {
   TriangleAlert,
   Check,
   Dot,
+  MessageSquarePlus,
+  MessagesSquare,
+  Ellipsis,
+  type LucideIcon,
 } from "lucide-react";
 import Presence from "../ui/Presence";
 import { useT } from "../i18n";
@@ -73,7 +76,7 @@ import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
 import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
-import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
+import { COLORS, MID_WEIGHT, css, hexOf, isMarkup, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
 import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
 import { clearedValues, listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { runCalcs } from "./calc";
@@ -93,7 +96,7 @@ import SignaturePad, { type Signature as Sig } from "./SignaturePad";
 import LinkDialog from "./LinkDialog";
 import FieldDialog from "./FieldDialog";
 import { marksToXfdf, xfdfToMarks } from "./xfdfAnnots";
-import { commentSummary, type PageShot } from "./summary";
+import { commentSummary, type PageShot, type SummaryStrings } from "./summary";
 import { kindLabel } from "./MarksPanel";
 import { pageCanvas } from "../pdf/pageCanvas";
 import FormsPanel from "./FormsPanel";
@@ -154,6 +157,7 @@ const TOOL_COLORS: Record<Tool, Rgb> = {
   highlight: COLORS.yellow,
   underline: COLORS.blue,
   strike: COLORS.red,
+  replace: COLORS.red,
   squiggly: COLORS.red,
   caret: COLORS.blue,
   cloud: COLORS.red,
@@ -185,7 +189,7 @@ const FILLED: Mark["kind"][] = ["rect", "ellipse"];
 /** Text markups take a size too: how much of the line a highlight paints, how thick a line is. */
 const MARKUPS: Mark["kind"][] = ["highlight", "underline", "strike", "squiggly"];
 /** Tools whose marks have a size. */
-const SIZED: string[] = [...STROKED, ...MARKUPS, "marker", "cloud", ...FILL_TOOLS];
+const SIZED: string[] = [...STROKED, ...MARKUPS, "replace", "marker", "cloud", ...FILL_TOOLS];
 const FILLS = [0, 0.25, 1];
 const OPACITIES = [1, 0.6, 0.3];
 type Align = "start" | "center" | "end" | "justify";
@@ -220,6 +224,12 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [sizes, setSizes] = useState<{ w: number; h: number }[]>([]);
   const [hist, dispatch] = useReducer(historyReduce, emptyHistory);
   const [tool, setTool] = useState<Tool>("select");
+  // The tool each folded button (highlight, pen, shapes) last stood for, kept between visits.
+  const [slots, setSlots] = useState(loadSlots);
+  // What each colour means to this reader ("Dialogue"): kept on the device, shown wherever marks are listed.
+  const [colorNames, setColorNames] = useState(loadColorNames);
+  // The open toolbar menu: a slot's tools, or the Sign or More menu; `at` is where it opens.
+  const [toolMenu, setToolMenu] = useState<{ id: SlotId | "sign" | "more"; at: { x: number; y: number } | null } | null>(null);
   const [colors, setColors] = useState(TOOL_COLORS);
   const color = colors[tool];
   const [stroke, setStroke] = useState(STROKES[1]);
@@ -254,7 +264,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     };
   }, [formsOpen]);
   const [marksOpen, setMarksOpen] = useState(false);
-  const [stampMenu, setStampMenu] = useState<{ x: number; y: number } | null>(null);
+  // Under its button, or (`up`, phones, where the tools sit at the bottom) above it.
+  const [stampMenu, setStampMenu] = useState<{ x: number; y: number; up?: boolean } | null>(null);
+  const phone = usePhone();
   // How new shapes, lines and drawings look; the style buttons change these and the selected mark.
   const [fill, setFill] = useState(0);
   const [dash, setDash] = useState(false);
@@ -529,6 +541,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     setSelected(null);
     setGroupIds([]);
     setTool(k);
+    setSlots((last) => {
+      const next = rememberSlot(last, k);
+      if (next !== last) saveSlots(next);
+      return next;
+    });
   };
 
   // The selected mark: the colour, thickness and size controls change it.
@@ -606,16 +623,33 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       page.cleanup();
     }
   };
+  /** How the summary and the exports name each comment: its kind, its colour's meaning, its state. */
+  const listStrings = (): SummaryStrings => ({
+    title: t.edSummaryTitle(src.name),
+    page: t.edSummaryPage,
+    more: t.edSummaryMore,
+    label: (m) => [kindLabel(t, m), meaningOf(m, colorNames)].filter(Boolean).join(" · "),
+    status: (m) => ((m.kind === "note" || isMarkup(m)) && m.status ? t.edStatusNames[m.status] : null),
+  });
+  /** The comments as a Word file or plain text, to work from beside one's own draft. */
+  const exportComments = async (as: "text" | "word") => {
+    try {
+      const { commentsAsDocx, commentsAsText } = await import("./exportComments");
+      const base = suffixName(src.name, "comments").replace(/\.pdf$/i, "");
+      const s =
+        as === "word"
+          ? await saveOutput(await commentsAsDocx(marks, listStrings()), `${base}.docx`, folderOf(src.ref), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+          : await saveOutput(new TextEncoder().encode(commentsAsText(marks, listStrings())), `${base}.txt`, folderOf(src.ref), "text/plain");
+      onToast(t.savedAs(s.name));
+    } catch (e) {
+      console.error(e);
+      onToast(t.saveFailed);
+    }
+  };
   const summarize = async (d: PDFDocumentProxy) => {
     setBusy(true);
     try {
-      const bytes = await commentSummary(marks, d.numPages, (i) => shot(d, i), await editorFonts(), {
-        title: t.edSummaryTitle(src.name),
-        page: t.edSummaryPage,
-        more: t.edSummaryMore,
-        label: (m) => kindLabel(t, m),
-        status: (m) => (m.kind === "note" && m.status ? t.edStatusNames[m.status] : null),
-      });
+      const bytes = await commentSummary(marks, d.numPages, (i) => shot(d, i), await editorFonts(), listStrings());
       const s = await saveOutput(bytes, suffixName(src.name, "comments"), folderOf(src.ref), "application/pdf");
       onToast(t.savedAs(s.name));
     } catch (e) {
@@ -714,7 +748,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     if (ids.length > 1) setGroup(ids);
     else select(ids[0] ?? null);
   };
-  const editSelected = () => sel && (sel.kind === "text" || sel.kind === "note") && setEditing(sel.id);
+  const editSelected = () => sel && (sel.kind === "text" || sel.kind === "note" || isMarkup(sel)) && setEditing(sel.id);
 
   const leave = () => (dirty ? setLeaveAsk(true) : onClose());
   // Leaving another way than the editor's own close (the sidebar, a dropped or shared file):
@@ -859,7 +893,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       for (const m of marks) if (m.kind === "rect" && m.redact) areas.set(m.page, [...(areas.get(m.page) ?? []), spanRect(m.a, m.b)]);
       let pictured: number[] = [];
       if (areas.size) ({ bytes: out, pictured } = await redactPdf(out, areas, rasterizePage));
-      out = await writeMarks(out, marks.filter((m) => !(m.kind === "rect" && m.redact)), fonts, { flatten });
+      out = await writeMarks(out, marks.filter((m) => !(m.kind === "rect" && m.redact)), fonts, { flatten, colorNames });
       const s = await saveOutput(out, suffixName(src.name, areas.size ? "redacted" : "edited"), folderOf(src.ref), "application/pdf");
       if (pictured.length) onToast(t.edRedactPictured(pictured.map((i) => i + 1)));
       setSaved(s);
@@ -873,36 +907,140 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     }
   };
 
-  // By job: select · mark up text · draw · shapes · add text and pictures · links, fields, redaction.
-  const tools: [Tool, ReactNode, string, number][] = [
-    ["select", <MousePointer2 size={ICON.md} />, t.edSelect, 0],
-    ["retext", <TextCursorInput size={ICON.md} />, t.edRetext, 0],
-    ["highlight", <Highlighter size={ICON.md} />, t.edHighlight, 1],
-    ["underline", <Underline size={ICON.md} />, t.edUnderline, 1],
-    ["strike", <Strikethrough size={ICON.md} />, t.edStrike, 1],
-    ["squiggly", <WavyUnderline size={ICON.md} />, t.edSquiggly, 1],
-    ["caret", <ChevronUp size={ICON.md} />, t.edCaret, 1],
-    ["ink", <Pencil size={ICON.md} />, t.edPen, 2],
-    ["marker", <Brush size={ICON.md} />, t.edMarker, 2],
-    ["eraser", <Eraser size={ICON.md} />, t.edEraser, 2],
-    ["rect", <Square size={ICON.md} />, t.edRect, 3],
-    ["cloud", <Cloud size={ICON.md} />, t.edCloud, 3],
-    ["ellipse", <Circle size={ICON.md} />, t.edEllipse, 3],
-    ["polygon", <Pentagon size={ICON.md} />, t.edPolygon, 3],
-    ["polyline", <Waypoints size={ICON.md} />, t.edPolyline, 3],
-    ["line", <Minus size={ICON.md} />, t.edLine, 3],
-    ["arrow", <MoveUpRight size={ICON.md} />, t.edArrow, 3],
-    ["measure", <Ruler size={ICON.md} />, t.edMeasure, 3],
-    ["text", <Type size={ICON.md} />, t.edText, 4],
-    ["note", <StickyNote size={ICON.md} />, t.edNote, 4],
-    ["callout", <MessageSquareQuote size={ICON.md} />, t.edCallout, 4],
-    ["date", <CalendarDays size={ICON.md} />, t.edDate, 4],
-    ["link", <Link2 size={ICON.md} />, t.edLink, 5],
-    ["field", <RectangleEllipsis size={ICON.md} />, t.edField, 5],
-    ["redact", <EyeOff size={ICON.md} />, t.edRedact, 5],
-  ];
-  const toolGroups = [0, 1, 2, 3, 4, 5].map((g) => tools.filter((x) => x[3] === g));
-  const toolName = tools.find(([k]) => k === tool)?.[2] ?? "";
+  // Every tool's icon and name. The bar shows the common ones; the rest are in its menus (see toolbar.ts).
+  const TOOL_INFO: Record<Tool, [LucideIcon, string]> = {
+    select: [MousePointer2, t.edSelect],
+    retext: [TextCursorInput, t.edRetext],
+    highlight: [Highlighter, t.edHighlight],
+    underline: [Underline, t.edUnderline],
+    strike: [Strikethrough, t.edStrike],
+    replace: [ReplaceText, t.edReplaceTool],
+    squiggly: [WavyUnderline, t.edSquiggly],
+    caret: [InsertCaret, t.edCaret],
+    ink: [Pencil, t.edPen],
+    marker: [MarkerPen, t.edMarker],
+    eraser: [Eraser, t.edEraser],
+    rect: [Square, t.edRect],
+    cloud: [Cloud, t.edCloud],
+    ellipse: [Circle, t.edEllipse],
+    polygon: [Pentagon, t.edPolygon],
+    polyline: [Waypoints, t.edPolyline],
+    line: [Minus, t.edLine],
+    arrow: [MoveUpRight, t.edArrow],
+    measure: [Ruler, t.edMeasure],
+    text: [Type, t.edText],
+    note: [StickyNote, t.edNote],
+    callout: [MessageSquareQuote, t.edCallout],
+    date: [CalendarDays, t.edDate],
+    link: [Link2, t.edLink],
+    field: [RectangleEllipsis, t.edField],
+    redact: [RedactBar, t.edRedact],
+    check: [Check, t.edQuick.check],
+    cross: [X, t.edQuick.cross],
+    dot: [Dot, t.edQuick.dot],
+  };
+  const toolName = TOOL_INFO[tool][1];
+  const toolButton = (k: Tool) => {
+    const [Icon, label] = TOOL_INFO[k];
+    return (
+      <button key={k} className="icon-btn" aria-pressed={tool === k} onClick={() => pickTool(k)} title={toolTitle(label, k)} aria-label={label} aria-keyshortcuts={TOOL_KEYS[k]}>
+        <Icon size={ICON.md} />
+      </button>
+    );
+  };
+  /** Opens a toolbar menu under its button (a sheet from the bottom on phones). */
+  const openToolMenu = (id: SlotId | "sign" | "more", el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const rtl = document.documentElement.dir === "rtl";
+    setToolMenu({ id, at: window.innerWidth <= PHONE_MAX ? null : { x: rtl ? r.right : r.left, y: r.bottom + 6 } });
+  };
+  /** A folded button: the tool it stands for; a press on it while one of its tools is in hand opens its menu. */
+  const slotButton = (slot: SlotId) => {
+    const k = slotTool(slot, tool, slots);
+    const [Icon, label] = TOOL_INFO[k];
+    const open = toolMenu?.id === slot;
+    return (
+      <button
+        key={slot}
+        className="icon-btn ed-slot"
+        aria-pressed={SLOTS[slot].includes(tool)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(e) => {
+          const what = slotPress(slot, tool, slots);
+          if (what === "menu") openToolMenu(slot, e.currentTarget);
+          else pickTool(what);
+        }}
+        // Right click, a long press or Alt+Down opens the menu straight away.
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openToolMenu(slot, e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (e.altKey && e.key === "ArrowDown") {
+            e.preventDefault();
+            openToolMenu(slot, e.currentTarget);
+          }
+        }}
+        title={`${toolTitle(label, k)} · ${t.edMoreOfKind}`}
+        aria-label={label}
+        aria-keyshortcuts={TOOL_KEYS[k]}
+      >
+        <Icon size={ICON.md} />
+      </button>
+    );
+  };
+  /** The Sign and More buttons: menus only; they show the tool in hand when it is one of theirs. */
+  const menuButton = (id: "sign" | "more", tools: Tool[], Own: LucideIcon, label: string) => {
+    const mine = tools.includes(tool);
+    const Icon = mine ? TOOL_INFO[tool][0] : Own;
+    return (
+      <button
+        key={id}
+        className="icon-btn ed-slot"
+        aria-pressed={mine}
+        aria-haspopup="menu"
+        aria-expanded={toolMenu?.id === id}
+        onClick={(e) => openToolMenu(id, e.currentTarget)}
+        title={mine ? `${label}: ${TOOL_INFO[tool][1]}` : label}
+        aria-label={label}
+      >
+        <Icon size={ICON.md} />
+      </button>
+    );
+  };
+  const closeToolMenu = useCallback(() => setToolMenu(null), []);
+  const toolItem = (k: Tool, group: number): MoreItem => ({ label: TOOL_INFO[k][1], icon: TOOL_INFO[k][0], run: () => pickTool(k), group, keys: TOOL_KEYS[k], checked: tool === k });
+  /** Opens the stamps by `el`: under it, or above it when it sits at the foot of the screen. */
+  const openStamps = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const x = Math.max(8, Math.min(r.left, window.innerWidth - 200));
+    setStampMenu(r.top > window.innerHeight / 2 ? { x, y: window.innerHeight - r.top + 6, up: true } : { x, y: r.bottom + 6 });
+  };
+  const menuItems = (id: SlotId | "sign" | "more"): MoreItem[] =>
+    id === "sign"
+      ? [
+          { label: t.edSign, icon: Signature, run: () => setSigning("signature"), group: 0 },
+          { label: t.edInitials, icon: Initials, run: () => setSigning("initials"), group: 0 },
+          toolItem("date", 0),
+          ...SIGN_TOOLS.filter((k) => k !== "date").map((k) => toolItem(k, 1)),
+        ]
+      : id === "more"
+        ? [
+            // A phone's single row has no room for these: they move here.
+            ...(phone
+              ? [
+                  toolItem("retext", 2),
+                  { label: t.edImage, icon: ImagePlus, run: () => fileInput.current?.click(), group: 2 },
+                  { label: t.edStamp, icon: Stamp, run: () => openStamps(document.querySelector(".ed-strip") ?? document.body), group: 2 },
+                ]
+              : []),
+            ...MORE_TOOLS.filter((k) => k !== "redact").map((k) => toolItem(k, 0)),
+            { label: t.edAttach, icon: Paperclip, run: () => attachInput.current?.click(), group: 0 },
+            toolItem("redact", 1),
+          ]
+        : // A slot: its common tools, then the rarer ones under a line.
+          SLOTS[id].map((k) => toolItem(k, id === "markup" ? (["caret", "squiggly"].includes(k) ? 1 : 0) : id === "shape" ? (["cloud", "polygon", "polyline", "measure"].includes(k) ? 1 : 0) : 0));
   // Controls follow what they would change: the tool in hand, or the selected mark.
   const showColors = (tool !== "select" && tool !== "retext" && tool !== "redact" && tool !== "link" && tool !== "field") || !!selColor || groupMarks.some((m) => "color" in m);
   const showStroke = sel ? SIZED.includes(sel.kind) && !redactSel : SIZED.includes(tool);
@@ -1016,6 +1154,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         <PencilLine size={ICON.md} />
       </button>
     )}
+    {isMarkup(sel) && (
+      <button className="icon-btn" onClick={editSelected} title={sel.kind === "strike" && sel.replace !== undefined ? t.edReplaceTool : t.edComment} aria-label={sel.kind === "strike" && sel.replace !== undefined ? t.edReplaceTool : t.edComment}>
+        {sel.kind === "strike" && sel.replace !== undefined ? <ReplaceText size={ICON.md} /> : <MessageSquarePlus size={ICON.md} />}
+      </button>
+    )}
     <button className="icon-btn" onClick={() => duplicate(sel)} title={t.edDuplicate} aria-label={t.edDuplicate}>
       <Copy size={ICON.md} />
     </button>
@@ -1072,7 +1215,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             title={t.edMarks}
             aria-label={t.edMarks}
           >
-            <Layers size={ICON.md} />
+            <MessagesSquare size={ICON.md} />
           </button>
           {fields.length > 0 && (
             <button
@@ -1120,48 +1263,48 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         {toolName}
       </p>
       <div className="ed-strip" role="toolbar" aria-label={t.edTools} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus}>
-        {/* Grouped by job: select · mark up text · draw · insert. */}
-        {toolGroups.map((group, gi) => (
-          <Fragment key={gi}>
-            {gi > 0 && <span className="ed-sep" />}
-            <div className="ed-group">
-              {group.map(([k, icon, label]) => (
-                <button key={k} className="icon-btn" aria-pressed={tool === k} onClick={() => pickTool(k)} title={toolTitle(label, k)} aria-label={label} aria-keyshortcuts={TOOL_KEYS[k]}>
-                  {icon}
-                </button>
-              ))}
-              {gi === 4 && (
-                <>
-                  <button className="icon-btn" onClick={() => attachInput.current?.click()} title={t.edAttach} aria-label={t.edAttach}>
-                    <Paperclip size={ICON.md} />
-                  </button>
-                  <button className="icon-btn" onClick={() => fileInput.current?.click()} title={t.edImage} aria-label={t.edImage}>
-                    <ImagePlus size={ICON.md} />
-                  </button>
-                  <button className="icon-btn" onClick={() => setSigning("signature")} title={t.edSign} aria-label={t.edSign}>
-                    <Signature size={ICON.md} />
-                  </button>
-                  <button className="icon-btn" onClick={() => setSigning("initials")} title={t.edInitials} aria-label={t.edInitials}>
-                    <PenLine size={ICON.md} />
-                  </button>
-                  <button
-                    className="icon-btn"
-                    aria-haspopup="menu"
-                    aria-expanded={!!stampMenu}
-                    onClick={(e) => {
-                      const r = e.currentTarget.getBoundingClientRect();
-                      setStampMenu(stampMenu ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - 200)), y: r.bottom + 6 });
-                    }}
-                    title={t.edStamp}
-                    aria-label={t.edStamp}
-                  >
-                    <Stamp size={ICON.md} />
-                  </button>
-                </>
-              )}
-            </div>
-          </Fragment>
-        ))}
+        {/* The common tools in sight, by job: select · mark and comment · draw · sign and insert · the rest.
+            Folded buttons (a corner mark) hold several tools and remember the last one used. */}
+        <div className="ed-group">
+          {toolButton("select")}
+          {!phone && toolButton("retext")}
+        </div>
+        <span className="ed-sep" />
+        <div className="ed-group">
+          {slotButton("markup")}
+          {toolButton("text")}
+          {toolButton("note")}
+        </div>
+        <span className="ed-sep" />
+        <div className="ed-group">
+          {slotButton("pen")}
+          {toolButton("eraser")}
+          {slotButton("shape")}
+        </div>
+        <span className="ed-sep" />
+        <div className="ed-group">
+          {menuButton("sign", SIGN_TOOLS, Signature, t.edSignMenu)}
+          {!phone && (
+            <>
+              <button className="icon-btn" onClick={() => fileInput.current?.click()} title={t.edImage} aria-label={t.edImage}>
+                <ImagePlus size={ICON.md} />
+              </button>
+              <button
+                className="icon-btn"
+                aria-haspopup="menu"
+                aria-expanded={!!stampMenu}
+                onClick={(e) => (stampMenu ? setStampMenu(null) : openStamps(e.currentTarget))}
+                title={t.edStamp}
+                aria-label={t.edStamp}
+              >
+                <Stamp size={ICON.md} />
+              </button>
+            </>
+          )}
+          {menuButton("more", phone ? [...MORE_TOOLS, "retext"] : MORE_TOOLS, Ellipsis, t.edMoreTools)}
+        </div>
+        {/* The chosen tool's settings: in the same row on wider screens, a row of their own above the tools on phones. */}
+        <div className="ed-opts">
         {showColors && (
           <>
             <span className="ed-sep" />
@@ -1174,8 +1317,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                   className="ed-swatch"
                   style={{ background: css(c) }}
                   onClick={() => chooseColor(c)}
-                  aria-label={t.edColors[name as keyof typeof t.edColors]}
-                  title={t.edColors[name as keyof typeof t.edColors]}
+                  // A colour with a meaning says it: "Yellow · Dialogue".
+                  aria-label={[t.edColors[name as keyof typeof t.edColors], colorNames[hexOf(c)]].filter(Boolean).join(" · ")}
+                  title={[t.edColors[name as keyof typeof t.edColors], colorNames[hexOf(c)]].filter(Boolean).join(" · ")}
                 />
               ))}
               <label className="ed-swatch custom" title={t.edCustomColor}>
@@ -1269,6 +1413,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             </div>
           </>
         )}
+        </div>
       </div>
 
       {saved && (
@@ -1279,7 +1424,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       <div className="ed-body">
         {(TEXT_TOOLS.includes(tool) || tool === "retext" || tool === "redact" || tool === "link" || tool === "field" || tool === "callout" || tool === "measure" || tool === "polygon" || tool === "polyline" || FILL_TOOLS.includes(tool)) && (
           <div key={tool} className={((tool === "redact" || tool === "retext") && doc) || tool === "measure" ? "ed-hint has-find" : "ed-hint"} role="status">
-            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "field" ? t.edFieldHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? (measureKind === "distance" ? t.edMeasureHint : t.edPolyHint) : tool === "polygon" || tool === "polyline" ? t.edPolyHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : t.edTextHint}
+            {tool === "retext" ? t.edRetextHint : tool === "redact" ? t.edRedactHint : tool === "link" ? t.edLinkToolHint : tool === "field" ? t.edFieldHint : tool === "callout" ? t.edCalloutHint : tool === "measure" ? (measureKind === "distance" ? t.edMeasureHint : t.edPolyHint) : tool === "polygon" || tool === "polyline" ? t.edPolyHint : FILL_TOOLS.includes(tool) ? t.edQuickHint : tool === "replace" ? t.edReplaceHint : t.edTextHint}
             {tool === "redact" && doc && (
               <form
                 className="ed-find"
@@ -1429,8 +1574,13 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               onToast(t.edMarksDeleted(ids.length), () => dispatch({ type: "undo" }));
             }}
             onCopy={(text) => copyText(text).then(() => onToast(t.edMarksCopied), () => onToast(t.copyFailed))}
-            onExport={() =>
-              saveOutput(new TextEncoder().encode(marksToXfdf(marks, src.name)), src.name.replace(/\.pdf$/i, "") + " (comments).xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
+            colorNames={colorNames}
+            onColorNames={(n) => {
+              setColorNames(n);
+              saveColorNames(n);
+            }}
+            onExport={(as) =>
+              as !== "xfdf" ? exportComments(as) : saveOutput(new TextEncoder().encode(marksToXfdf(marks, src.name)), src.name.replace(/\.pdf$/i, "") + " (comments).xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
                 (s) => onToast(t.savedAs(s.name)),
                 (e) => {
                     console.error(e);
@@ -1538,29 +1688,12 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         }}
       />
 
+      {toolMenu && <MoreMenu items={menuItems(toolMenu.id)} at={toolMenu.at} sheet={!toolMenu.at} label={toolMenu.id === "sign" ? t.edSignMenu : toolMenu.id === "more" ? t.edMoreTools : TOOL_INFO[slotTool(toolMenu.id, tool, slots)][1]} onClose={closeToolMenu} />}
       <Presence show={!!stampMenu}>
       {stampMenu && (
         <>
           <div className="ed-menu-scrim" onClick={() => setStampMenu(null)} />
-          <div className="ed-stamp-menu" role="menu" aria-label={t.edStamp} style={{ left: stampMenu.x, top: stampMenu.y }}>
-            {/* Quick marks for paper forms: pick one, then tap each box. */}
-            <div className="ed-fill-row" role="group" aria-label={t.edQuickMarks}>
-              {(["check", "cross", "dot"] as const).map((k) => (
-                <button
-                  key={k}
-                  role="menuitem"
-                  className="icon-btn"
-                  aria-label={t.edQuick[k]}
-                  title={t.edQuick[k]}
-                  onClick={() => {
-                    setStampMenu(null);
-                    setTool(k);
-                  }}
-                >
-                  {k === "check" ? <Check size={ICON.md} /> : k === "cross" ? <X size={ICON.md} /> : <Dot size={ICON.lg} strokeWidth={6} />}
-                </button>
-              ))}
-            </div>
+          <div className="ed-stamp-menu" role="menu" aria-label={t.edStamp} style={stampMenu.up ? { left: stampMenu.x, bottom: stampMenu.y } : { left: stampMenu.x, top: stampMenu.y }}>
             {STAMPS.map((k) => (
               <button key={k} role="menuitem" style={{ color: STAMP_COLORS[k] }} onClick={() => addStamp(k)}>
                 {t.edStamps[k]}
@@ -1629,7 +1762,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
       <Presence show={keysHelp} modal>
         <ShortcutsDialog
-          sections={editorShortcuts(t, toolKeyRows(Object.fromEntries(tools.map(([k, , label]) => [k, label]))))}
+          sections={editorShortcuts(t, toolKeyRows(Object.fromEntries(Object.entries(TOOL_INFO).map(([k, [, label]]) => [k, label]))))}
           onClose={() => setKeysHelp(false)}
         />
       </Presence>

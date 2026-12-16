@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardCopy, Download, FileText, Search, Trash2, Upload } from "lucide-react";
+import { ClipboardCopy, Download, FileCode2, FileText, FileType2, Palette, Search, Trash2, Upload } from "lucide-react";
+import MoreMenu from "../reader/MoreMenu";
+import { PHONE_MAX } from "../ui/breakpoints";
+import { colorKeyOf, colorsIn, meaningOf, nameColor, type ColorNames } from "./colorNames";
 import { matchWords } from "../text/fold";
 import { onRovingKey } from "../ui/roving";
 
 /** A search box shows once there are this many marks. */
 const SEARCH_FROM = 10;
 import { useT, type Strings } from "../i18n";
-import type { Mark } from "./marks";
+import { COLORS, hexOf, isMarkup, type Mark, type Markup } from "./marks";
 import { ICON } from "../shell/icons";
 
 type Props = {
@@ -15,24 +18,34 @@ type Props = {
   onPick(m: Mark): void;
   onDelete(id: string): void;
   onClose(): void;
-  /** Comments out to XFDF, in from it, and a printable summary. */
-  onExport?(): void;
+  /** Comments out: to XFDF (other PDF apps), plain text or Word; in from XFDF; and a printable summary. */
+  onExport?(as: "xfdf" | "text" | "word"): void;
   onImport?(xml: string): void;
   onSummary?(): void;
   /** Deletes the marks the list shows (when it is filtered); the editor's Undo brings them back. */
   onDeleteMany?(ids: string[]): void;
   /** Copies the list as text. */
   onCopy?(text: string): void;
+  /** What each colour means ("Dialogue"), and a change to it. */
+  colorNames?: ColorNames;
+  onColorNames?(n: ColorNames): void;
 };
 
 /** The marks as text, one a line: "Page 3 · Highlight · the words". */
-export const marksText = (t: Strings, list: Mark[]): string =>
-  list.map((m) => [t.edPage(m.page + 1), kindLabel(t, m), markExcerpt(m, 400)].filter(Boolean).join(" · ")).join("\n");
+export const marksText = (t: Strings, list: Mark[], names: ColorNames = {}): string =>
+  list.map((m) => [t.edPage(m.page + 1), kindLabel(t, m), meaningOf(m, names), markExcerpt(m, 400)].filter(Boolean).join(" · ")).join("\n");
 
 /** The words a mark carries, if any: a note's or text box's text, the text under a highlight. */
 export function markExcerpt(m: Mark, max = 80): string {
-  const s = (m.kind === "note" ? m.text || m.file?.name || "" : m.kind === "text" ? m.text : m.kind === "highlight" || m.kind === "underline" || m.kind === "strike" || m.kind === "squiggly" ? (m.text ?? "") : "").replace(/\s+/g, " ").trim();
+  const s = (m.kind === "note" ? m.text || m.file?.name || "" : m.kind === "text" ? m.text : isMarkup(m) ? markupWords(m) : "").replace(/\s+/g, " ").trim();
   return s.length > max ? s.slice(0, max - 1) + "…" : s;
+}
+
+/** A markup in words: the words it marks, then its comment («words» — comment) or its replacement («words» → new). */
+export function markupWords(m: Markup): string {
+  const quote = m.text?.trim() ? `«${m.text.trim()}»` : "";
+  if (m.kind === "strike" && m.replace !== undefined) return [quote, m.replace.trim()].filter(Boolean).join(" → ");
+  return [quote, m.comment?.trim() ?? ""].filter(Boolean).join(" — ");
 }
 
 /** A mark's kind as the list names it: a cloud and an insert mark read apart from a box and a note. */
@@ -42,11 +55,18 @@ export function kindLabel(t: Strings, m: Mark): string {
   if (m.kind === "rect" && m.field) return t.edFieldKinds[m.field.kind];
   if (m.kind === "ink" && m.poly) return m.measure ? t.edMeasure : m.poly === "closed" ? t.edPolygon : t.edPolyline;
   if (m.kind === "note" && m.caret) return t.edCaretKind;
+  if (m.kind === "strike" && m.replace !== undefined) return t.edReplaceTool;
   if (m.kind === "note" && m.file) return t.edAttachKind;
   return t.edKinds[m.kind];
 }
 
 export type MarkOrder = "page" | "new";
+
+/** The palette's name for a colour code ("Yellow"), or "" for a colour picked by hand. */
+export function paletteName(t: Strings, hex: string): string {
+  const k = Object.entries(COLORS).find(([, c]) => hexOf(c) === hex)?.[0];
+  return k ? t.edColors[k as keyof Strings["edColors"]] : "";
+}
 
 /** How many marks of each kind (by label), in the order the kinds first appear. */
 export function kindCounts(t: Strings, marks: Mark[]): [string, number][] {
@@ -55,22 +75,34 @@ export function kindCounts(t: Strings, marks: Mark[]): [string, number][] {
   return [...counts];
 }
 
-/** The marks the list shows: one kind (by its label) or all, matching `query` (forgiving), by page or newest first. */
-export function listMarks(t: Strings, marks: Mark[], kind: string | null, order: MarkOrder, query = ""): Mark[] {
-  const shown = marks.filter((m) => (!kind || kindLabel(t, m) === kind) && (!query.trim() || matchWords(query, kindLabel(t, m), markExcerpt(m, 400))));
+/**
+ * The marks the list shows: one kind (by its label) or all, of one colour ("#rrggbb") or all, matching
+ * `query` (forgiving, the colour's meaning too), by page or newest first.
+ */
+export function listMarks(t: Strings, marks: Mark[], kind: string | null, order: MarkOrder, query = "", color: string | null = null, names: ColorNames = {}): Mark[] {
+  const shown = marks.filter(
+    (m) => (!kind || kindLabel(t, m) === kind) && (!color || colorKeyOf(m) === color) && (!query.trim() || matchWords(query, kindLabel(t, m), meaningOf(m, names), markExcerpt(m, 400))),
+  );
   return order === "new" ? [...shown].reverse() : [...shown].sort((a, b) => a.page - b.page);
 }
 
 /** Everything added to the document, page by page (a bottom sheet on phones), to find, select or delete it. */
-export default function MarksPanel({ marks, selected, onPick, onDelete, onClose, onExport, onImport, onSummary, onDeleteMany, onCopy }: Props) {
+export default function MarksPanel({ marks, selected, onPick, onDelete, onClose, onExport, onImport, onSummary, onDeleteMany, onCopy, colorNames = {}, onColorNames }: Props) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<string | null>(null);
   const [order, setOrder] = useState<MarkOrder>("page");
   const [query, setQuery] = useState("");
+  const [color, setColor] = useState<string | null>(null);
+  const [exportAt, setExportAt] = useState<{ x: number; y: number } | null | false>(false);
+  const [meanings, setMeanings] = useState(false);
   const counts = kindCounts(t, marks);
   const kinds = counts.map(([k]) => k);
-  const sorted = listMarks(t, marks, kind && kinds.includes(kind) ? kind : null, order, query);
+  const colors = colorsIn(marks);
+  const shade = color && colors.some(([c]) => c === color) ? color : null;
+  const sorted = listMarks(t, marks, kind && kinds.includes(kind) ? kind : null, order, query, shade, colorNames);
+  /** A colour as the list names it: its meaning, else its palette name, else its code. */
+  const colorLabel = (hex: string) => colorNames[hex] || paletteName(t, hex) || hex;
   // The selected mark (picked on the page, perhaps) stays in sight in the list.
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -91,12 +123,23 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
             </>
           )}
           {onExport && marks.length > 0 && (
-            <button className="icon-btn" onClick={onExport} title={t.edMarksExport} aria-label={t.edMarksExport}>
+            <button
+              className="icon-btn"
+              aria-haspopup="menu"
+              aria-expanded={exportAt !== false}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const rtl = document.documentElement.dir === "rtl";
+                setExportAt(window.innerWidth <= PHONE_MAX ? null : { x: rtl ? r.right : r.left, y: r.bottom + 6 });
+              }}
+              title={t.edMarksExport}
+              aria-label={t.edMarksExport}
+            >
               <Download size={ICON.sm} />
             </button>
           )}
           {onCopy && sorted.length > 0 && (
-            <button className="icon-btn" onClick={() => onCopy(marksText(t, sorted))} title={t.edMarksCopy} aria-label={t.edMarksCopy}>
+            <button className="icon-btn" onClick={() => onCopy(marksText(t, sorted, colorNames))} title={t.edMarksCopy} aria-label={t.edMarksCopy}>
               <ClipboardCopy size={ICON.sm} />
             </button>
           )}
@@ -110,8 +153,52 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
           {t.edDone}
         </button>
       </header>
+      {onExport && exportAt !== false && (
+        <MoreMenu
+          label={t.edMarksExport}
+          at={exportAt}
+          sheet={!exportAt}
+          onClose={() => setExportAt(false)}
+          items={[
+            { label: t.edExportWord, icon: FileType2, run: () => onExport("word") },
+            { label: t.edExportText, icon: FileText, run: () => onExport("text") },
+            { label: t.edExportXfdf, icon: FileCode2, run: () => onExport("xfdf"), group: 1 },
+          ]}
+        />
+      )}
       <div className="ed-forms-body">
         {!marks.length && <p className="ed-muted">{t.edMarksEmpty}</p>}
+        {onColorNames && colors.length > 0 && (
+          <button type="button" className="btn btn-ghost btn-sm ed-meanings-btn" aria-expanded={meanings} onClick={() => setMeanings(!meanings)}>
+            <Palette size={ICON.sm} />
+            {t.edColorMeanings}
+          </button>
+        )}
+        {/* What each colour means: named once, then shown in the list, the filter, the summary and the exports. */}
+        {meanings && onColorNames && colors.length > 0 && (
+          <div className="ed-meanings" role="group" aria-label={t.edColorMeanings}>
+            <p className="ed-muted">{t.edColorMeaningsHint}</p>
+            {colors.map(([hex]) => (
+              <label key={hex} className="ed-meaning">
+                <span className="ed-mark-dot" style={{ background: hex }} aria-hidden />
+                <input
+                  className="text-input"
+                  dir="auto"
+                  defaultValue={colorNames[hex] ?? ""}
+                  placeholder={paletteName(t, hex) || hex}
+                  aria-label={t.edColorMeaningOf(paletteName(t, hex) || hex)}
+                  onBlur={(e) => {
+                    if ((colorNames[hex] ?? "") !== e.target.value.trim()) onColorNames(nameColor(colorNames, hex, e.target.value));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    e.stopPropagation();
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        )}
         {marks.length > 1 && (
           <div className="ed-marks-tools">
             <label>
@@ -125,6 +212,19 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
                 ))}
               </select>
             </label>
+            {colors.length > 1 && (
+              <label>
+                <span className="ed-muted">{t.edMarksColor}</span>
+                <select value={shade ?? ""} onChange={(e) => setColor(e.target.value || null)}>
+                  <option value="">{t.edMarksAllColors}</option>
+                  {colors.map(([hex, n]) => (
+                    <option key={hex} value={hex}>
+                      {`${colorLabel(hex)} (${n})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               <span className="ed-muted">{t.edMarksSort}</span>
               <select value={order} onChange={(e) => setOrder(e.target.value as MarkOrder)}>
@@ -141,11 +241,11 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
           </label>
         )}
         <p className="sr-only" role="status" id="ed-marks-count">
-          {query.trim() || kind ? t.commentsShown(sorted.length, marks.length) : ""}
+          {query.trim() || kind || shade ? t.commentsShown(sorted.length, marks.length) : ""}
         </p>
         {marks.length > 0 && !sorted.length && <p className="ed-muted">{t.searchNone}</p>}
         {/* Filtered: everything shown can go at once (the editor's Undo brings it back). */}
-        {onDeleteMany && (query.trim() || kind) && sorted.length > 1 && (
+        {onDeleteMany && (query.trim() || kind || shade) && sorted.length > 1 && (
           <button type="button" className="btn btn-ghost btn-sm ed-marks-delall" onClick={() => onDeleteMany(sorted.map((m) => m.id))}>
             <Trash2 size={ICON.sm} />
             {t.edMarksDeleteShown(sorted.length)}
@@ -172,7 +272,10 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
                 >
                   <span className="ed-mark-dot" style={{ background: "color" in m ? `rgb(${m.color.map((v) => Math.round(v * 255)).join(",")})` : "var(--stroke-strong)" }} />
                   <span className="ed-mark-text">
-                    <span>{kindLabel(t, m)}</span>
+                    <span>
+                      {kindLabel(t, m)}
+                      {meaningOf(m, colorNames) && <span className="ed-meaning-tag">{meaningOf(m, colorNames)}</span>}
+                    </span>
                     {ex && (
                       <span className="ed-muted" dir="auto">
                         {ex}

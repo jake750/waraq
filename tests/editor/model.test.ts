@@ -146,3 +146,11 @@ test("the marks list copies as lines", async () => {
   const note = { id: "a", page: 2, kind: "note" as const, at: [0, 0] as [number, number], text: "check  the total", color: [1, 1, 0] as [number, number, number] };
   expect(marksText(t, [note] as never)).toBe(`${t.edPage(3)} · ${t.edKinds.note} · check the total`);
 });
+
+test("markExcerpt quotes a markup's words before its comment or replacement", async () => {
+  const { markExcerpt, markupWords } = await import("../../src/editor/MarksPanel");
+  const r = [{ x: 0, y: 0, w: 10, h: 10 }];
+  expect(markupWords({ id: "a", page: 0, kind: "highlight", rects: r, color: [1, 1, 0], text: "الكتاب", comment: "جميل" })).toBe("«الكتاب» — جميل");
+  expect(markupWords({ id: "b", page: 0, kind: "strike", rects: r, color: [1, 0, 0], text: "الورقة", replace: "الصفحة" })).toBe("«الورقة» → الصفحة");
+  expect(markExcerpt({ id: "c", page: 0, kind: "underline", rects: r, color: [0, 0, 1], text: "plain" })).toBe("«plain»");
+});

@@ -5,7 +5,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { drawTextBox, embedFonts, wrap, type FontPair, type Fonts } from "./write";
 import { paragraphRtl } from "./bidi";
 import { markBounds } from "./geometry";
-import { TEXT_LH, type Mark } from "./marks";
+import { TEXT_LH, isMarkup, type Mark } from "./marks";
 
 /** A page drawn as a picture, and where a point of the page (PDF user space) lands on it in pixels. */
 export type PageShot = { png: Uint8Array; w: number; h: number; toPx(x: number, y: number): [number, number] };
@@ -24,8 +24,13 @@ export function commentsOf(marks: Mark[]): Mark[] {
 /** What a comment says, as lines of the list: "3. Note", its text, then its replies and state. */
 export function entryText(m: Mark, k: number, s: SummaryStrings): string {
   const lines = [`${k}. ${s.label(m)}`];
-  if ("text" in m && m.text?.trim()) lines.push(m.text.trim());
-  if (m.kind === "note") for (const r of m.replies ?? []) lines.push(`— ${r.text}`);
+  if (isMarkup(m)) {
+    // The marked words in quotes, then what the reviewer says: a comment, or the replacement.
+    if (m.text?.trim()) lines.push(`«${m.text.trim()}»`);
+    if (m.kind === "strike" && m.replace !== undefined) lines.push(`→ ${m.replace.trim()}`);
+    else if (m.comment?.trim()) lines.push(m.comment.trim());
+  } else if ("text" in m && m.text?.trim()) lines.push(m.text.trim());
+  if (m.kind === "note" || isMarkup(m)) for (const r of m.replies ?? []) lines.push(`— ${r.text}`);
   const st = s.status(m);
   if (st) lines.push(`[${st}]`);
   return lines.join("\n");

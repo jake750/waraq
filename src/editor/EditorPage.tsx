@@ -8,7 +8,7 @@ import Presence, { EXIT_MS } from "../ui/Presence";
 import { watchNear } from "../pdf/useNear";
 import { useT } from "../i18n";
 import type { PageLayout } from "../text/search";
-import { MID_WEIGHT, TEXT_LH, css, highlightBand, markupLine, newId, measureLabel, polyLabel, type MeasureKind, type Mark, type NoteStatus, type Unit, type Pt, type Rect, type Reply, type Rgb } from "./marks";
+import { MID_WEIGHT, TEXT_LH, css, highlightBand, isMarkup, replaceCaretAt, type Markup, markupLine, newId, measureLabel, polyLabel, type MeasureKind, type Mark, type NoteStatus, type Unit, type Pt, type Rect, type Reply, type Rgb } from "./marks";
 import { Paperclip, SendHorizontal, X } from "lucide-react";
 import { ICON } from "../shell/icons";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
@@ -21,10 +21,11 @@ import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
 import { reducedMotion } from "../ui/motion";
 
-export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | "polygon" | "polyline" | FillKind;
+export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "replace" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | "polygon" | "polyline" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
 export const FILL_TOOLS: Tool[] = ["check", "cross", "dot"];
-export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike", "squiggly"];
+/** Tools that mark words of the page; "replace" strikes them out and asks for the new words. */
+export const TEXT_TOOLS: Tool[] = ["highlight", "underline", "strike", "replace", "squiggly"];
 const SHAPES: Tool[] = ["rect", "cloud", "ellipse", "line", "arrow", "redact", "link", "callout", "measure", "field"];
 /** A new link area: a thin dashed blue box (seen only in the editor), its target asked for next. */
 const LINK_LOOK = { kind: "rect", color: [0.12, 0.4, 0.85], width: 1, dash: true } as const;
@@ -514,6 +515,13 @@ function EditorPage(p: Props) {
       return;
     }
     const base = { id: newId(), page: p.index };
+    if (d.kind === "sel" && d.rects.length && p.tool === "replace") {
+      // Struck out at once; the new words are typed next.
+      p.onAdd({ ...base, kind: "strike", rects: d.rects, text: d.text, color: p.color, replace: "", ...(p.stroke !== MID_WEIGHT ? { weight: p.stroke } : {}) });
+      p.onSelect(base.id);
+      p.onEdit(base.id);
+      return;
+    }
     if (d.kind === "sel" && d.rects.length && TEXT_TOOLS.includes(p.tool))
       p.onAdd({ ...base, kind: p.tool as "highlight", rects: d.rects, text: d.text, color: p.color, ...(p.stroke !== MID_WEIGHT ? { weight: p.stroke } : {}) });
     else if (d.kind === "ink" && d.pts.length) {
@@ -673,7 +681,7 @@ function EditorPage(p: Props) {
       setDraft(null);
       if (last) p.onUpdate(m.id, last);
       // A tap on a text box or note that was already selected opens it for typing again.
-      else if (wasSelected && !h && (m.kind === "text" || m.kind === "note" || isLink(m))) p.onEdit(m.id);
+      else if (wasSelected && !h && (m.kind === "text" || m.kind === "note" || isLink(m) || isMarkup(m))) p.onEdit(m.id);
     };
     el.addEventListener("pointermove", onMove as EventListener);
     el.addEventListener("pointerup", onUp);
@@ -737,7 +745,7 @@ function EditorPage(p: Props) {
       "data-id": m.id,
       className: `mark${selectable ? " grab" : ""}${sel ? " selected" : ""}${fresh && renderAt - fresh < 400 ? " new" : ""}`,
       onPointerDown: (e: RPointerEvent<SVGGElement>) => grab(e, raw, null),
-      onDoubleClick: () => (m.kind === "note" || isLink(m) ? p.onEdit(m.id) : undefined),
+      onDoubleClick: () => (m.kind === "note" || isLink(m) || isMarkup(m) ? p.onEdit(m.id) : undefined),
     };
     const c = css((m as { color?: Rgb }).color ?? [0, 0, 0]);
     const look = m as { opacity?: number; dash?: boolean; width?: number };
@@ -772,6 +780,36 @@ function EditorPage(p: Props) {
           );
         });
         box = screenBox(m.rects.flatMap(rectPts));
+        if (m.kind === "strike" && m.replace !== undefined) {
+          // A proofreader's replace: a caret after the struck words, the new words above it.
+          const last = m.rects[m.rects.length - 1];
+          const tip = replaceCaretAt(m);
+          const ch = Math.max(5, Math.min(9, last.h * 0.6));
+          const [ca, cb, cc] = caretPts(tip, ch).map(toView);
+          const rtl = paragraphRtl(m.text ?? "");
+          const [tx, ty] = toView([tip[0], last.y + last.h]);
+          body = (
+            <>
+              {body}
+              <polyline points={[ca, cb, cc].map((q) => q.join(",")).join(" ")} fill="none" stroke={c} strokeWidth={sw(1.2)} strokeLinecap="round" strokeLinejoin="round" />
+              {m.replace && (
+                <text className="ed-replace" x={tx} y={ty - 2 * p.scale} fill={c} fontSize={Math.max(8, last.h * 0.7) * p.scale} textAnchor={rtl ? "start" : "end"} direction={rtl ? "rtl" : "ltr"}>
+                  {m.replace}
+                </text>
+              )}
+            </>
+          );
+        } else if (m.comment || m.replies?.length) {
+          // Says there is a comment: a small dot at the start of the marked words.
+          const first = m.rects[0];
+          const [dx, dy] = toView([paragraphRtl(m.text ?? "") ? first.x + first.w : first.x, first.y + first.h]);
+          body = (
+            <>
+              {body}
+              <circle className="ed-comment-dot" cx={dx} cy={dy} r={3.5 * Math.min(1.5, Math.max(0.8, p.scale))} fill={c} />
+            </>
+          );
+        }
         break;
       case "ink": {
         if (m.poly) {
@@ -1014,6 +1052,12 @@ function EditorPage(p: Props) {
         );
   };
   const note = p.marks.find((m): m is Extract<Mark, { kind: "note" }> => m.kind === "note" && m.id === p.editing);
+  const marked = p.marks.find((m): m is Markup => isMarkup(m) && m.id === p.editing);
+  /** Where a markup's comment opens: under its last line, at the line's start. */
+  const under = (m: Markup): Pt => {
+    const r = m.rects[m.rects.length - 1];
+    return [paragraphRtl(m.text ?? "") ? r.x + r.w - 20 : r.x, r.y - 4];
+  };
 
   return (
     <div ref={host} className="ed-page" style={{ width: w, height: h }}>
@@ -1141,6 +1185,22 @@ function EditorPage(p: Props) {
             {selMark && p.selBar && draft?.kind !== "live" && p.editing !== selMark.id && <SelBar box={viewBox(selMark)} pageW={w}>{p.selBar}</SelBar>}
             {groupBox && p.selBar && draft?.kind !== "group" && <SelBar box={groupBox} pageW={w}>{p.selBar}</SelBar>}
           </Presence>
+          {/* A selected markup with a comment shows it, as a note does. */}
+          {selMark && isMarkup(selMark) && p.editing !== selMark.id && (selMark.comment?.trim() || selMark.replace || selMark.replies?.length || selMark.status) && (() => {
+            const [x, y] = toView(under(selMark));
+            const nw = noteWidth(w);
+            return (
+              <div className="ed-note ed-note-view" dir="auto" style={{ left: Math.max(8, Math.min(x, w - nw - 8)), top: y + 6, maxWidth: nw, width: "auto" }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={() => p.onEdit(selMark.id)}>
+                {selMark.replace !== undefined ? t.edReplaceBy(selMark.replace) : selMark.comment}
+                {selMark.replies?.map((r, i) => (
+                  <span key={i} className="ed-note-reply" dir="auto">
+                    {r.text}
+                  </span>
+                ))}
+                {selMark.status && <span className="ed-note-state">{t.edStatusNames[selMark.status]}</span>}
+              </div>
+            );
+          })()}
           {/* A selected note shows what it says (the page only shows its icon); a double tap edits it. */}
           {selMark?.kind === "note" && p.editing !== selMark.id && (selMark.text.trim() || selMark.replies?.length || selMark.status) && (() => {
             const [x, y] = toView(selMark.at);
@@ -1155,6 +1215,33 @@ function EditorPage(p: Props) {
                 ))}
                 {selMark.status && <span className="ed-note-state">{t.edStatusNames[selMark.status]}</span>}
               </div>
+            );
+          })()}
+          {marked && (() => {
+            const replacing = marked.kind === "strike" && marked.replace !== undefined;
+            const [x, y] = toView(under(marked));
+            return (
+              <NoteEditor
+                at={[x, y]}
+                pageW={w}
+                quote={marked.text}
+                placeholder={replacing ? t.edReplaceWithHint : t.edCommentHint}
+                value={(replacing ? marked.replace : marked.comment) ?? ""}
+                replies={marked.replies ?? []}
+                status={marked.status}
+                onPatch={(patch) => p.onUpdate(marked.id, patch as Partial<Mark>)}
+                onDone={(text) => {
+                  p.onEdit(null);
+                  // An empty replacement leaves a plain strike-out.
+                  if (replacing) p.onUpdate(marked.id, { replace: text.trim() ? text : undefined } as Partial<Mark>);
+                  else if (text !== (marked.comment ?? "")) p.onUpdate(marked.id, { comment: text.trim() ? text : undefined } as Partial<Mark>);
+                }}
+                // "Delete" takes the words off the mark; the mark itself stays (Delete on the page removes it).
+                onDelete={() => {
+                  p.onEdit(null);
+                  p.onUpdate(marked.id, (replacing ? { replace: undefined } : { comment: undefined, replies: undefined, status: undefined }) as Partial<Mark>);
+                }}
+              />
             );
           })()}
           {note && <NoteEditor at={toView(note.at)} pageW={w} value={note.text} file={note.file} onSaveFile={p.onSaveFile} replies={note.replies ?? []} status={note.status} onPatch={(patch) => p.onUpdate(note.id, patch as Partial<Mark>)} onDone={(text) => {
@@ -1256,14 +1343,15 @@ function TextEditor({ style, value, onDone }: { style: React.CSSProperties; valu
   );
 }
 
-// At most 240px, and never more than ~60% of a narrow (phone) page.
+
 /** The language a typed text is checked in: Arabic when its letters are mostly Arabic. */
 const spellLang = (text: string) => (/\p{L}/u.test(text) ? (detectRtl(text) ? "ar" : "en") : document.documentElement.lang || undefined);
-const noteWidth = (pageW: number) => Math.max(160, Math.min(240, pageW * 0.6));
+/** A note's editor: 240px, or on a phone-sized page all of its width but a margin, with room to type. */
+const noteWidth = (pageW: number) => (pageW < 480 ? Math.max(160, pageW - 16) : 240);
 
 type NotePatch = { replies?: Reply[]; status?: NoteStatus };
 
-function NoteEditor({ at, pageW, value, file, onSaveFile, replies, status, onPatch, onDone, onDelete }: { at: Pt; pageW: number; value: string; file?: { name: string; bytes: Uint8Array }; onSaveFile?(name: string, bytes: Uint8Array): void; replies: Reply[]; status?: NoteStatus; onPatch(p: NotePatch): void; onDone(text: string): void; onDelete(): void }) {
+function NoteEditor({ at, pageW, value, quote, placeholder, file, onSaveFile, replies, status, onPatch, onDone, onDelete }: { at: Pt; pageW: number; value: string; quote?: string; placeholder?: string; file?: { name: string; bytes: Uint8Array }; onSaveFile?(name: string, bytes: Uint8Array): void; replies: Reply[]; status?: NoteStatus; onPatch(p: NotePatch): void; onDone(text: string): void; onDelete(): void }) {
   const t = useT();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [reply, setReply] = useState("");
@@ -1284,12 +1372,20 @@ function NoteEditor({ at, pageW, value, file, onSaveFile, replies, status, onPat
           <bdi>{t.edAttachSave(file.name)}</bdi>
         </button>
       )}
+      {/* The words a markup marks, so the comment reads against them. */}
+      {quote?.trim() && (
+        <q className="ed-note-quote" dir="auto">
+          {quote.trim()}
+        </q>
+      )}
       <textarea
         ref={ref}
         dir="auto"
         spellCheck
         lang={spellLang(text)}
         rows={4}
+        placeholder={placeholder}
+        aria-label={placeholder}
         value={text}
         onChange={(e) => change(e.target.value)}
         onKeyDown={(e) => {

@@ -168,3 +168,37 @@ test("polygons and polylines (measured or not) are written with straight sides a
   expect(pl).toMatchObject({ width: 3 });
   expect(pl && "measure" in pl).toBe(false);
 });
+
+it("keeps a markup's comment, replies and state apart from its words", async () => {
+  const hl: Mark = { id: "h", page: 0, kind: "highlight", rects: [{ x: 100, y: 600, w: 200, h: 14 }], color: c, text: "الكتاب صديق", comment: "جملة افتتاحية قوية", replies: [{ text: "موافق" }], status: "accepted" };
+  const out = await writeMarks(await blank(), [hl], fonts, { flatten: false });
+  const { marks: back } = await importAnnots(out);
+  expect(back).toHaveLength(1);
+  expect(back[0]).toMatchObject({ kind: "highlight", text: "الكتاب صديق", comment: "جملة افتتاحية قوية", replies: [{ text: "موافق" }], status: "accepted" });
+});
+
+it("writes replace text as a caret with the strike-out grouped under it, and reads it back as one mark", async () => {
+  const st: Mark = { id: "s", page: 0, kind: "strike", rects: [{ x: 100, y: 600, w: 120, h: 14 }], color: c, text: "الورقة", replace: "الصفحة" };
+  const out = await writeMarks(await blank(), [st], fonts, { flatten: false });
+  const page = (await PDFDocument.load(out)).getPage(0);
+  const annots = (page.node.lookup(PDFName.of("Annots")) as PDFArray).asArray().map((r) => page.doc.context.lookup(r) as import("pdf-lib").PDFDict);
+  const caret = annots.find((d) => d.get(PDFName.of("Subtype"))?.toString() === "/Caret")!;
+  const strike = annots.find((d) => d.get(PDFName.of("Subtype"))?.toString() === "/StrikeOut")!;
+  expect(caret).toBeDefined();
+  expect(strike.get(PDFName.of("RT"))?.toString()).toBe("/Group");
+  expect(page.doc.context.lookup(strike.get(PDFName.of("IRT")))).toBe(caret);
+  // Arabic words end on the left: the caret sits at the strike's left edge.
+  const rect = (caret.lookup(PDFName.of("Rect")) as PDFArray).asArray().map((n) => Number(n.toString()));
+  expect(Math.abs((rect[0] + rect[2]) / 2 - 100)).toBeLessThan(1);
+  const { marks: back } = await importAnnots(out);
+  expect(back).toHaveLength(1);
+  expect(back[0]).toMatchObject({ kind: "strike", text: "الورقة", replace: "الصفحة" });
+});
+
+it("writes a colour's meaning as the comment's subject", async () => {
+  const hl: Mark = { id: "h", page: 0, kind: "highlight", rects: [{ x: 100, y: 600, w: 200, h: 14 }], color: [1, 1, 0], text: "x" };
+  const out = await writeMarks(await blank(), [hl], fonts, { flatten: false, colorNames: { "#ffff00": "حوار" } });
+  const page = (await PDFDocument.load(out)).getPage(0);
+  const d = page.doc.context.lookup((page.node.lookup(PDFName.of("Annots")) as PDFArray).get(0)) as import("pdf-lib").PDFDict;
+  expect((d.lookup(PDFName.of("Subj")) as import("pdf-lib").PDFHexString).decodeText()).toBe("حوار");
+});

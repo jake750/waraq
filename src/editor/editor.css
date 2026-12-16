@@ -1043,3 +1043,122 @@
     display: inline;
   }
 }
+
+/* A toolbar button that holds several tools (highlight, pen, shapes, sign, more): a small mark in
+   its bottom corner, as other editors show a button with a menu. */
+.ed-slot {
+  position: relative;
+}
+.ed-slot::after {
+  content: "";
+  position: absolute;
+  inset-block-end: var(--sp-1);
+  inset-inline-end: var(--sp-1);
+  border: 2.5px solid transparent;
+  border-block-end-color: currentColor;
+  border-inline-end-color: currentColor;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* The words a commented markup marks, above its comment. */
+.ed-note-quote {
+  display: -webkit-box;
+  margin-block-end: var(--sp-1-5);
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  quotes: "«" "»";
+}
+
+/* A proofreader's replacement, written over the struck words; and the dot of a commented markup. */
+.ed-replace {
+  font-weight: 600;
+  pointer-events: none;
+}
+.ed-comment-dot {
+  stroke: var(--paper);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+/* Colour meanings: each colour the marks use, with the name the reader gives it. */
+.ed-meanings {
+  display: grid;
+  gap: var(--sp-2);
+  margin-block-end: var(--sp-3);
+  padding: var(--sp-2-5);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.ed-meanings > p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.ed-meaning {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ed-meaning .text-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+.ed-meaning-tag {
+  margin-inline-start: var(--sp-1-5);
+  padding: 0 var(--sp-1-5);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.ed-meanings-btn {
+  margin-block-end: var(--sp-2);
+}
+
+/* The tool's settings sit in the same row as the tools on wider screens... */
+.ed-opts {
+  display: contents;
+}
+/* ...and in a row of their own above them on phones, so the tools always fit across and the
+   colours are never scrolled out of sight. */
+@media (max-width: 719px) {
+  .ed-strip {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--sp-1) 0;
+    padding-inline: var(--sp-1-5);
+    overflow-x: visible;
+  }
+  .ed-strip > .ed-sep {
+    display: none;
+  }
+  .ed-strip > .ed-group {
+    display: contents;
+  }
+  .ed-strip .icon-btn {
+    min-width: 38px;
+    width: 38px;
+  }
+  .ed-opts {
+    order: -1;
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ed-opts:empty {
+    display: none;
+  }
+  .ed-opts::-webkit-scrollbar {
+    display: none;
+  }
+  .ed-opts .icon-btn {
+    flex: none;
+  }
+}

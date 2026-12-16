@@ -39,3 +39,11 @@ test("a page with comments, and one with many continues on another page", async 
   expect(words).toContain("Page 2");
   expect(words).toContain("Checked");
 });
+
+test("a markup is listed with its words in quotes, then its comment or replacement, then its replies", () => {
+  const hl: Mark = { id: "h", page: 0, kind: "highlight", rects: [{ x: 0, y: 0, w: 10, h: 10 }], color: [1, 1, 0], text: "the opening line", comment: "Strong start", replies: [{ text: "Agreed" }] };
+  expect(entryText(hl, 1, s)).toBe("1. highlight\n«the opening line»\nStrong start\n— Agreed");
+  const rp: Mark = { id: "r", page: 0, kind: "strike", rects: [{ x: 0, y: 0, w: 10, h: 10 }], color: [1, 0, 0], text: "teh", replace: "the" };
+  expect(entryText(rp, 2, s)).toBe("2. strike\n«teh»\n→ the");
+  expect(commentsOf([hl, rp])).toHaveLength(2);
+});

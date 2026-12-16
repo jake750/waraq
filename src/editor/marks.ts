@@ -1,6 +1,7 @@
 // Editor marks, in PDF user space (points, y up) of their page.
 
 import type { NewField } from "./newFields";
+import { paragraphRtl } from "./bidi";
 
 export type Pt = [number, number];
 export type Rgb = [number, number, number]; // 0..1
@@ -17,8 +18,12 @@ export type Look = { opacity?: number; dash?: boolean };
 
 export type Mark = Base &
   (
-    /** `weight`: one of the stroke sizes (thin, middle, thick); missing = the middle. */
-    | { kind: "highlight" | "underline" | "strike" | "squiggly"; rects: Rect[]; color: Rgb; text?: string; weight?: number }
+    /**
+     * `weight`: one of the stroke sizes (thin, middle, thick); missing = the middle. `text`: the words
+     * marked. `comment`, `replies` and `status`: what the reviewer says about them, as on a note.
+     * `replace` (strike only): the words that should go in their place (a proofreader's "replace").
+     */
+    | { kind: "highlight" | "underline" | "strike" | "squiggly"; rects: Rect[]; color: Rgb; text?: string; weight?: number; comment?: string; replies?: Reply[]; status?: NoteStatus; replace?: string }
     /**
      * `poly`: straight sides through the points (a polygon when "closed", a polyline when "open"),
      * written as a Polygon or PolyLine annotation; with `measure`, its area or length is written on it.
@@ -109,6 +114,21 @@ function lengthLabel(points: number, unit: Unit): string {
   if (unit === "in") return `${inches.toFixed(2)} in`;
   if (unit === "mm") return `${Math.round(inches * 25.4)} mm`;
   return `${(inches * 2.54).toFixed(1)} cm`;
+}
+
+/** A text markup (highlight, underline, strike, wavy underline). */
+export type Markup = Extract<Mark, { kind: "highlight" | "underline" | "strike" | "squiggly" }>;
+export const isMarkup = (m: Mark): m is Markup => m.kind === "highlight" || m.kind === "underline" || m.kind === "strike" || m.kind === "squiggly";
+/** What a mark says in words: a note's text, a markup's comment or its replacement. */
+export const remarkOf = (m: Mark): string => (m.kind === "note" ? m.text : isMarkup(m) ? (m.replace ?? m.comment ?? "") : "");
+
+/**
+ * Where a replacement's caret (^) points: just after the struck words, under their last line, on the
+ * side the words end (the left for Arabic). The caret's tip, in page points.
+ */
+export function replaceCaretAt(m: Pick<Markup, "rects" | "text">): Pt {
+  const r = m.rects[m.rects.length - 1];
+  return [paragraphRtl(m.text ?? "") ? r.x : r.x + r.w, r.y + r.h * 0.15];
 }
 
 /** A reply under a note; `date` in ms. */

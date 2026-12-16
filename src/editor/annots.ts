@@ -5,7 +5,7 @@
 
 import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, decodePDFRawStream, type PDFDocument, type PDFObject } from "pdf-lib";
 import { loadPdf } from "../tools/pages";
-import { STATE_NAMES, newId, type Mark, type NoteStatus, type Pt, type Rect, type Rgb } from "./marks";
+import { STATE_NAMES, isMarkup, newId, type Mark, type NoteStatus, type Pt, type Rect, type Rgb } from "./marks";
 
 import { pdfDate } from "../text/pdfDate";
 export { pdfDate };
@@ -16,6 +16,8 @@ export const FILL_KEY = "WaraqFill";
 export const WEIGHT_KEY = "WaraqWeight";
 /** A measure line's unit (cm, mm, in): other apps see a dimension line (/IT /LineDimension) with its length. */
 export const MEASURE_KEY = "WaraqMeasure";
+/** A commented markup's own words (its /Contents holds the comment), so both come back. */
+export const QUOTE_KEY = "WaraqQuote";
 
 const num = (o: PDFObject | undefined): number | undefined => (o instanceof PDFNumber ? o.asNumber() : undefined);
 const nums = (o: PDFObject | undefined): number[] => (o instanceof PDFArray ? o.asArray().map((x) => num(x) ?? 0) : []);
@@ -127,7 +129,10 @@ export function markOf(d: PDFDict, page: number): Mark | null {
       if (!rects.length) return null;
       const k = kind === "Highlight" ? "highlight" : kind === "Underline" ? "underline" : kind === "Squiggly" ? "squiggly" : "strike";
       const weight = num(d.lookup(PDFName.of(WEIGHT_KEY)));
-      return { ...base, kind: k, rects, color, ...(contents ? { text: contents } : {}), ...(weight ? { weight } : {}) };
+      // Ours keep the marked words apart when there is a comment; elsewhere /Contents is all there is.
+      const quote = text(d.lookup(PDFName.of(QUOTE_KEY)));
+      const words = quote ? { text: quote, ...(contents ? { comment: contents } : {}) } : contents ? { text: contents } : {};
+      return { ...base, kind: k, rects, color, ...words, ...(weight ? { weight } : {}) };
     }
     case "Text":
       return rect.length === 4 ? { ...base, kind: "note", at: [x0, y1], text: contents, color } : null;
@@ -197,9 +202,26 @@ export async function importAnnots(input: Uint8Array, parsed?: PDFDocument): Pro
       const pop = d.get(PDFName.of("Popup"));
       if (pop) popups.add(pop);
     }
+    // Replace text: a strike-out grouped under a caret (/RT /Group) is one mark, the caret's words its replacement.
     for (const [ref, d] of replies) {
+      const rt = d.lookup(PDFName.of("RT"));
+      if (!(rt instanceof PDFName) || rt.decodeText() !== "Group") continue;
+      const capRef = d.get(PDFName.of("IRT"))!;
+      const caret = byRef.get(capRef);
+      const strike = caret?.kind === "note" && caret.caret ? markOf(d, i) : null;
+      if (!caret || strike?.kind !== "strike") continue;
+      strike.replace = caret.kind === "note" ? caret.text : "";
+      marks.splice(marks.indexOf(caret), 1, strike);
+      byRef.delete(capRef);
+      byRef.set(ref, strike);
+      drop.add(ref);
+      const pop = d.get(PDFName.of("Popup"));
+      if (pop) popups.add(pop);
+    }
+    for (const [ref, d] of replies) {
+      if (drop.has(ref)) continue;
       const parent = byRef.get(d.get(PDFName.of("IRT"))!);
-      if (parent?.kind !== "note") continue; // an answer to something kept in the file stays with it
+      if (parent?.kind !== "note" && !(parent && isMarkup(parent))) continue; // an answer to something kept in the file stays with it
       const model = text(d.lookup(PDFName.of("StateModel")));
       if (model) {
         if (model !== "Review") continue;

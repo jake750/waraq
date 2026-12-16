@@ -7,6 +7,7 @@ import { jpegOrientation, orientMatrix } from "../convert/exif";
 import { addFields } from "./newFields";
 import {
   PDFArray,
+  PDFDict,
   PDFDocument,
   PDFHexString,
   PDFName,
@@ -24,15 +25,16 @@ import {
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
 import { markArea, markBounds, overlaps, smoothCurve } from "./geometry";
-import { FILL_KEY, MEASURE_KEY, WEIGHT_KEY } from "./annots";
-import { MID_WEIGHT, STATE_NAMES, measureLabel, polyLabel, TEXT_LH, newId, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
+import { FILL_KEY, MEASURE_KEY, QUOTE_KEY, WEIGHT_KEY } from "./annots";
+import { MID_WEIGHT, STATE_NAMES, hexOf, isMarkup, replaceCaretAt, measureLabel, polyLabel, TEXT_LH, newId, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 import { removePageText } from "./unprint";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
 
 export type FontPair = { arabic: Uint8Array; latin: Uint8Array };
 /** The default fonts, plus the extra faces text boxes ask for (a missing one falls back to the default). */
 export type EditorFonts = FontPair & { faces?: Partial<Record<FaceKey, FontPair>> };
-export type WriteOpts = { flatten: boolean };
+/** `colorNames`: what each colour means ("#rrggbb" → "Dialogue"), written as the comment's subject (/Subj). */
+export type WriteOpts = { flatten: boolean; colorNames?: Record<string, string> };
 
 const f = (n: number) => (Math.round(n * 100) / 100).toString();
 const col = ([r, g, b]: Rgb) => `${f(r)} ${f(g)} ${f(b)}`;
@@ -121,7 +123,12 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
       return {
         subtype: { highlight: "Highlight", underline: "Underline", strike: "StrikeOut", squiggly: "Squiggly" }[m.kind],
         ap: { bbox, content, resources: m.kind === "highlight" ? { ExtGState: { GS0: { BM: "Multiply", ca: 1 } } } : undefined },
-        entries: { QuadPoints: quads, ...(m.text ? { Contents: PDFHexString.fromText(m.text) } : {}), ...(m.weight && m.weight !== MID_WEIGHT ? { [WEIGHT_KEY]: m.weight } : {}) },
+        // The comment is what other readers show in the markup's pop-up; without one, the marked words.
+        entries: {
+          QuadPoints: quads,
+          ...(m.comment ? { Contents: PDFHexString.fromText(m.comment), ...(m.text ? { [QUOTE_KEY]: PDFHexString.fromText(m.text) } : {}) } : m.text ? { Contents: PDFHexString.fromText(m.text) } : {}),
+          ...(m.weight && m.weight !== MID_WEIGHT ? { [WEIGHT_KEY]: m.weight } : {}),
+        },
       };
     }
     case "ink": {
@@ -562,13 +569,28 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       NM: PDFString.of(m.id),
       M: PDFString.fromDate(new Date()),
       ...("color" in m ? { C: [...m.color] } : {}),
+      ...("color" in m && opts.colorNames?.[hexOf(m.color)] ? { Subj: PDFHexString.fromText(opts.colorNames[hexOf(m.color)]) } : {}),
       AP: { N: form },
       ...(entries as object),
       ...(m.kind === "note" && m.file ? { FS: fileSpec(m.file.name, m.file.bytes) } : {}),
     } as never);
     const ref = ctx.register(annot);
     page.node.addAnnot(ref);
-    if (m.kind === "note") {
+    if (m.kind === "strike" && m.replace !== undefined && !opts.flatten && !underText.has(m.id)) {
+      // Replace text, as Acrobat writes it: a caret holding the new words, and the strike-out
+      // grouped under it (/IRT to the caret, /RT /Group), so other readers show one comment.
+      const [a, tip, b] = caretPts(replaceCaretAt(m), Math.max(5, Math.min(9, m.rects[m.rects.length - 1].h * 0.6)));
+      const caretAp = ctx.register(
+        ctx.stream(`${col(m.color)} RG 1.2 w 1 J 1 j ${f(a[0])} ${f(a[1])} m ${f(tip[0])} ${f(tip[1])} l ${f(b[0])} ${f(b[1])} l S`, { Type: "XObject", Subtype: "Form", BBox: [a[0] - 1, a[1] - 1, b[0] + 1, tip[1] + 1], Resources: ctx.obj({}) }),
+      );
+      const caret = ctx.register(
+        ctx.obj({ Type: "Annot", Subtype: "Caret", Rect: [a[0] - 1, a[1] - 1, b[0] + 1, tip[1] + 1], F: 4, NM: PDFString.of(newId()), M: PDFString.fromDate(new Date()), C: [...m.color], AP: { N: caretAp }, RD: [0, 0, 0, 0], Contents: PDFHexString.fromText(m.replace) } as never),
+      );
+      page.node.addAnnot(caret);
+      (annot as unknown as PDFDict).set(PDFName.of("IRT"), caret);
+      (annot as unknown as PDFDict).set(PDFName.of("RT"), PDFName.of("Group"));
+    }
+    if (m.kind === "note" || isMarkup(m)) {
       // Replies and the review state are notes "in reply to" this one, as Acrobat writes them.
       const thread = (extra: Record<string, unknown>) =>
         page.node.addAnnot(ctx.register(ctx.obj({ Type: "Annot", Subtype: "Text", Rect: ap.bbox, IRT: ref, NM: PDFString.of(newId()), Name: "Comment", Open: false, ...extra } as never)));
