@@ -40,6 +40,7 @@ export function readerShortcuts(t: Strings): ShortcutSection[] {
       title: t.kbdGroupFile,
       rows: [
         [[`${m} O`], t.kbdOpen],
+        [[`${m} V`], t.kbdPastePath],
         [[`${m} Tab`, `${m} ⇧ Tab`], t.kbdTabs],
         [[`${m} W`], t.kbdCloseTab],
         [[`${m} D`], t.kbdBookmark],
@@ -60,6 +61,7 @@ export function editorShortcuts(t: Strings, tools: [string, string][]): Shortcut
       title: t.kbdGroupEdit,
       rows: [
         [[`${m} S`], t.kbdSave],
+        [[`${m} F`, `${m} H`], t.kbdFindReplace],
         [[`${m} Z`, `${m} ⇧ Z`], t.kbdUndo],
         [[`${m} C`, `${m} V`], t.kbdCopyMark],
         [[`${m} D`], t.kbdDuplicate],

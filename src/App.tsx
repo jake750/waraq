@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pastedPaths } from "./files/pasted";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { dict, dirFor, LangContext, type Lang, type Strings } from "./i18n";
 import { loadLang, loadMotion, loadTextScale, loadTheme, resolveTheme, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
@@ -59,7 +60,7 @@ const EditorScreen = lazy(() => import("./editor/EditorScreen"));
 const ToolsScreen = lazy(() => import("./tools/ToolsScreen"));
 
 // id: one per open, so reopening the same file gets a fresh reader (no stale search text).
-type OpenDoc = { id: number; ref: DocRef; key: string; name: string; doc: PDFDocumentProxy; initialPage: number };
+type OpenDoc = { id: number; ref: DocRef; key: string; name: string; doc: PDFDocumentProxy; initialPage: number; locked?: boolean };
 
 export function errorText(t: Strings, code: PdfErrorCode): string {
   const map: Record<PdfErrorCode, keyof Strings["errors"]> = {
@@ -227,7 +228,7 @@ export default function App() {
           doc.loadingTask.destroy().catch(() => {});
           return;
         }
-        openRef.current = { id: seq, ref, key: docKey(ref), name, doc, initialPage };
+        openRef.current = { id: seq, ref, key: docKey(ref), name, doc, initialPage, locked: !!password };
         setOpen(openRef.current);
         if (!temp) setTabs((ts) => addTab(ts, { key: docKey(ref), ref, name }, docKey(ref)));
         setLocked(null);
@@ -262,7 +263,12 @@ export default function App() {
           setLocked((l) => ({ ref, wrong: code === "wrong-password", tries: (l?.tries ?? 0) + 1 }));
           return;
         }
-        if (code === "file-missing") await recentStore.remove(docKey(ref)).then(refreshRecent, () => {});
+        if (code === "file-missing") {
+          // A file that moved leaves Recent; Undo puts it back (a drive that comes back later).
+          const gone = (await recentStore.list().catch(() => [])).find((i) => i.key === docKey(ref));
+          await recentStore.remove(docKey(ref)).then(refreshRecent, () => {});
+          if (gone) return showToast(`${errorText(t, code)} ${t.recentGone}`, () => recentStore.restore(gone).then(refreshRecent, () => {}), "error");
+        }
         showToast(errorText(t, code));
       } finally {
         setOpening((o) => (o === seq ? null : o));
@@ -318,6 +324,22 @@ export default function App() {
   );
 
   // Browser preview only: window.__waraqQueue(["/fixtures/office/sample.docx"]) queues dev files,
+  // Ctrl+V of copied file paths opens them (or queues them on the Convert screen), as a drop would.
+  useEffect(() => {
+    if (isAndroid() || route === "editor") return;
+    const on = (e: ClipboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return;
+      const paths = pastedPaths(e.clipboardData?.getData("text/plain") ?? "");
+      if (!paths.length) return;
+      e.preventDefault();
+      handleFiles(
+        paths.map((path) => ({ kind: "path", path })),
+        route === "convert",
+      );
+    };
+    window.addEventListener("paste", on);
+    return () => window.removeEventListener("paste", on);
+  }, [route, handleFiles]);
   // A tool's finished PDF opens here, in the reader ("Open in Waraq" in its results).
   useEffect(() => {
     const on = (e: Event) => openDocument((e as CustomEvent<DocRef>).detail);
@@ -611,6 +633,7 @@ export default function App() {
             docKey={open.key}
             name={open.name}
             initialPage={open.initialPage}
+            locked={open.locked}
             onPageChange={(page) => onPageChange(open.key, page)}
             onClose={onClose}
             tabs={

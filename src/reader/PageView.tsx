@@ -1,4 +1,5 @@
 import { pageCanvas } from "../pdf/pageCanvas";
+import { useT } from "../i18n";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PageCache, pageKey } from "./pageCache";
 import { buildStructTree, type StructNode } from "./structTree";
@@ -97,6 +98,9 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   const structRef = useRef<HTMLDivElement>(null);
   const hlRef = useRef<HTMLDivElement>(null);
   const [vp, setVp] = useState<Viewport | null>(null);
+  // A page pdf.js could not draw says so, instead of staying blank.
+  const [failed, setFailed] = useState(false);
+  const t = useT();
   const [links, setLinks] = useState<PageLink[]>([]);
   // The sticky note whose text is open (its index in `links`).
   const [openNote, setOpenNote] = useState<number | null>(null);
@@ -362,8 +366,9 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
         });
         try {
           await task.promise;
-        } catch {
-          return; // cancelled
+        } catch (e) {
+          if (!cancelled && (e as { name?: string } | null)?.name !== "RenderingCancelledException") setFailed(true);
+          return; // cancelled, or broken
         }
         if (cancelled) return;
         if (night) {
@@ -373,6 +378,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
         }
       }
       finish();
+      setFailed(false);
       // A new page tone fades in over the old one instead of snapping (zoom re-renders just swap).
       // The first picture of a page fades in; a zoom or re-render swaps in place, without a blink.
       if (!showing.current && !cached) canvas.classList.add("first-in");
@@ -470,6 +476,11 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       <div ref={textRef} className="textLayer" />
       <div ref={structRef} className="struct-host" />
       {marked && <span className="page-ribbon" aria-hidden />}
+      {failed && (
+        <p className="page-failed" role="status">
+          {t.pageFailed}
+        </p>
+      )}
       {vp && links.length > 0 && (
         <div className="link-layer">
           {links.map((l, i) => {

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { isMac } from "../platform";
 import { onRovingFocus, onRovingKey } from "../ui/roving";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { PDFDocument } from "pdf-lib";
@@ -72,7 +73,7 @@ import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
 import { COLORS, MID_WEIGHT, css, hexOf, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
 import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
-import { listFields, fillFields, type Field, type FieldValue } from "./forms";
+import { clearedValues, listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { runCalcs } from "./calc";
 import { MEMORY_KEY, quickFill, remember, type FormMemory } from "./formMemory";
 import { writeMarks } from "./write";
@@ -123,7 +124,7 @@ function takeParsed(src: EditSource): PDFDocument | undefined {
 type Props = {
   src: EditSource;
   onClose(): void;
-  onToast(msg: string): void;
+  onToast(msg: string, undo?: () => void): void;
   /** Set by the editor: the app calls it before going elsewhere (the sidebar, a dropped file). */
   leaveGuard?: RefObject<((go: () => void) => void) | null>;
 };
@@ -677,7 +678,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   // Keyboard: undo/redo, delete, escape, nudge.
   // `blocked`: a dialog (save, leave, signature) or a save in progress owns the keyboard.
-  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage(), goPage: (d: 1 | -1) => scrollToPage(Math.min(Math.max(0, currentPage() + d), sizes.length - 1)) });
+  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage(), findReplace: () => {
+      pickTool("retext");
+      // The box appears with the tool: focus it on the next frame.
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".ed-replace input")?.focus());
+    }, goPage: (d: 1 | -1) => scrollToPage(Math.min(Math.max(0, currentPage() + d), sizes.length - 1)) });
   const keys = useRef(keyState());
   keys.current = keyState();
   useEffect(() => {
@@ -690,6 +695,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       if (mod && e.code === "KeyS") {
         e.preventDefault();
         keys.current.askSave();
+      } else if (mod && (e.code === "KeyF" || e.code === "KeyH")) {
+        // Find and replace (the "Change text" tool), as in any editor.
+        e.preventDefault();
+        keys.current.findReplace();
       } else if (mod && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0")) {
         // Zoom as in the reader: Ctrl + / − and Ctrl 0 back to the width of the window.
         e.preventDefault();
@@ -987,7 +996,14 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
               <ClipboardList size={ICON.md} />
             </button>
           )}
-          <button className="btn btn-primary btn-sm" onClick={() => setSaveAsk(true)} disabled={!dirty || busy}>
+          <button
+            className="btn btn-primary btn-sm"
+            onClick={() => setSaveAsk(true)}
+            disabled={!dirty || busy}
+            // A disabled Save says why, rather than nothing.
+            title={busy ? t.preparing : !dirty ? t.edNothingToSave : `${isMac() ? "⌘" : "Ctrl+"}S`}
+            aria-keyshortcuts={isMac() ? "Meta+S" : "Control+S"}
+          >
             {t.edSave}
           </button>
         </div>
@@ -1336,6 +1352,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             values={values}
             focus={focusField}
             onChange={(name, v) => setValues((old) => ({ ...old, [name]: v }))}
+            onClearAll={() => {
+              const before = values;
+              setValues((old) => ({ ...old, ...clearedValues(fields) }));
+              onToast(t.edFormsCleared, () => setValues(before));
+            }}
             onPage={(page) => {
               const el = scroller.current;
               if (!el) return;

@@ -121,3 +121,20 @@ test("addMany and updateMany are single undo steps", () => {
   expect(historyReduce(h, { type: "undo" }).present.map((m) => (m as Extract<Mark, { kind: "ink" }>).width)).toEqual([2, 2]);
   expect(historyReduce(h, { type: "addMany", marks: [] })).toBe(h);
 });
+
+test("the marks list counts kinds and finds marks by their words", async () => {
+  const { kindCounts, listMarks } = await import("../../src/editor/MarksPanel");
+  const { dict } = await import("../../src/i18n");
+  const t = dict.en;
+  const marks = [
+    { id: "a", page: 2, kind: "note" as const, at: [0, 0] as [number, number], text: "check the total", color: [1, 1, 0] as [number, number, number] },
+    { id: "b", page: 0, kind: "note" as const, at: [0, 0] as [number, number], text: "سطر ناقص", color: [1, 1, 0] as [number, number, number] },
+    { id: "c", page: 1, kind: "highlight" as const, rects: [], text: "Total due", color: [1, 1, 0] as [number, number, number] },
+  ];
+  expect(kindCounts(t, marks as never)).toEqual([
+    [t.edKinds.note, 2],
+    [t.edKinds.highlight, 1],
+  ]);
+  expect(listMarks(t, marks as never, null, "page", "total").map((m) => m.id)).toEqual(["c", "a"]);
+  expect(listMarks(t, marks as never, t.edKinds.note, "page", "").map((m) => m.id)).toEqual(["b", "a"]);
+});

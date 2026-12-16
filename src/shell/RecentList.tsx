@@ -147,8 +147,12 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
           }}
           placeholder={t.recentFilter}
           aria-label={t.recentFilter}
+          aria-describedby="recent-count"
           dir="auto"
         />
+        <span className="sr-only" role="status" id="recent-count">
+          {query.trim() ? t.commentsShown(shown.length, items.length) : ""}
+        </span>
         {query && (
           <button type="button" className="field-clear" onClick={() => setQuery("")} aria-label={t.clear} title={t.clear}>
             <X size={ICON.sm} />

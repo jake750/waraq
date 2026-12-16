@@ -1173,9 +1173,15 @@ canvas.sepia-fallback {
 }
 .bm-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-1);
   border-radius: var(--r-sm);
+}
+/* Renaming: the name's box takes a line of its own under the page. */
+.bm-list .bm-rename {
+  flex: 1 1 100%;
+  margin: 0 var(--sp-2) var(--sp-2);
 }
 .bm-list li.current {
   background: var(--accent-soft);
@@ -1753,4 +1759,36 @@ canvas.sepia-fallback {
 .outline-tools .link-btn {
   margin-inline-start: auto;
   white-space: nowrap;
+}
+
+/* Comments: a search box and the authors as chips, over the list. */
+.cm-filter {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+}
+.cm-filter .recent-filter {
+  margin: 0;
+}
+
+.doc-info-acts {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--sp-2) var(--sp-3) 0;
+}
+
+/* A page pdf.js could not draw: a quiet line in its middle, not a blank sheet. */
+.page-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: var(--sp-4);
+  color: var(--page-ink-2);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.page.night .page-failed {
+  color: var(--page-ink-2-night);
 }

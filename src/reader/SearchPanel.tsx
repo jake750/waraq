@@ -27,9 +27,11 @@ type Props = {
   focusToken: number;
   onChange(patch: Partial<SearchState>): void;
   onPick(index: number): void;
+  /** False in a password-protected file: its searches are not remembered. */
+  keepHistory?: boolean;
 };
 
-export default function SearchPanel({ state, layouts, focusToken, onChange, onPick }: Props) {
+export default function SearchPanel({ state, layouts, focusToken, onChange, onPick, keepHistory = true }: Props) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -48,7 +50,7 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
   const [history, setHistory] = useState(loadSearchHistory);
   const remember = () => {
     const q = state.query.trim();
-    if (!q || !state.results.length) return;
+    if (!q || !state.results.length || !keepHistory) return;
     const next = pushRecent(history, q, SEARCH_HISTORY_MAX);
     setHistory(next);
     saveSearchHistory(next);

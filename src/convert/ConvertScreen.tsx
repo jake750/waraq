@@ -5,7 +5,7 @@ import { isAndroid, isMac } from "../platform";
 import { pickFiles } from "../files/docRef";
 import { TARGET_MIME as MIME, targetsFor, type Target } from "./formats";
 import { officeCancel, openOutput, pickFolder, revealOutput, shareOutput } from "./native";
-import { finished as isFinished, type Job, type Saved } from "./queue";
+import { finished as isFinished, sharedFolder, type Job, type Saved } from "./queue";
 import { skippedText, type ConvertApi } from "./useConvert";
 import OfficePromptDialog from "./OfficePrompt";
 import Presence, { EXIT_MS } from "../ui/Presence";
@@ -29,6 +29,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
   const platform = android ? "android" : "desktop";
   const { queue } = api;
   const waiting = queue.jobs.filter((j) => j.state === "queued");
+  const doneOutputs = queue.jobs.flatMap((j) => (j.state === "done" && j.output && !j.output.uri ? [j.output] : []));
   const busy = queue.running || queue.jobs.some((j) => j.state === "running");
   // A long batch shouldn't stop because the screen went dark.
   useWakeLock(busy);
@@ -164,6 +165,13 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
             </ul>
 
             <div className="convert-actions">
+              {/* Several results in one folder: one button shows them all there (PC). */}
+              {!isAndroid() && doneOutputs.length >= 2 && sharedFolder(doneOutputs.map((o) => o.path)) && (
+                <button className="btn btn-ghost" onClick={() => revealOutput(doneOutputs[0]).catch(() => onToast(t.actionFailed))}>
+                  <FolderOpen size={ICON.sm} />
+                  {t.showAllInFolder}
+                </button>
+              )}
               {failed.length >= 2 && !busy && (
                 <button className="btn btn-ghost" onClick={() => failed.forEach((j) => api.dispatch({ type: "retry", id: j.id }))}>
                   <RotateCcw size={ICON.sm} />
@@ -246,7 +254,17 @@ function JobRow({
             ? t.jobCancelled
             : t.convertErrors[job.error ?? "engine-failed"];
   return (
-    <li className={`job job-${job.state}${removing ? " removing" : ""}`}>
+    <li
+      className={`job job-${job.state}${removing ? " removing" : ""}`}
+      // Delete, with focus anywhere in the row (its format, its buttons), takes the file off the list.
+      onKeyDown={(e) => {
+        if (e.key !== "Delete" || job.state === "running" || removing || (e.target as HTMLElement).closest("input, textarea")) return;
+        e.preventDefault();
+        const row = e.currentTarget;
+        (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>("select, button")?.focus();
+        removeRow();
+      }}
+    >
       <span className="job-icon" aria-hidden>
         {job.state === "done" ? <Check size={ICON.md} /> : job.state === "error" ? <AlertCircle size={ICON.md} /> : isImage ? <ImageIcon size={ICON.md} /> : <FileText size={ICON.md} />}
       </span>

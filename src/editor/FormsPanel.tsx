@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Download, Upload, UserPen } from "lucide-react";
+import { Download, Eraser, Upload, UserPen } from "lucide-react";
 import { ICON } from "../shell/icons";
 import { useT } from "../i18n";
 import type { Field, FieldValue } from "./forms";
@@ -20,10 +20,12 @@ type Props = {
   memory?: FormMemory;
   onQuickFill?(): void;
   onForget?(): void;
+  /** Empties every field (the editor offers Undo). */
+  onClearAll?(): void;
 };
 
 /** Every fillable field of the PDF, in a side panel (a bottom sheet on phones). */
-export default function FormsPanel({ fields, values, onChange, onPage, onClose, focus, onExport, onImport, memory = {}, onQuickFill, onForget }: Props) {
+export default function FormsPanel({ fields, values, onChange, onPage, onClose, focus, onExport, onImport, memory = {}, onQuickFill, onForget, onClearAll }: Props) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
   const importFile = async (f: File | undefined) => f && onImport?.(await f.text());
@@ -44,6 +46,11 @@ export default function FormsPanel({ fields, values, onChange, onPage, onClose, 
           {onQuickFill && (
             <button className="icon-btn" onClick={onQuickFill} disabled={!Object.keys(memory).length} title={t.edFormsQuickFill} aria-label={t.edFormsQuickFill}>
               <UserPen size={ICON.sm} />
+            </button>
+          )}
+          {onClearAll && (
+            <button className="icon-btn" onClick={onClearAll} title={t.edFormsClear} aria-label={t.edFormsClear}>
+              <Eraser size={ICON.sm} />
             </button>
           )}
           {onImport && (

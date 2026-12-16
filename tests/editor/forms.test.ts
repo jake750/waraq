@@ -104,3 +104,11 @@ test("standard calculate and format scripts are read from the fields, and a read
   const out = await fillFields(bytes, { qty: "3", price: "2.5", total: "7.50" }, fonts, { flatten: false });
   expect((await PDFDocument.load(out)).getForm().getTextField("total").getText()).toBe("7.50");
 });
+
+test("emptying a form leaves read-only and calculated fields alone", async () => {
+  const { clearedValues } = await import("../../src/editor/forms");
+  const f = (name: string, kind: "text" | "check" | "list" | "radio", extra = {}) => ({ name, kind, value: "x", page: 0, rect: { x: 0, y: 0, w: 1, h: 1 }, readOnly: false, ...extra });
+  expect(
+    clearedValues([f("a", "text"), f("b", "check"), f("c", "list"), f("d", "radio"), f("e", "text", { readOnly: true }), f("g", "text", { calc: { op: "sum", of: ["a"] } })] as never),
+  ).toEqual({ a: "", b: false, c: [], d: "" });
+});

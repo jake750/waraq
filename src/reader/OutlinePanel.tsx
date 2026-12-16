@@ -106,8 +106,14 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
             }}
             placeholder={t.outlineFilter}
             aria-label={t.outlineFilter}
+            aria-describedby="outline-count"
             dir="auto"
           />
+        )}
+        {long && (
+          <span className="sr-only" role="status" id="outline-count">
+            {query.trim() ? t.commentsShown(shown.length, items.length) : ""}
+          </span>
         )}
         {nested && !query && (
           <button type="button" className="link-btn" aria-pressed={topOnly} onClick={() => setTopOnly((v) => !v)}>

@@ -139,3 +139,12 @@ test("the skipped-files message names one file or counts several", async () => {
   expect(skippedText(en, [{ name: "a.exe", unknown: true }])).toContain("a.exe");
   expect(skippedText(en, [{ name: "a.exe", unknown: true }, { name: "b.xyz", unknown: true }])).toMatch(/2/);
 });
+
+import { sharedFolder } from "../../src/convert/queue";
+
+test("results in one folder share it; different folders don't", () => {
+  expect(sharedFolder(["C:\\out\\a.pdf", "C:\\out\\b.pdf"])).toBe("C:\\out");
+  expect(sharedFolder(["/home/me/a.pdf", "/home/me/b.docx"])).toBe("/home/me");
+  expect(sharedFolder(["C:\\out\\a.pdf", "C:\\other\\b.pdf"])).toBeNull();
+  expect(sharedFolder([])).toBeNull();
+});

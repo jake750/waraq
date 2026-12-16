@@ -20,3 +20,22 @@ test("names common paper sizes", () => {
   expect(paperLabel(792, 612)).toBe("Letter · 279 × 216 mm");
   expect(paperLabel(500, 500)).toBe("176 × 176 mm");
 });
+
+import { infoText, readingMinutes, restrictions } from "../../src/reader/docInfo";
+
+test("reading time is whole minutes, at least one", () => {
+  expect(readingMinutes(0)).toBe(0);
+  expect(readingMinutes(30)).toBe(1);
+  expect(readingMinutes(1000)).toBe(5);
+});
+
+test("restrictions are the flags not allowed", () => {
+  expect(restrictions(null)).toEqual([]);
+  expect(restrictions([4, 8, 16, 32])).toEqual([]);
+  expect(restrictions([16, 32])).toEqual(["print", "edit"]);
+  expect(restrictions([])).toEqual(["print", "edit", "copy", "comment"]);
+});
+
+test("info rows copy as lines", () => {
+  expect(infoText([["Pages", "12"], ["Title", "كتاب"]])).toBe("Pages: 12\nTitle: كتاب");
+});

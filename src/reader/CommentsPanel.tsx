@@ -1,7 +1,12 @@
-import { ChevronDown, ChevronUp, MessageSquare, PenLine } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, ClipboardCopy, MessageSquare, PenLine, Search } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import { ICON } from "../shell/icons";
-import { commentCount, type Comment, type CommentKind } from "./comments";
+import { onRovingKey } from "../ui/roving";
+import { commentAuthors, commentCount, commentsText, filterComments, type Comment, type CommentKind } from "./comments";
+
+/** A search box shows once there are this many comments. */
+const SEARCH_FROM = 8;
 
 export type CommentsState = { list: Comment[]; done: number; total: number };
 
@@ -14,6 +19,8 @@ type Props = {
   onEdit?(page: number): void;
   /** The page on screen (1-based): the editor opens here when nothing is picked. */
   current: number;
+  /** Copies the shown comments as text. */
+  onCopy?(text: string): void;
 };
 
 export function commentKindLabel(t: Strings, k: CommentKind): string {
@@ -74,9 +81,20 @@ function Item({ c, t, reply }: { c: Comment; t: Strings; reply?: boolean }) {
 }
 
 /** The comments already in the file, in page order: pick one to go to it on its page. */
-export default function CommentsPanel({ state, selected, onPick, onEdit, current }: Props) {
+export default function CommentsPanel({ state, selected, onPick, onEdit, current, onCopy }: Props) {
   const t = useT();
-  const list = state?.list ?? [];
+  const all = state?.list ?? [];
+  // One author's comments, or the ones that say something: the list and the steps follow.
+  const [author, setAuthor] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const authors = commentAuthors(all);
+  const list = filterComments(all, author && authors.includes(author) ? author : null, query);
+  const filtered = list.length !== all.length;
+  // The picked comment stays in sight in the list (it may have been picked on the page).
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   const scanning = state && state.done < state.total;
   const pickedPage = list.find((c) => c.id === selected)?.page ?? current;
   const step = (dir: 1 | -1) => {
@@ -86,9 +104,20 @@ export default function CommentsPanel({ state, selected, onPick, onEdit, current
   return (
     <div className="cm-panel">
       <div className="cm-bar">
-        <span className="cm-count" role="status">
-          {scanning ? t.commentsScanning(state.done, state.total) : list.length ? t.commentsCount(commentCount(list)) : ""}
+        <span className="cm-count" role="status" id="cm-count">
+          {scanning ? t.commentsScanning(state.done, state.total) : filtered ? t.commentsShown(list.length, all.length) : list.length ? t.commentsCount(commentCount(list)) : ""}
         </span>
+        {onCopy && list.length > 0 && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => onCopy(commentsText(list, (c) => [t.edPage(c.page), commentKindLabel(t, c.kind), c.author].filter(Boolean).join(" · ")))}
+            aria-label={t.commentsCopy}
+            title={t.commentsCopy}
+          >
+            <ClipboardCopy size={ICON.sm} />
+          </button>
+        )}
         <button type="button" className="icon-btn" onClick={() => step(-1)} disabled={!list.length} aria-label={t.commentsPrev} title={t.commentsPrev}>
           <ChevronUp size={ICON.sm} />
         </button>
@@ -96,8 +125,30 @@ export default function CommentsPanel({ state, selected, onPick, onEdit, current
           <ChevronDown size={ICON.sm} />
         </button>
       </div>
+      {(authors.length > 1 || all.length >= SEARCH_FROM) && (
+        <div className="cm-filter">
+          {all.length >= SEARCH_FROM && (
+            <label className="recent-filter">
+              <Search size={ICON.sm} aria-hidden />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.commentsSearch} aria-label={t.commentsSearch} aria-describedby="cm-count" dir="auto" />
+            </label>
+          )}
+          {authors.length > 1 && (
+            <div className="chips" role="group" aria-label={t.commentsBy}>
+              <button type="button" className="chip" aria-pressed={!author} onClick={() => setAuthor(null)}>
+                {t.commentsAll}
+              </button>
+              {authors.map((a) => (
+                <button key={a} type="button" className="chip" aria-pressed={author === a} onClick={() => setAuthor(author === a ? null : a)} dir="auto">
+                  {a}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {list.length ? (
-        <ul className="cm-list">
+        <ul className="cm-list" ref={listRef} onKeyDown={onRovingKey}>
           {list.map((c) => (
             <li key={c.id} className={c.id === selected ? "current" : undefined}>
               <button type="button" className="cm-go" onClick={() => onPick(c)} aria-current={c.id === selected ? "true" : undefined}>
@@ -121,7 +172,7 @@ export default function CommentsPanel({ state, selected, onPick, onEdit, current
         !scanning && (
           <p className="bm-empty">
             <MessageSquare size={ICON.lg} aria-hidden />
-            {t.commentsEmpty}
+            {filtered ? t.searchNone : t.commentsEmpty}
           </p>
         )
       )}

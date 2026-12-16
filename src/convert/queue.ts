@@ -138,3 +138,9 @@ export function reduce(q: Queue, a: Action): Queue {
     }
   }
 }
+
+/** The folder that holds every one of these saved files, or null when they are in different ones. */
+export function sharedFolder(paths: string[]): string | null {
+  const dirs = paths.map((p) => p.replace(/[\\/][^\\/]*$/, ""));
+  return dirs.length > 0 && dirs.every((d) => d === dirs[0]) && dirs[0] !== "" ? dirs[0] : null;
+}

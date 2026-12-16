@@ -261,3 +261,13 @@ export async function fillFields(
   }
   return pdf.save({ updateFieldAppearances: false });
 }
+
+/** Every field that can be changed, emptied: unticked, nothing chosen, no text (calculated ones left alone). */
+export function clearedValues(fields: Field[]): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {};
+  for (const f of fields) {
+    if (f.readOnly || f.calc) continue;
+    out[f.name] = f.kind === "check" ? false : f.kind === "list" ? [] : "";
+  }
+  return out;
+}

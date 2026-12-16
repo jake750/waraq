@@ -2,6 +2,7 @@
 // the other markups and drawings, with their text, author, date, replies and (for a highlight or
 // other text markup) the words they mark. Read through pdf.js, so the reader needs no pdf-lib.
 
+import { matchWords } from "../text/fold";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { pdfDate } from "../text/pdfDate";
 import { pageLayout, type PageLayout } from "../text/search";
@@ -176,4 +177,29 @@ export async function hasComments(doc: PDFDocumentProxy, maxPages = 400): Promis
     if (annots.some((a) => a.subtype && a.subtype in KINDS)) return true;
   }
   return false;
+}
+
+/** The people who wrote the comments (top level), each once, in the order they first appear. */
+export function commentAuthors(list: Comment[]): string[] {
+  return [...new Set(list.map((c) => c.author.trim()).filter(Boolean))];
+}
+
+/** The comments by one author (null: all) whose words, quote, author or replies match `query` (forgiving). */
+export function filterComments(list: Comment[], author: string | null, query: string): Comment[] {
+  const words = (c: Comment): string => [c.text, c.quote ?? "", c.author, ...c.replies.map(words)].join(" ");
+  return list.filter((c) => (!author || c.author.trim() === author) && (!query.trim() || matchWords(query, words(c))));
+}
+
+/**
+ * The comments as plain text, one block each: "Page 3 · Highlight · Ali", the quoted words,
+ * the comment, then its replies indented. `head(c)` gives the first line (it knows the language).
+ */
+export function commentsText(list: Comment[], head: (c: Comment) => string): string {
+  const block = (c: Comment, indent: string): string[] => [
+    indent + head(c),
+    ...(c.quote ? [`${indent}“${c.quote}”`] : []),
+    ...(c.text ? c.text.split("\n").map((l) => indent + l) : []),
+    ...c.replies.flatMap((r) => block(r, indent + "    ")),
+  ];
+  return list.map((c) => block(c, "").join("\n")).join("\n\n");
 }

@@ -1016,3 +1016,7 @@
   background: var(--accent-soft);
   border-radius: var(--r-pill);
 }
+
+.ed-marks-search {
+  margin: 0 0 var(--sp-2);
+}

@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { copyText } from "../ui/clipboard";
 import { plainNotes } from "../update/notes";
 import { CREDITS } from "./credits";
 import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
 import { BACK_DIALOG, useBack } from "./back";
-import { resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
+import { clearSearchHistory, loadSearchHistory, resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
 import ShortcutsDialog, { readerShortcuts } from "./Shortcuts";
 import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
@@ -74,7 +75,7 @@ function UpdateSection({ u }: { u: Updates }) {
             {u.version && (
               <button
                 className="icon-btn icon-btn-sm"
-                onClick={() => navigator.clipboard?.writeText(`Waraq ${u.version}${COMMIT ? ` (${COMMIT})` : ""}`).then(() => setCopied(true), () => {})}
+                onClick={() => copyText(`Waraq ${u.version}${COMMIT ? ` (${COMMIT})` : ""}`).then(() => setCopied(true), () => {})}
                 title={copied ? t.copied : t.copyVersion}
                 aria-label={copied ? t.copied : t.copyVersion}
               >
@@ -198,6 +199,8 @@ function Prefs({
 }: Pick<Props, "theme" | "onTheme" | "updates" | "office" | "onGetOffice" | "display" | "onDisplay" | "onClearRecent"> & { onShowKeys?(): void }) {
   const t = useT();
   const { lang, setLang } = useLang();
+  // Past searches live on this device only; one button forgets them.
+  const [searches, setSearches] = useState(() => loadSearchHistory().length);
   const langs: [Lang, string][] = [
     ["en", t.langEnglish],
     ["ar", t.langArabic],
@@ -267,7 +270,7 @@ function Prefs({
           </button>
         )}
       </div>
-      {(onShowKeys || onClearRecent) && (
+      {(onShowKeys || onClearRecent || searches > 0) && (
         <div className="pref">
           <span className="field-label">{t.settingsMore}</span>
           <div className="pref-actions">
@@ -281,6 +284,18 @@ function Prefs({
               <button className="btn btn-ghost btn-sm" onClick={onClearRecent}>
                 <Trash2 size={ICON.sm} />
                 {t.clearRecent}
+              </button>
+            )}
+            {searches > 0 && (
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  clearSearchHistory();
+                  setSearches(0);
+                }}
+              >
+                <Trash2 size={ICON.sm} />
+                {t.clearSearches}
               </button>
             )}
           </div>

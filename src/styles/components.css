@@ -793,6 +793,17 @@ svg.lucide {
   border-color: var(--stroke-strong);
   background: var(--surface-2);
 }
+/* A chip that filters: on when pressed. */
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1-5);
+}
 .link-btn {
   padding: 0;
   border: 0;

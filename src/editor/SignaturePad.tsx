@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ImageUp, X } from "lucide-react";
+import { UndoStack } from "./undoStack";
+import { ImageUp, Undo2, X } from "lucide-react";
 import { useT } from "../i18n";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { appKV } from "../files/kv";
@@ -202,9 +203,22 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
     ctx.stroke();
   };
 
+  // Undo takes back the last stroke; the pad is empty again once nothing is left to take back.
+  const history = useRef(new UndoStack<ImageData>());
+  const [undoable, setUndoable] = useState(0);
+  const undo = () => {
+    const before = history.current.pop();
+    if (!before) return;
+    canvas.current!.getContext("2d")!.putImageData(before, 0, 0);
+    setUndoable(history.current.size);
+    if (!history.current.size) setEmpty(true);
+  };
+
   // The ink fades out before the pad is wiped, so clearing reads as an action, not a glitch.
   const clear = () => {
     const c = canvas.current!;
+    history.current.clear();
+    setUndoable(0);
     setEmpty(true);
     c.classList.add("clearing");
     setTimeout(() => {
@@ -233,7 +247,13 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
   return (
     <>
       <div className="scrim" onClick={onCancel} />
-      <div className="dialog sig-dialog" role="dialog" aria-modal="true" aria-labelledby="sig-title" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
+      <div className="dialog sig-dialog" role="dialog" aria-modal="true" aria-labelledby="sig-title" onKeyDown={(e) => {
+          if (e.key === "Escape") onCancel();
+          else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && mode === "draw" && !(e.target as HTMLElement).closest("input")) {
+            e.preventDefault();
+            undo();
+          }
+        }}>
         <h2 id="sig-title">{kind === "initials" ? t.edInitialsTitle : t.edSignTitle}</h2>
         {saved.length > 0 && (
           <div className="sig-saved">
@@ -294,6 +314,9 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
             const at = pos(e);
             stroke.current = [at];
             const ctx = canvas.current!.getContext("2d")!;
+            // The pad as it was, for Undo.
+            history.current.push(ctx.getImageData(0, 0, canvas.current!.width, canvas.current!.height));
+            setUndoable(history.current.size);
             ctx.beginPath();
             ctx.arc(at[0], at[1], 1.3, 0, Math.PI * 2);
             ctx.fillStyle = INKS[ink];
@@ -327,6 +350,11 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
           <span>{t.edSignKeep}</span>
         </label>
         <div className="dialog-actions">
+          {mode === "draw" && (
+            <button className="icon-btn" onClick={undo} disabled={!undoable} aria-label={t.edUndo} title={t.edUndo} aria-keyshortcuts="Control+Z">
+              <Undo2 size={ICON.md} className="flip-rtl" />
+            </button>
+          )}
           <button className="btn btn-ghost" onClick={() => (mode === "draw" ? clear() : mode === "type" ? setTyped("") : (setPhotoUrl(null), (photoSrc.current = null)))} disabled={blank}>
             {t.edSignClear}
           </button>

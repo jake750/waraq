@@ -113,3 +113,16 @@ describe("split by contents and by size", async () => {
     expect(b).toBeGreaterThan(a);
   });
 });
+
+test("merge notes a file that is already in the list", async () => {
+  const { repeatsEarlier } = await import("../../src/tools/pages");
+  const keys = ["a", "b", "a", "c"];
+  expect(keys.map((_, i) => repeatsEarlier(keys, i))).toEqual([false, false, true, false]);
+});
+
+test("the split button's count is the number of groups", async () => {
+  const { splitGroups } = await import("../../src/tools/pages");
+  expect(splitGroups(10, { kind: "every", n: 3 })!.length).toBe(4);
+  expect(splitGroups(5, { kind: "each" })!.length).toBe(5);
+  expect(splitGroups(10, { kind: "ranges", text: "1-3; 7" })!.length).toBe(2);
+});

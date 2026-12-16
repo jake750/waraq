@@ -62,7 +62,7 @@ import { writeMarks } from "../editor/write";
 import { editorFonts } from "../editor/fonts";
 import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
-import { folderOf, pickCertificate, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
+import { docKey, folderOf, pickCertificate, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
 import { hasSignatures } from "../sign/verify";
 import type { SignErrorCode } from "../sign/sign";
 import { openPdf } from "../pdf/openPdf";
@@ -78,7 +78,7 @@ import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/na
 import type { Saved } from "../convert/queue";
 import { OPEN_DOC, TOOL_DROP } from "../shell/events";
 import { nearestInDirection } from "../ui/roving";
-import { assemble, loadPdf, outlineGroups, pageWeights, partName, partsUnder, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
+import { assemble, loadPdf, outlineGroups, pageWeights, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
 import { compressPdf, type EncodePixels, type Reencode } from "./compress";
@@ -529,6 +529,25 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
   useEffect(() => () => sourcesRef.current.forEach((s) => s.doc.loadingTask.destroy().catch(() => {})), []);
+  // Keys of a file manager: Ctrl+A picks every page, Escape lets go, Ctrl+Z undoes, Delete removes the picked ones.
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+  keyRef.current = (e) => {
+    if (!items.length || e.defaultPrevented || (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.code === "KeyA") setSel(new Set(items.map((i) => i.key)));
+    else if (mod && e.code === "KeyZ" && past.length) undo();
+    else if (e.key === "Escape" && sel.size) setSel(new Set());
+    else if (e.key === "Delete" && sel.size && sel.size < items.length) {
+      edit(deleteSel(items, sel));
+      setSel(new Set());
+    } else return;
+    e.preventDefault();
+  };
 
   const addSource = async (ref: DocRef) => {
     const src = await loadSource(ref);
@@ -596,8 +615,9 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
           </button>
           <button
             className="icon-btn danger"
-            title={t.deletePages}
+            title={sel.size && sel.size === items.length ? t.keepOnePage : t.deletePages}
             aria-label={t.deletePages}
+            aria-keyshortcuts="Delete"
             disabled={!sel.size || sel.size === items.length}
             onClick={() => {
               edit(deleteSel(items, sel));
@@ -719,7 +739,13 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
             <span className="job-icon">{i + 1}</span>
             <span className="job-text">
               <span className="job-name"><FileName name={f.name} /></span>
-              {!!counts[f.id] && <span className="job-sub">{t.pagesTotal(counts[f.id])}</span>}
+              {!!counts[f.id] && (
+                <span className="job-sub">
+                  {t.pagesTotal(counts[f.id])}
+                  {/* The same file twice is allowed (a cover at both ends) but said, in case it was a slip. */}
+                  {repeatsEarlier(list.map((o) => docKey(o.ref)), i) && <> · {t.mergeTwice}</>}
+                </span>
+              )}
             </span>
             <span className="job-actions">
               <button className="icon-btn" aria-label={t.moveUp} title={t.moveUp} disabled={i === 0} onClick={() => move(i, -1)}>

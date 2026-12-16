@@ -32,3 +32,25 @@ export function paperLabel(wPt: number, hPt: number): string {
   const name = near(210, 297) ? "A4" : near(148, 210) ? "A5" : near(297, 420) ? "A3" : near(216, 279) ? "Letter" : near(216, 356) ? "Legal" : "";
   return `${name ? name + " · " : ""}${w} × ${h} mm`;
 }
+
+/** About how long the text takes to read, in whole minutes (at least 1 when there is any text). */
+export function readingMinutes(words: number, perMinute = 200): number {
+  return words > 0 ? Math.max(1, Math.round(words / perMinute)) : 0;
+}
+
+/** What the file's owner turned off, from pdf.js's `getPermissions()` (the flags allowed; null: no limits). */
+export type Restriction = "print" | "copy" | "edit" | "comment";
+const FLAGS: [Restriction, number][] = [
+  ["print", 4], // PermissionFlag.PRINT
+  ["edit", 8], // MODIFY_CONTENTS
+  ["copy", 16], // COPY
+  ["comment", 32], // MODIFY_ANNOTATIONS
+];
+export function restrictions(allowed: Iterable<number> | null | undefined): Restriction[] {
+  if (!allowed) return [];
+  const on = new Set(allowed);
+  return FLAGS.filter(([, flag]) => !on.has(flag)).map(([r]) => r);
+}
+
+/** The panel's rows as text, "Label: value" one a line (for copying). */
+export const infoText = (rows: [string, string][]): string => rows.map(([k, v]) => `${k}: ${v}`).join("\n");

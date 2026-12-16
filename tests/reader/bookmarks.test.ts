@@ -22,3 +22,16 @@ test("bookmarks are kept per document, and an emptied list is forgotten", () => 
   expect(loadBookmarks("a.pdf")).toEqual([]);
   expect(loadBookmarks("b.pdf")).toEqual([{ page: 1, label: "y" }]);
 });
+
+import { bookmarksText, renameBookmark } from "../../src/reader/bookmarks";
+
+test("a bookmark can be renamed, and the list copies as lines", () => {
+  const list = [
+    { page: 2, label: "Intro" },
+    { page: 9, label: "" },
+  ];
+  const renamed = renameBookmark(list, 9, "  The   end ");
+  expect(renamed[1].label).toBe("The end");
+  expect(renamed[0]).toBe(list[0]);
+  expect(bookmarksText(renamed, (p) => `Page ${p}`)).toBe("Page 2 · Intro\nPage 9 · The end");
+});

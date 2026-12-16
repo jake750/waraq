@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { copyText } from "../ui/clipboard";
 import InfoPanel from "./InfoPanel";
 import { SignatureBar } from "./Signatures";
 import { checkSignatures, hasSignatures, type SigInfo } from "../sign/verify";
@@ -17,11 +18,11 @@ import { ICON } from "../shell/icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
-import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle } from "lucide-react";
+import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle, Pencil, ClipboardCopy } from "lucide-react";
 import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
 import { useWakeLock } from "../ui/wakeLock";
 import { loadPanelOpen, loadPanelTab, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
-import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
+import { bookmarkLabel, bookmarksText, renameBookmark, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadPageLabels } from "./pageLabels";
 import { NO_JUMPS, recordJump, walkJumps } from "./jumps";
 import { loadBookmarks, saveBookmarks } from "../prefs";
@@ -38,6 +39,8 @@ type Props = {
   docKey: string;
   name: string;
   initialPage?: number;
+  /** Opened with a password: nothing of it is kept on the device (no past searches). */
+  locked?: boolean;
   onPageChange(page: number): void;
   onClose(): void;
   /** Opens the editor, at `page` (1-based) with `marks` already added. */
@@ -135,6 +138,7 @@ export default function ReaderScreen(p: Props) {
   const readAloud = useCallback((page: number) => voice?.start(page), [voice]);
   // The user's bookmarks in this document (kept on this device).
   const [marks, setMarks] = useState<Bookmark[]>(() => loadBookmarks(p.docKey));
+  const [renaming, setRenaming] = useState<number | null>(null);
   const markedPages = useMemo(() => new Set(marks.map((b) => b.page)), [marks]);
   // Printed page names ("iv"), for the page box and the thumbnails; most files have none.
   const [labels, setLabels] = useState<string[] | null>(null);
@@ -317,7 +321,7 @@ export default function ReaderScreen(p: Props) {
   const copyPageText = async (page: number) => {
     const text = (await pageText(doc, page - 1).catch(() => "")).trim();
     if (!text) return p.onNotice?.(t.pageTextEmpty);
-    navigator.clipboard?.writeText(text).then(
+    copyText(text).then(
       () => p.onNotice?.(t.pageTextCopied(page)),
       () => p.onNotice?.(t.copyFailed),
     );
@@ -448,9 +452,31 @@ export default function ReaderScreen(p: Props) {
                       else if (isPhone()) setPanelOpen(false);
                     }}
                     onEdit={p.onEdit && ((page) => p.onEdit?.({ page, marks: [] }))}
+                    onCopy={(text) => copyText(text).then(() => p.onNotice?.(t.commentsCopied), () => p.onNotice?.(t.copyFailed))}
                   />
                 )}
-                {tab === "info" && <InfoPanel doc={doc} name={p.name} sigs={sigs} onSaveFile={p.onSaveFile} onLayers={() => setLayersKey((k) => k + 1)} />}
+                {tab === "info" && <InfoPanel
+                    doc={doc}
+                    name={p.name}
+                    sigs={sigs}
+                    onSaveFile={p.onSaveFile}
+                    onLayers={() => setLayersKey((k) => k + 1)}
+                    onCopy={(text) => copyText(text).then(() => p.onNotice?.(t.infoCopied), () => p.onNotice?.(t.copyFailed))}
+                  />}
+                {tab === "marks" && marks.length > 0 && (
+                  <div className="cm-bar">
+                    <span className="cm-count" />
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => copyText(bookmarksText(marks, (n) => t.edPage(n))).then(() => p.onNotice?.(t.bookmarksCopied), () => p.onNotice?.(t.copyFailed))}
+                      aria-label={t.bookmarksCopy}
+                      title={t.bookmarksCopy}
+                    >
+                      <ClipboardCopy size={ICON.sm} />
+                    </button>
+                  </div>
+                )}
                 {tab === "marks" &&
                   (marks.length ? (
                     <ul className="bm-list">
@@ -477,7 +503,34 @@ export default function ReaderScreen(p: Props) {
                             }}
                           >
                             <span className="bm-page">{t.edPage(b.page)}</span>
-                            {b.label && <span className="bm-label" dir="auto">{b.label}</span>}
+                            {b.label && renaming !== b.page && <span className="bm-label" dir="auto">{b.label}</span>}
+                          </button>
+                          {renaming === b.page && (
+                            <input
+                              className="outline-filter bm-rename"
+                              dir="auto"
+                              autoFocus
+                              defaultValue={b.label}
+                              maxLength={120}
+                              aria-label={t.bookmarkRename}
+                              onFocus={(e) => e.currentTarget.select()}
+                              // Enter keeps the new name, Escape (or leaving the box) keeps the old one.
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  const next = renameBookmark(marks, b.page, e.currentTarget.value);
+                                  setMarks(next);
+                                  saveBookmarks(p.docKey, next);
+                                  setRenaming(null);
+                                } else if (e.key === "Escape") {
+                                  e.stopPropagation();
+                                  setRenaming(null);
+                                }
+                              }}
+                              onBlur={() => setRenaming(null)}
+                            />
+                          )}
+                          <button className="icon-btn" onClick={() => setRenaming(b.page)} aria-label={t.bookmarkRename} title={t.bookmarkRename}>
+                            <Pencil size={ICON.sm} />
                           </button>
                           <button className="icon-btn" onClick={() => toggleMark(b.page)} aria-label={t.bookmarkRemove} title={t.bookmarkRemove}>
                             <X size={ICON.sm} />
@@ -496,6 +549,7 @@ export default function ReaderScreen(p: Props) {
                     state={search}
                     layouts={layouts.current}
                     focusToken={focusToken}
+                    keepHistory={!p.locked}
                     onChange={(patch) => setSearch((s) => ({ ...s, ...patch, current: 0 }))}
                     onPick={(i) => {
                       jumped(pageRef.current);

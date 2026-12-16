@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
-import { formatBytes, paperLabel, parsePdfDate } from "./docInfo";
+import { formatBytes, infoText, paperLabel, parsePdfDate, readingMinutes, restrictions } from "./docInfo";
 import { countText } from "./wordCount";
 import { listLayers, setLayer, type Layer } from "./layers";
 import { pageText } from "../text/search";
-import { Paperclip } from "lucide-react";
+import { ClipboardCopy, Paperclip } from "lucide-react";
 import { ICON } from "../shell/icons";
 import { SignatureList } from "./Signatures";
 import type { SigInfo } from "../sign/verify";
@@ -21,12 +21,15 @@ export default function InfoPanel({
   sigs = [],
   onSaveFile,
   onLayers,
+  onCopy,
 }: {
   doc: PDFDocumentProxy;
   name: string;
   sigs?: SigInfo[];
   onSaveFile?(name: string, bytes: Uint8Array): void;
   onLayers?(): void;
+  /** Copies the details as text. */
+  onCopy?(text: string): void;
 }) {
   const t = useT();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -65,11 +68,14 @@ export default function InfoPanel({
   useEffect(() => {
     let live = true;
     (async () => {
-      const [meta, dl, page] = await Promise.all([
+      const [meta, dl, page, perms, mark] = await Promise.all([
         doc.getMetadata().catch(() => null),
         doc.getDownloadInfo().catch(() => null),
         doc.getPage(1),
+        doc.getPermissions().catch(() => null),
+        doc.getMarkInfo().catch(() => null),
       ]);
+      const limits = restrictions(perms).map((r) => t.infoLimits[r]);
       const info = (meta?.info ?? {}) as Record<string, unknown>;
       const str = (k: string) => (typeof info[k] === "string" ? (info[k] as string).trim() : "");
       const fmt = new Intl.DateTimeFormat(t.locale, { dateStyle: "medium", timeStyle: "short" });
@@ -83,6 +89,8 @@ export default function InfoPanel({
         [t.infoFile, name],
         [t.infoTitle, str("Title")],
         [t.infoAuthor, str("Author")],
+        [t.infoSubject, str("Subject")],
+        [t.infoKeywords, str("Keywords")],
         [t.infoPages, String(doc.numPages)],
         [t.infoPaper, rotated ? paperLabel(h, w) : paperLabel(w, h)],
         [t.infoSize, dl?.length ? formatBytes(dl.length) : ""],
@@ -90,6 +98,9 @@ export default function InfoPanel({
         [t.infoModified, date("ModDate")],
         [t.infoCreator, [str("Creator"), str("Producer")].filter(Boolean).join(" · ")],
         [t.infoVersion, str("PDFFormatVersion") ? `PDF ${str("PDFFormatVersion")}` : ""],
+        // What the owner turned off; a tagged file reads well with a screen reader.
+        [t.infoRestricted, limits.join(t.listSep)],
+        [t.infoTagged, mark?.Marked ? t.infoYes : ""],
       ];
       if (live) setRows(list.filter(([, v]) => v));
     })().catch(() => live && setRows([]));
@@ -99,10 +110,25 @@ export default function InfoPanel({
   }, [doc, name, t]);
   if (!rows) return null;
   const nf = new Intl.NumberFormat(t.locale);
-  const all: Row[] = count ? [...rows, [t.infoWords, `${nf.format(count.words)}${count.done ? "" : "…"}`], [t.infoChars, `${nf.format(count.chars)}${count.done ? "" : "…"}`]] : rows;
+  const all: Row[] = count
+    ? [
+        ...rows,
+        [t.infoWords, `${nf.format(count.words)}${count.done ? "" : "…"}`],
+        [t.infoChars, `${nf.format(count.chars)}${count.done ? "" : "…"}`],
+        ...(count.done && count.words ? ([[t.infoReading, t.infoMinutes(readingMinutes(count.words))]] as Row[]) : []),
+      ]
+    : rows;
   return (
     <>
       {sigs.length > 0 && <SignatureList sigs={sigs} />}
+      {onCopy && (
+        <div className="doc-info-acts">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onCopy(infoText(all))}>
+            <ClipboardCopy size={ICON.sm} aria-hidden />
+            {t.infoCopy}
+          </button>
+        </div>
+      )}
       <dl className="doc-info">
         {all.map(([k, v]) => (
           <div key={k}>

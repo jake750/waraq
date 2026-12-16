@@ -1,5 +1,10 @@
-import { useRef, useState } from "react";
-import { Download, FileText, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Download, FileText, Search, Trash2, Upload } from "lucide-react";
+import { matchWords } from "../text/fold";
+import { onRovingKey } from "../ui/roving";
+
+/** A search box shows once there are this many marks. */
+const SEARCH_FROM = 10;
 import { useT, type Strings } from "../i18n";
 import type { Mark } from "./marks";
 import { ICON } from "../shell/icons";
@@ -35,9 +40,16 @@ export function kindLabel(t: Strings, m: Mark): string {
 
 export type MarkOrder = "page" | "new";
 
-/** The marks the list shows: one kind (by its label) or all, by page or newest first. */
-export function listMarks(t: Strings, marks: Mark[], kind: string | null, order: MarkOrder): Mark[] {
-  const shown = kind ? marks.filter((m) => kindLabel(t, m) === kind) : marks;
+/** How many marks of each kind (by label), in the order the kinds first appear. */
+export function kindCounts(t: Strings, marks: Mark[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const m of marks) counts.set(kindLabel(t, m), (counts.get(kindLabel(t, m)) ?? 0) + 1);
+  return [...counts];
+}
+
+/** The marks the list shows: one kind (by its label) or all, matching `query` (forgiving), by page or newest first. */
+export function listMarks(t: Strings, marks: Mark[], kind: string | null, order: MarkOrder, query = ""): Mark[] {
+  const shown = marks.filter((m) => (!kind || kindLabel(t, m) === kind) && (!query.trim() || matchWords(query, kindLabel(t, m), markExcerpt(m, 400))));
   return order === "new" ? [...shown].reverse() : [...shown].sort((a, b) => a.page - b.page);
 }
 
@@ -47,8 +59,15 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
   const file = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<string | null>(null);
   const [order, setOrder] = useState<MarkOrder>("page");
-  const kinds = [...new Set(marks.map((m) => kindLabel(t, m)))];
-  const sorted = listMarks(t, marks, kind && kinds.includes(kind) ? kind : null, order);
+  const [query, setQuery] = useState("");
+  const counts = kindCounts(t, marks);
+  const kinds = counts.map(([k]) => k);
+  const sorted = listMarks(t, marks, kind && kinds.includes(kind) ? kind : null, order, query);
+  // The selected mark (picked on the page, perhaps) stays in sight in the list.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   return (
     <aside className="ed-forms" aria-label={t.edMarks}>
       <div className="sheet-handle phone-only" />
@@ -86,9 +105,9 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
               <span className="ed-muted">{t.edMarksFilter}</span>
               <select value={kind ?? ""} onChange={(e) => setKind(e.target.value || null)}>
                 <option value="">{t.edMarksAll}</option>
-                {kinds.map((k) => (
+                {counts.map(([k, n]) => (
                   <option key={k} value={k}>
-                    {k}
+                    {`${k} (${n})`}
                   </option>
                 ))}
               </select>
@@ -102,12 +121,35 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
             </label>
           </div>
         )}
-        <ul className="ed-marks">
+        {marks.length >= SEARCH_FROM && (
+          <label className="recent-filter ed-marks-search">
+            <Search size={ICON.sm} aria-hidden />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.edMarksSearch} aria-label={t.edMarksSearch} aria-describedby="ed-marks-count" dir="auto" />
+          </label>
+        )}
+        <p className="sr-only" role="status" id="ed-marks-count">
+          {query.trim() || kind ? t.commentsShown(sorted.length, marks.length) : ""}
+        </p>
+        {marks.length > 0 && !sorted.length && <p className="ed-muted">{t.searchNone}</p>}
+        <ul className="ed-marks" ref={list} onKeyDown={onRovingKey}>
           {sorted.map((m) => {
             const ex = markExcerpt(m);
             return (
               <li key={m.id} aria-current={m.id === selected ? "true" : undefined}>
-                <button className="ed-mark-row" onClick={() => onPick(m)}>
+                <button
+                  className="ed-mark-row"
+                  onClick={() => onPick(m)}
+                  aria-keyshortcuts="Delete"
+                  // Delete removes the focused mark (the editor's Undo brings it back); focus moves on.
+                  onKeyDown={(e) => {
+                    if (e.key !== "Delete") return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const row = e.currentTarget.closest("li");
+                    (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>(".ed-mark-row")?.focus();
+                    onDelete(m.id);
+                  }}
+                >
                   <span className="ed-mark-dot" style={{ background: "color" in m ? `rgb(${m.color.map((v) => Math.round(v * 255)).join(",")})` : "var(--stroke-strong)" }} />
                   <span className="ed-mark-text">
                     <span>{kindLabel(t, m)}</span>

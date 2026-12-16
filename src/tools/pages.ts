@@ -170,3 +170,6 @@ export async function partsUnder(groups: number[][], max: number, make: (pages: 
   return out;
 }
 
+
+/** Whether item `i` repeats a file already earlier in the list (merge says so; it is still allowed). */
+export const repeatsEarlier = (keys: string[], i: number): boolean => keys.indexOf(keys[i]) !== i;

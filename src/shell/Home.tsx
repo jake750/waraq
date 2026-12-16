@@ -1,7 +1,8 @@
 import { FilePen, FileStack, FileUp, Minimize2, FileOutput } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT } from "../i18n";
-import { isAndroid } from "../platform";
+import { isAndroid, isMac } from "../platform";
+import { onRovingKey } from "../ui/roving";
 import { ICON } from "./icons";
 
 export type QuickAction = "convert" | "edit" | "merge" | "compress";
@@ -37,11 +38,16 @@ export default function Home({ onOpen, onQuick, dragOver, recent }: Props) {
           <h1 key={dragOver ? "drop" : "title"}>{dragOver ? t.dropHere : t.homeTitle}</h1>
           {/* Android has no drag and drop: don't invite it. */}
           <p>{isAndroid() ? t.homeSubPhone : t.homeSub}</p>
-          <button className="btn btn-primary btn-lg" onClick={onOpen}>
+          <button
+            className="btn btn-primary btn-lg"
+            onClick={onOpen}
+            aria-keyshortcuts={isAndroid() ? undefined : isMac() ? "Meta+O" : "Control+O"}
+            title={isAndroid() ? undefined : `${isMac() ? "⌘" : "Ctrl+"}O`}
+          >
             {t.openPdf}
           </button>
         </section>
-        <nav className="quick" aria-label={t.quickTitle}>
+        <nav className="quick" aria-label={t.quickTitle} onKeyDown={onRovingKey}>
           {quick.map(([a, label, icon]) => (
             <button key={a} className="quick-item" onClick={() => onQuick(a)}>
               <span className="quick-icon" data-kind={a}>{icon}</span>
