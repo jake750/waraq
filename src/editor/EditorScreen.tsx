@@ -145,6 +145,8 @@ const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 5; // same as the reader
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +z.toFixed(3)));
+/** How much a pinch scales the pages now: fingers `d0` apart at the start and `d` now, at zoom `z`, within the zoom limits. */
+export const pinchFactor = (z: number, d: number, d0: number) => clampZoom((z * d) / (d0 || 1)) / z;
 /** Each tool keeps its own colour: yellow highlights don't turn the pen or a strike-through yellow. */
 const TOOL_COLORS: Record<Tool, Rgb> = {
   select: COLORS.black,
@@ -425,9 +427,64 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       settle = setTimeout(commit, 160);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
+
+    // Two fingers on a touch screen zoom the same way, around the point between them. Caught on the
+    // way down to the page, so the tools never see a pinch: the first finger's stroke is dropped.
+    const touches = new Map<number, { x: number; y: number; target: EventTarget | null }>();
+    let pinch: { d0: number } | null = null;
+    /** The cancel sent to the first finger's tool, which the pinch itself lets pass. */
+    const ours = new WeakSet<Event>();
+    const spread = () => {
+      const [a, b] = [...touches.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY, target: e.target });
+      if (touches.size !== 2) return;
+      e.stopPropagation();
+      const [first] = [...touches.entries()];
+      const drop = new PointerEvent("pointercancel", { bubbles: true, pointerId: first[0], pointerType: "touch" });
+      ours.add(drop);
+      first[1].target?.dispatchEvent(drop);
+      const [a, b] = [...touches.values()];
+      const r = el.getBoundingClientRect();
+      clearTimeout(settle);
+      live = { f: 1, x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+      pinch = { d0: spread() || 1 };
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { ...touches.get(e.pointerId)!, x: e.clientX, y: e.clientY });
+      if (!pinch || !live || touches.size !== 2) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const z = zoomRef.current;
+      live.f = pinchFactor(z, spread(), pinch.d0);
+      const s = stack.current;
+      if (s) {
+        s.style.transformOrigin = `${el.scrollLeft + live.x}px ${el.scrollTop + live.y}px`;
+        s.style.transform = `scale(${live.f})`;
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      if (ours.has(e) || !touches.delete(e.pointerId)) return;
+      if (!pinch) return;
+      e.stopPropagation();
+      if (touches.size < 2 && live) commit();
+      if (touches.size === 0) pinch = null;
+    };
+    el.addEventListener("pointerdown", onDown, true);
+    el.addEventListener("pointermove", onMove, { capture: true, passive: false });
+    el.addEventListener("pointerup", onUp, true);
+    el.addEventListener("pointercancel", onUp, true);
     return () => {
       clearTimeout(settle);
       el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onDown, true);
+      el.removeEventListener("pointermove", onMove, true);
+      el.removeEventListener("pointerup", onUp, true);
+      el.removeEventListener("pointercancel", onUp, true);
     };
   }, []);
 
@@ -1032,14 +1089,16 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             </button>
           )}
           <button
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary btn-sm ed-save-btn"
             onClick={() => setSaveAsk(true)}
             disabled={!dirty || busy}
             // A disabled Save says why, rather than nothing.
             title={busy ? t.preparing : !dirty ? t.edNothingToSave : `${isMac() ? "⌘" : "Ctrl+"}S`}
             aria-keyshortcuts={isMac() ? "Meta+S" : "Control+S"}
+            aria-label={t.edSave}
           >
-            {t.edSave}
+            <span className="ed-save-long">{t.edSave}</span>
+            <span className="ed-save-short">{t.edSaveShort}</span>
           </button>
         </div>
       </header>
