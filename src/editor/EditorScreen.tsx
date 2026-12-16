@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import { copyText } from "../ui/clipboard";
 import { cycleMark } from "./cycle";
+import { WavyUnderline } from "./toolIcons";
 import { isMac } from "../platform";
 import { onRovingFocus, onRovingKey } from "../ui/roving";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -38,7 +39,6 @@ import {
   EyeOff,
   StickyNote,
   Strikethrough,
-  Spline,
   Cloud,
   Link2,
   MessageSquareQuote,
@@ -880,7 +880,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     ["highlight", <Highlighter size={ICON.md} />, t.edHighlight, 1],
     ["underline", <Underline size={ICON.md} />, t.edUnderline, 1],
     ["strike", <Strikethrough size={ICON.md} />, t.edStrike, 1],
-    ["squiggly", <Spline size={ICON.md} />, t.edSquiggly, 1],
+    ["squiggly", <WavyUnderline size={ICON.md} />, t.edSquiggly, 1],
     ["caret", <ChevronUp size={ICON.md} />, t.edCaret, 1],
     ["ink", <Pencil size={ICON.md} />, t.edPen, 2],
     ["marker", <Brush size={ICON.md} />, t.edMarker, 2],
