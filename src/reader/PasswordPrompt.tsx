@@ -25,6 +25,7 @@ export default function PasswordPrompt({ name, wrong, tries = 0, onSubmit, onCan
         role="dialog"
         aria-modal="true"
         aria-labelledby="pw-title"
+        aria-describedby="pw-sub"
         onSubmit={(e) => {
           e.preventDefault();
           if (pw) onSubmit(pw);
@@ -35,7 +36,7 @@ export default function PasswordPrompt({ name, wrong, tries = 0, onSubmit, onCan
           <Lock size={ICON.lg} />
         </div>
         <h2 id="pw-title">{t.passwordTitle}</h2>
-        <p dir="auto">{t.passwordSub(name)}</p>
+        <p dir="auto" id="pw-sub">{t.passwordSub(name)}</p>
         <label className="field">
           <span>{t.passwordLabel}</span>
           <span className={`input-wrap${wrong ? " error" : ""}`}>

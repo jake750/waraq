@@ -1,4 +1,5 @@
 import { detectRtl } from "../text/arabic";
+import { onRovingFocus, onRovingKey } from "../ui/roving";
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { todayLabel } from "./date";
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
@@ -1360,7 +1361,7 @@ function SelBar({ box, pageW, children }: { box: Rect; pageW: number; children: 
   const top = above ? box.y - 58 : box.y + box.h + 16;
   const left = Math.max(4, Math.min(box.x + box.w / 2 - bw / 2, pageW - bw - 4));
   return (
-    <div ref={ref} className="ed-selbar" role="toolbar" aria-label={t.edSelection} style={{ left, top }} onPointerDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className="ed-selbar" role="toolbar" aria-label={t.edSelection} style={{ left, top }} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus} onPointerDown={(e) => e.stopPropagation()}>
       {children}
     </div>
   );

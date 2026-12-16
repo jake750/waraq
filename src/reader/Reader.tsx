@@ -18,7 +18,7 @@ import {
   Rows3,
   X,
   ZoomIn,
-  ZoomOut, FileOutput, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart, MessageSquareOff, ChevronDown, ArrowLeft, ArrowRight, type LucideIcon } from "lucide-react";
+  ZoomOut, FileOutput, FolderOpen, Share2, Ellipsis, Sun, Flame, Printer, Bookmark, BookmarkMinus, Volume2, RotateCw, Camera, ChevronsDown, Minus, Plus, TextAlignStart, MessageSquareOff, ChevronDown, ArrowLeft, ArrowRight, type LucideIcon } from "lucide-react";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 import Snapshot from "./SnapLayer";
 import PageJump from "./PageJump";
@@ -26,8 +26,10 @@ import { haptic } from "../ui/haptic";
 import { isAndroid, isMac } from "../platform";
 import { readerAction } from "./keys";
 import { pageFromLabel, pageLabel } from "./pageLabels";
+import { scrollProgress } from "./jumps";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
+import { useWakeLock } from "../ui/wakeLock";
 import { detectRtl } from "../text/arabic";
 import { pageText, type Match } from "../text/search";
 import { loadDocView, loadNightPrefs, saveDocView, saveNightPrefs, type PageTone } from "../prefs";
@@ -82,6 +84,8 @@ type Props = {
   onCopyPageText?(page: number): void;
   /** The file's printed page names ("iv"), when it has them (pageLabels.ts). */
   labels?: string[] | null;
+  /** Alt+←/→: back or forward through the jumps; false when there is nowhere to go. */
+  onHistory?(dir: -1 | 1): boolean;
   /** A link inside a page jumped away from `from` (the screen offers the way back). */
   onLinkJump?(from: number): void;
   /** Opens this document in the editor, at `page` (1-based) and with `marks` already added. */
@@ -92,6 +96,8 @@ type Props = {
   onSpeakText?(page: number, text: string): void;
   /** Queues this document for conversion (to Word, images, text…). */
   onConvert?(): void;
+  /** Shows the file in its folder (desktop files only). */
+  onReveal?(): void;
   /** Hands the file to another app (Android). */
   onShare?(): void;
   /** Prints the document; `comments: false` prints it without its comments. */
@@ -140,6 +146,7 @@ export default function Reader(p: Props) {
   const turnNow = useRef(0);
   // Auto scroll: 0 off, 1–4 slow to fast; any touch, wheel or key of the user's stops it.
   const [autoScroll, setAutoScroll] = useState(0);
+  useWakeLock(autoScroll > 0);
   useEffect(() => {
     const el = scroller.current;
     if (!autoScroll || !el) return;
@@ -328,14 +335,34 @@ export default function Reader(p: Props) {
     [n, tops, rowOf, view],
   );
 
+  // A page wider than the view starts where its lines start: the right edge in an Arabic book.
+  const rtlNow = useRef(rtl);
+  rtlNow.current = rtl;
+  const alignStart = useCallback(() => {
+    const el = scroller.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+    const boxRtl = getComputedStyle(el).direction === "rtl";
+    // In an rtl box scrollLeft 0 is the right edge and goes negative to the left.
+    if (rtlNow.current) el.scrollLeft = boxRtl ? 0 : el.scrollWidth;
+    else el.scrollLeft = boxRtl ? -el.scrollWidth : 0;
+  }, []);
+
+  // The direction is often found after the first pages are read: line the page up again then.
+  useEffect(() => {
+    if (placed.current) alignStart();
+  }, [rtl, alignStart]);
+
   // Jump to the initial page once the layout exists.
   const placed = useRef(false);
   useEffect(() => {
     if (!placed.current && sizes) {
       placed.current = true;
-      requestAnimationFrame(() => goTo(current));
+      requestAnimationFrame(() => {
+        goTo(current);
+        alignStart();
+      });
     }
-  }, [sizes, goTo, current]);
+  }, [sizes, goTo, current, alignStart]);
 
   // Keep the same page in view when the scale or view mode changes.
   const anchor = useRef(current);
@@ -366,7 +393,10 @@ export default function Reader(p: Props) {
       focused.current = false;
       return;
     }
-    if (placed.current) goTo(anchor.current);
+    if (placed.current) {
+      goTo(anchor.current);
+      alignStart();
+    }
     // The box matters only when fitting: at a manual zoom a scrollbar appearing must not jump the view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fit, manualScale, fit && box.w, fit && box.h, view]);
@@ -378,11 +408,14 @@ export default function Reader(p: Props) {
 
   // Scrolling re-renders the reader only when the set of mounted rows changes, not every frame.
   const shownKey = useRef("");
+  const progress = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const onScroll = () => {
     const el = scroller.current!;
     // The bar casts a shadow once the pages slide under it.
     bar.current?.classList.toggle("scrolled", el.scrollTop > 4);
+    // The reading-progress line: a CSS variable, so scrolling doesn't re-render.
+    progress.current?.style.setProperty("--p", String(view === "single" ? current / n : scrollProgress(el.scrollTop, el.scrollHeight, el.clientHeight)));
     autoHideBar(el);
     const top = Math.max(0, el.scrollTop - PAD);
     // Also re-render when a row enters or leaves the view itself, so it can jump the render queue.
@@ -539,7 +572,7 @@ export default function Reader(p: Props) {
   }, [setFull]);
 
   // Keyboard (desktop). Arrow keys follow the reading direction.
-  const { onFind, onFindStep, onClose, onPrint, onBookmark } = p;
+  const { onFind, onFindStep, onClose, onPrint, onBookmark, onHistory } = p;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
@@ -584,6 +617,8 @@ export default function Reader(p: Props) {
           break;
         case "fullscreen": setFull((f) => !f); break;
         case "night": pickNight({ tone: shown === "night" && !secret ? "day" : "night" }); break;
+        case "historyBack": if (!onHistory?.(-1)) return; break;
+        case "historyForward": if (!onHistory?.(1)) return; break;
         case "escape":
           if (full) setFull(false);
           else onClose();
@@ -594,7 +629,7 @@ export default function Reader(p: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, current, full, keysHelp, shown, secret, pickNight, setFull]);
+  }, [zoomBy, step, rtl, goTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, onHistory, current, full, keysHelp, shown, secret, pickNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -613,10 +648,26 @@ export default function Reader(p: Props) {
   // Ctrl+wheel (and trackpad pinch) zoom on desktop.
   // The wheel zoom ends once the wheel/touchpad has been quiet this long.
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // One page at a time: the wheel turns the page once it has pushed past the page's end
+  // (a little more than one notch, and not again straight away).
+  const wheelPage = useRef({ single: false, step: (_: 1 | -1) => {}, push: 0, at: 0 });
+  wheelPage.current.single = view === "single";
+  wheelPage.current.step = step;
   useEffect(() => {
     const el = scroller.current!;
     const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey) {
+        const w = wheelPage.current;
+        if (!w.single || !e.deltaY) return;
+        const atEdge = e.deltaY > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 2 : el.scrollTop <= 1;
+        if (!atEdge) return void (w.push = 0);
+        w.push += e.deltaY;
+        if (Math.abs(w.push) < 120 || e.timeStamp - w.at < 450) return;
+        w.step(w.push > 0 ? 1 : -1);
+        w.push = 0;
+        w.at = e.timeStamp;
+        return;
+      }
       e.preventDefault();
       // A touchpad pinch sends many small deltas, a mouse wheel few big ones.
       liveZoom(Math.min(1.25, Math.max(1 / 1.25, Math.exp(-e.deltaY * 0.01))), e.clientX, e.clientY);
@@ -857,6 +908,7 @@ export default function Reader(p: Props) {
     ...(p.onPrint && p.printClean ? [{ group: 3, label: t.printNoComments, icon: MessageSquareOff, run: () => p.onPrint!({ comments: false }) }] : []),
     ...(folded && p.onShare ? [{ group: 4, label: t.share, icon: Share2, run: p.onShare }] : []),
     ...(folded && p.onConvert ? [{ group: 4, label: t.convertThis, icon: FileOutput, run: p.onConvert }] : []),
+    ...(p.onReveal ? [{ group: 4, label: t.showInFolder, icon: FolderOpen, run: p.onReveal }] : []),
   ];
 
   return (
@@ -938,7 +990,7 @@ export default function Reader(p: Props) {
             </span>
           </button>
           <Presence show={jumpOpen}>
-            <PageJump current={current} total={n} onGo={goTo} onClose={closeJump} />
+            <PageJump current={current} total={n} labels={p.labels} onGo={goTo} onClose={closeJump} />
           </Presence>
         </div>
         <div className="reader-page desk-only">
@@ -971,6 +1023,11 @@ export default function Reader(p: Props) {
               aria-haspopup="menu"
               aria-expanded={zoomMenu}
               onClick={() => setZoomMenu((o) => !o)}
+              // A double click puts the page back to the width of the window.
+              onDoubleClick={() => {
+                setZoomMenu(false);
+                setFit("width");
+              }}
               title={t.zoomChoose}
               aria-label={`${t.zoomChoose}: ${Math.round(scale * 100)}%`}
             >
@@ -1089,6 +1146,8 @@ export default function Reader(p: Props) {
       {p.notice}
 
       <div className="reader-body">
+        {/* How far through the file you are: a hairline over the top of the pages. */}
+        <div className="read-progress" ref={progress} aria-hidden style={{ "--p": view === "single" ? current / n : 0 } as CSSProperties} />
         <Presence show={!!(p.panel && p.panelOpen)}>
           {p.panel && <aside className="reader-panel">{p.panel(api)}</aside>}
         </Presence>

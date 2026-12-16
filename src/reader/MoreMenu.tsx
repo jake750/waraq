@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { BACK_DIALOG, useBack } from "../shell/back";
 import { Check, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
@@ -21,6 +22,7 @@ export default function MoreMenu({
   label,
   sheet,
   title,
+  at,
 }: {
   items: MoreItem[];
   onClose(): void;
@@ -28,10 +30,31 @@ export default function MoreMenu({
   sheet?: boolean;
   /** Shown at the top of the sheet (the file a menu acts on). */
   title?: string;
+  /** A context menu: opens at this point on screen (kept inside the window), not under a button. */
+  at?: { x: number; y: number } | null;
 }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const drag = useSheetDrag(onClose);
+
+  // At a point: it opens toward the reading direction and flips back where the window ends.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!at || !el) return;
+    const r = el.getBoundingClientRect();
+    const rtl = getComputedStyle(el).direction === "rtl";
+    const M = 8;
+    let left = rtl ? at.x - r.width : at.x;
+    if (left + r.width > innerWidth - M) left = at.x - r.width;
+    if (left < M) left = Math.min(at.x, innerWidth - M - r.width);
+    let top = at.y;
+    if (top + r.height > innerHeight - M) top = Math.max(M, at.y - r.height);
+    el.style.left = `${Math.max(M, left)}px`;
+    el.style.top = `${top}px`;
+  }, [at]);
+
+  // Android's back button closes the menu before anything under it.
+  useBack(true, onClose, BACK_DIALOG);
 
   // Focus the chosen item (or the first); Escape or a tap outside closes the menu.
   useEffect(() => {
@@ -65,7 +88,7 @@ export default function MoreMenu({
   return (
     <>
       <div className="tone-scrim" onClick={onClose} />
-      <div ref={ref} className={`tone-menu more-menu${sheet ? " more-sheet" : ""}`} role="menu" aria-label={label ?? t.moreActions} onKeyDown={onItemsKey}>
+      <div ref={ref} className={`tone-menu more-menu${sheet ? " more-sheet" : at ? " more-at" : ""}`} role="menu" aria-label={label ?? t.moreActions} onKeyDown={onItemsKey}>
         {/* Drag down to close, where the menu is a bottom sheet (phones). */}
         <div className="more-handle" aria-hidden {...drag} />
         {title && (

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { parsePageNumber } from "./layout";
+import { pageFromLabel, pageLabel } from "./pageLabels";
+import { BACK_DIALOG, useBack } from "../shell/back";
 
-type Props = { current: number; total: number; onGo(page: number): void; onClose(): void };
+/** `labels`: the printed page names (iv, A-3), when the file has them; the box takes those too. */
+type Props = { current: number; total: number; labels?: string[] | null; onGo(page: number): void; onClose(): void };
 
 /** Phones: the page chip's popover, a slider across the document plus a box to type a page. */
-export default function PageJump({ current, total, onGo, onClose }: Props) {
+export default function PageJump({ current, total, labels, onGo, onClose }: Props) {
   const t = useT();
   const [page, setPage] = useState(current);
   const [typed, setTyped] = useState("");
   const slider = useRef<HTMLInputElement>(null);
 
+  useBack(true, onClose, BACK_DIALOG);
   // Escape or a tap outside closes; the slider takes focus so arrow keys move it at once.
   useEffect(() => {
     slider.current?.focus();
@@ -27,7 +31,8 @@ export default function PageJump({ current, total, onGo, onClose }: Props) {
   // The view follows when the slider is let go (not on every step of a drag).
   const commit = () => page !== current && onGo(page);
   const submit = () => {
-    const v = parsePageNumber(typed);
+    // A printed label ("iv") first, then a plain page number.
+    const v = pageFromLabel(labels, typed) ?? parsePageNumber(typed);
     if (!Number.isFinite(v)) return;
     onGo(Math.min(Math.max(1, v), total));
     onClose();
@@ -40,6 +45,7 @@ export default function PageJump({ current, total, onGo, onClose }: Props) {
         <div className="page-jump-head">
           <span>{t.goToPage}</span>
           <output dir="ltr">
+            {pageLabel(labels, page) && <span className="page-jump-label">{pageLabel(labels, page)} · </span>}
             <b>{page}</b> / {total}
           </output>
         </div>
@@ -65,11 +71,11 @@ export default function PageJump({ current, total, onGo, onClose }: Props) {
         >
           <input
             value={typed}
-            inputMode="numeric"
+            inputMode={labels ? "text" : "numeric"}
             enterKeyHint="go"
             placeholder={String(current)}
             aria-label={t.goToPage}
-            onChange={(e) => setTyped(e.target.value.replace(/[^\d٠-٩۰-۹]/g, ""))}
+            onChange={(e) => setTyped(labels ? e.target.value : e.target.value.replace(/[^\d٠-٩۰-۹]/g, ""))}
           />
           <span>{t.pageOf(total)}</span>
         </form>

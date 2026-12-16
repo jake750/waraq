@@ -22,6 +22,7 @@ export function readerShortcuts(t: Strings): ShortcutSection[] {
         [[`${m} G`], t.kbdGoTo],
         [[`${m} F`], t.kbdFind],
         [["F3", "⇧ F3"], t.kbdFindNext],
+        [["Alt ←", "Alt →"], t.kbdHistory],
       ],
     },
     {
@@ -69,6 +70,14 @@ export function editorShortcuts(t: Strings, tools: [string, string][]): Shortcut
         [["Delete"], t.kbdDelete],
         [["Esc"], t.kbdDeselect],
         [["?"], t.kbdHelp],
+      ],
+    },
+    {
+      title: t.kbdGroupView,
+      rows: [
+        [[`${m} +`, `${m} −`], t.kbdZoom],
+        [[`${m} 0`], t.kbdFit],
+        [["PgUp", "PgDn"], t.kbdPageStep],
       ],
     },
   ];

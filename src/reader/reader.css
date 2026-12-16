@@ -144,25 +144,6 @@
   gap: var(--sp-0-5);
 }
 
-.zoom-value {
-  min-width: 4.5ch;
-  min-block-size: 32px;
-  padding: 0 var(--sp-1-5);
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  text-align: center;
-  font: inherit;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.zoom-value:hover,
-.zoom-value[aria-expanded="true"] {
-  background: var(--surface-2);
-  color: var(--text);
-}
 /* "Press Esc to leave full screen", for a moment after going full screen with a keyboard. */
 .full-hint {
   position: fixed;
@@ -192,9 +173,28 @@
 }
 
 .reader-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
+}
+/* Reading progress: a 2px line across the top of the pages, filled to how far you are. */
+.read-progress {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: var(--z-bar);
+  block-size: 2px;
+  background: var(--accent);
+  transform: scaleX(var(--p, 0));
+  transform-origin: var(--progress-origin, left);
+  pointer-events: none;
+}
+:root[dir="rtl"] .read-progress {
+  --progress-origin: right;
+}
+.reader.full .read-progress {
+  display: none;
 }
 
 .reader-panel {
@@ -767,6 +767,9 @@ canvas.sepia-fallback {
   padding: 0;
   color: var(--text-3);
   font-size: var(--fs-xs);
+  /* A long book has hundreds: the browser skips laying out the ones far off screen. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 220px;
 }
 
 .thumb-canvas {

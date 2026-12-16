@@ -188,6 +188,23 @@
   background: var(--accent-wash);
   color: var(--accent-text);
 }
+/* The release notes, folded under the prompt; long notes scroll inside it. */
+.update-whatsnew {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.update-whatsnew summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.update-whatsnew p {
+  margin: var(--sp-2) 0 0;
+  max-block-size: 9rem;
+  overflow-y: auto;
+  white-space: pre-line;
+  overscroll-behavior: contain;
+}
 .update-prompt-actions {
   display: flex;
   justify-content: flex-end;

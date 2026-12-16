@@ -19,9 +19,11 @@ import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
 import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle } from "lucide-react";
 import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
-import { loadSpeechRate, saveSpeechRate, SPEECH_RATES } from "../prefs";
+import { useWakeLock } from "../ui/wakeLock";
+import { loadPanelOpen, loadPanelTab, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
 import { bookmarkLabel, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadPageLabels } from "./pageLabels";
+import { NO_JUMPS, recordJump, walkJumps } from "./jumps";
 import { loadBookmarks, saveBookmarks } from "../prefs";
 import { pageText } from "../text/search";
 import CommentsPanel, { type CommentsState } from "./CommentsPanel";
@@ -41,6 +43,7 @@ type Props = {
   /** Opens the editor, at `page` (1-based) with `marks` already added. */
   onEdit?(start?: { page: number; marks: Mark[] }): void;
   onConvert?(): void;
+  onReveal?(): void;
   onShare?(): void;
   onPrint?(opts?: { comments?: boolean }): void;
   /** Saves a file kept inside the document (an attachment) next to it. */
@@ -51,7 +54,7 @@ type Props = {
   /** The open files as tabs, shown over the reader. */
   tabs?: ReactNode;
   /** A short message at the bottom of the screen (the app's toast). */
-  onNotice?(msg: string): void;
+  onNotice?(msg: string, undo?: () => void): void;
 };
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
@@ -62,14 +65,30 @@ export default function ReaderScreen(p: Props) {
   const { doc } = p;
   // After a jump from the contents, thumbnails or search: the page to go back to.
   const [backTo, setBackTo] = useState<number | null>(null);
+  // Every jump is also kept in a history, for Alt+← / Alt+→ (jumps.ts).
+  const jumps = useRef(NO_JUMPS);
+  const jumped = useCallback((from: number) => {
+    setBackTo(from);
+    jumps.current = recordJump(jumps.current, from);
+  }, []);
   const goRef = useRef<((page: number) => void) | null>(null);
   const pageRef = useRef(p.initialPage ?? 1);
   // Open beside the page on wide screens; phones and upright tablets keep the page whole.
-  const [panelOpen, setPanelOpen] = useState(() => startLayout(window.innerWidth).readerPanel);
+  // A wide screen keeps the panel the way it was last left; phones always start on the page.
+  const [panelOpen, setPanelOpen] = useState(() => {
+    const wide = startLayout(window.innerWidth).readerPanel;
+    return wide && loadPanelOpen(true);
+  });
   const panelDrag = useSheetDrag(() => setPanelOpen(false));
   // On a phone the panel covers the page: back closes it first.
   useBack(panelOpen && isPhone(), () => setPanelOpen(false));
-  const [tab, setTab] = useState<Tab>("thumbs");
+  const [tab, setTab] = useState<Tab>(loadPanelTab);
+  useEffect(() => {
+    if (tab !== "search") savePanelTab(tab);
+  }, [tab]);
+  useEffect(() => {
+    if (startLayout(window.innerWidth).readerPanel) savePanelOpen(panelOpen);
+  }, [panelOpen]);
   const [ratio, setRatio] = useState(1.414);
   const [focusToken, setFocusToken] = useState(0);
   const layouts = useRef(new Map<number, PageLayout>());
@@ -93,6 +112,8 @@ export default function ReaderScreen(p: Props) {
   // Read aloud: one narrator per document; it turns the pages as it reads.
   const [rate, setRate] = useState(loadSpeechRate);
   const [speech, setSpeech] = useState<{ status: NarratorStatus; page: number; error?: "no-voice" | "engine-failed" }>({ status: "idle", page: 1 });
+  // The screen stays on while a page is read aloud.
+  useWakeLock(speech.status === "playing" || speech.status === "loading");
   const voice = useMemo(
     () =>
       canSpeak()
@@ -288,9 +309,28 @@ export default function ReaderScreen(p: Props) {
   const pick = useCallback((page: number) => {
     const a = api.current;
     if (!a) return;
-    if (Math.abs(page - a.page) > 1) setBackTo(a.page);
+    if (Math.abs(page - a.page) > 1) jumped(a.page);
     a.goTo(page);
     if (isPhone()) setPanelOpen(false);
+  }, [jumped]);
+
+  const copyPageText = async (page: number) => {
+    const text = (await pageText(doc, page - 1).catch(() => "")).trim();
+    if (!text) return p.onNotice?.(t.pageTextEmpty);
+    navigator.clipboard?.writeText(text).then(
+      () => p.onNotice?.(t.pageTextCopied(page)),
+      () => p.onNotice?.(t.copyFailed),
+    );
+  };
+
+  // Alt+← / Alt+→: one step through the jumps; false when there is nowhere to go.
+  const walkHistory = useCallback((dir: -1 | 1) => {
+    const r = walkJumps(jumps.current, pageRef.current, dir);
+    if (!r) return false;
+    jumps.current = r.jumps;
+    setBackTo(null);
+    goRef.current?.(r.to);
+    return true;
   }, []);
 
   const openSearch = useCallback(() => {
@@ -334,18 +374,13 @@ export default function ReaderScreen(p: Props) {
         onPanelToggle={() => setPanelOpen((o) => !o)}
         onFind={openSearch}
         onFindStep={findStep}
-        onCopyPageText={async (page) => {
-          const text = (await pageText(doc, page - 1).catch(() => "")).trim();
-          if (!text) return p.onNotice?.(t.pageTextEmpty);
-          navigator.clipboard?.writeText(text).then(
-            () => p.onNotice?.(t.pageTextCopied(page)),
-            () => p.onNotice?.(t.copyFailed),
-          );
-        }}
+        onCopyPageText={copyPageText}
         labels={labels}
-        onLinkJump={(from) => setBackTo(from)}
+        onLinkJump={jumped}
+        onHistory={walkHistory}
         onEdit={p.onEdit}
         onConvert={p.onConvert}
+        onReveal={p.onReveal}
         onShare={p.onShare}
         onPrint={p.onPrint}
         printClean={printClean}
@@ -400,7 +435,7 @@ export default function ReaderScreen(p: Props) {
                 ))}
               </div>
               <div className="panel-body" id="panel-body" role="tabpanel" aria-labelledby={`panel-tab-${tab}`}>
-                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} marked={markedPages} labels={labels} onPick={pick} />}
+                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} marked={markedPages} labels={labels} onPick={pick} onBookmark={toggleMark} onCopyText={copyPageText} />}
                 {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
                 {tab === "comments" && (
                   <CommentsPanel
@@ -421,7 +456,26 @@ export default function ReaderScreen(p: Props) {
                     <ul className="bm-list">
                       {marks.map((b) => (
                         <li key={b.page} className={b.page === a.page ? "current" : undefined}>
-                          <button className="bm-go" onClick={() => pick(b.page)}>
+                          <button
+                            className="bm-go"
+                            onClick={() => pick(b.page)}
+                            aria-keyshortcuts="Delete"
+                            // Delete removes the bookmark, with Undo in the notice.
+                            onKeyDown={(e) => {
+                              if (e.key !== "Delete" && e.key !== "Backspace") return;
+                              e.preventDefault();
+                              const before = marks;
+                              const next = before.filter((m) => m.page !== b.page);
+                              setMarks(next);
+                              saveBookmarks(p.docKey, next);
+                              const row = e.currentTarget.closest("li");
+                              (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>(".bm-go")?.focus();
+                              p.onNotice?.(t.bookmarkRemoved(b.page), () => {
+                                setMarks(before);
+                                saveBookmarks(p.docKey, before);
+                              });
+                            }}
+                          >
                             <span className="bm-page">{t.edPage(b.page)}</span>
                             {b.label && <span className="bm-label" dir="auto">{b.label}</span>}
                           </button>
@@ -444,7 +498,7 @@ export default function ReaderScreen(p: Props) {
                     focusToken={focusToken}
                     onChange={(patch) => setSearch((s) => ({ ...s, ...patch, current: 0 }))}
                     onPick={(i) => {
-                      setBackTo(pageRef.current);
+                      jumped(pageRef.current);
                       setSearch((s) => ({ ...s, current: i }));
                       if (isPhone()) setPanelOpen(false);
                     }}

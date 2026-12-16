@@ -11,6 +11,8 @@ A document converter, PDF reader and PDF editor for Windows, macOS and Android. 
 - **Tools**: merge, split, organize, compress, crop, page numbers, headers and footers, watermarks, OCR, compare, protect, sign, repair, accessibility check and more.
 - **Convert** Word, OpenDocument, RTF, EPUB, HTML, Markdown, text and images to and from PDF, PDF tables to Excel or CSV, and (on the PC, through LibreOffice) Excel and PowerPoint files to PDF.
 
+On a computer, press **?** in the reader or the editor (or open Settings) for the keyboard shortcuts.
+
 ## Privacy
 
 Your files never leave your device. The app goes online for two things only: the optional LibreOffice download on desktop (its checksum is pinned), and checking this repository's releases for updates (at most once an hour, and it can be turned off in Settings). Every operation writes a new file; an opened file is never overwritten.
@@ -39,6 +41,8 @@ Desktop builds need Rust and the Tauri prerequisites; Android builds need the An
 - **التعديل**: تظليل وتعليقات ورسم وأشكال ونصوص وأختام وتوقيعات وحقول نماذج وتنقيح، ثم حفظ نسخة جديدة.
 - **الأدوات**: دمج وتقسيم وترتيب وضغط وقص وترقيم وعلامات مائية وتعرّف ضوئي على النص ومقارنة وحماية وتوقيع وإصلاح وغيرها.
 - **التحويل** بين PDF وملفات وورد وأوبن دوكيومنت والكتب الإلكترونية والصور، وجداول PDF إلى إكسل، وملفات إكسل وباوربوينت إلى PDF على الكمبيوتر.
+
+على الكمبيوتر، اضغط **?** في القارئ أو المحرّر (أو افتح الإعدادات) لترى اختصارات لوحة المفاتيح.
 
 **الخصوصية:** ملفاتك لا تغادر جهازك. لا يتصل التطبيق بالإنترنت إلا لتنزيل ليبر أوفيس الاختياري، وللتحقق من التحديثات (يمكن إيقافه من الإعدادات). كل عملية تكتب ملفًا جديدًا، ولا يُكتب فوق الملف المفتوح أبدًا.
 

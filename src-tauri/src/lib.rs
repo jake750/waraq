@@ -78,6 +78,7 @@ pub fn run() {
             mobile::android_persist,
             mobile::android_recent_copy,
             mobile::android_immersive,
+            mobile::android_keep_awake,
             mobile::android_print,
             mobile::android_tts_has,
             mobile::android_tts_speak,

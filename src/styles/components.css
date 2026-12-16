@@ -699,6 +699,16 @@ svg.lucide {
   margin: var(--sp-1) var(--sp-2-5);
   background: var(--stroke);
 }
+/* A context menu (right click on a Recent row) opens where it was asked for; MoreMenu places it. */
+.tone-scrim:has(+ .more-at) {
+  z-index: var(--z-scrim);
+}
+.tone-menu.more-menu.more-at {
+  position: fixed;
+  inset: auto;
+  z-index: var(--z-sheet);
+  transform-origin: top left;
+}
 /* A row's menu (Recent, on touch screens) is a sheet from the bottom on every screen size. It is
    put under <body>, away from the list's clipping and transforms. */
 .tone-scrim:has(+ .more-sheet) {
@@ -958,4 +968,28 @@ kbd {
   background: var(--surface-2);
   font: 600 var(--fs-xs) / 1.4 ui-monospace, monospace;
   text-align: center;
+}
+
+/* ---------- Zoom value (reader and editor bars): the page size, a click for more or to reset ---------- */
+.zoom-value {
+  min-width: 4.5ch;
+  min-block-size: 32px;
+  padding: 0 var(--sp-1-5);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  text-align: center;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.zoom-value:disabled {
+  cursor: default;
+}
+.zoom-value:not(:disabled):hover,
+.zoom-value[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--text);
 }

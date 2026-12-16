@@ -24,6 +24,8 @@ export type ReaderAction =
   | "screenUp"
   | "fullscreen"
   | "night"
+  | "historyBack"
+  | "historyForward"
   | "escape";
 
 /**
@@ -46,6 +48,9 @@ export function readerAction(k: ReaderKey, o: { rtl: boolean; single: boolean })
   if (mod && letter === "P") return "print";
   if (mod && letter === "D") return "bookmark";
   if (k.key === "F3") return k.shift ? "findPrev" : "findNext";
+  // Alt+← / Alt+→: back and forward through jumps, as in a browser (whatever the reading direction).
+  if (k.alt && !mod && k.key === "ArrowLeft") return "historyBack";
+  if (k.alt && !mod && k.key === "ArrowRight") return "historyForward";
   if (mod || k.alt) return null;
   if (k.key === "ArrowRight") return o.rtl ? "prev" : "next";
   if (k.key === "ArrowLeft") return o.rtl ? "next" : "prev";

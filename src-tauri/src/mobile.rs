@@ -163,6 +163,13 @@ pub async fn android_display_name(app: tauri::AppHandle, uri: String) -> Result<
     call(&app, "displayName", serde_json::json!({ "uri": uri })).await
 }
 
+/// Keeps the screen on (reading aloud, auto-scroll, a long conversion): WebViews lack the Wake Lock API.
+#[tauri::command]
+pub async fn android_keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    let _: Value = call(&app, "keepAwake", serde_json::json!({ "on": on })).await?;
+    Ok(())
+}
+
 /// Full-screen reading: hides the system bars (on desktop the window itself goes full screen).
 #[tauri::command]
 pub async fn android_immersive(app: tauri::AppHandle, on: bool) -> Result<(), String> {

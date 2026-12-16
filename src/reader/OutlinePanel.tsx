@@ -90,6 +90,20 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
             className="outline-filter"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            // Enter opens the first match; ↓ moves into the list; Escape empties the box.
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown[0]) {
+                e.preventDefault();
+                onPick(shown[0].item.page);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.currentTarget.closest(".reader-panel, .panel-body")?.querySelector<HTMLElement>(".outline button")?.focus();
+              } else if (e.key === "Escape" && query) {
+                e.preventDefault();
+                e.stopPropagation();
+                setQuery("");
+              }
+            }}
             placeholder={t.outlineFilter}
             aria-label={t.outlineFilter}
             dir="auto"

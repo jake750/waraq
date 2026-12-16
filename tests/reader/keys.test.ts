@@ -46,7 +46,9 @@ describe("readerAction", () => {
   it("leaves other keys and modified letters alone", () => {
     expect(readerAction(k("n", { ctrl: true }), ltr)).toBeNull();
     expect(readerAction(k("x"), ltr)).toBeNull();
-    expect(readerAction(k("ArrowRight", { alt: true }), ltr)).toBeNull();
+    expect(readerAction(k("ArrowRight", { alt: true, ctrl: true }), ltr)).toBeNull();
+    expect(readerAction(k("ArrowLeft", { alt: true }), rtl)).toBe("historyBack");
+    expect(readerAction(k("ArrowRight", { alt: true }), rtl)).toBe("historyForward");
     expect(readerAction(k("Escape"), ltr)).toBe("escape");
     expect(readerAction(k("?", { shift: true }), ltr)).toBe("help");
   });

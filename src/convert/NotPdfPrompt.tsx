@@ -13,12 +13,12 @@ export default function NotPdfPrompt({ name, busy, progress, canOpen, onConvert,
   return (
     <>
       <div className="scrim" onClick={busy ? undefined : onCancel} />
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="notpdf-title" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="notpdf-title" aria-describedby="notpdf-body" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
         <div className="dialog-icon">
           <FileText size={ICON.lg} />
         </div>
         <h2 id="notpdf-title">{t.notPdfTitle}</h2>
-        <p dir="auto" className="clamp" title={name}>
+        <p dir="auto" className="clamp" title={name} id="notpdf-body">
           {t.notPdfBody(name)}
         </p>
         {busy && (

@@ -1,9 +1,13 @@
 import type { NightOptions } from "./night";
 import { memo, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import PdfThumb from "../pdf/PdfThumb";
 import { useT } from "../i18n";
 import { pageLabel } from "./pageLabels";
+import MoreMenu from "./MoreMenu";
+import Presence from "../ui/Presence";
+import { Bookmark, BookmarkMinus, ClipboardCopy } from "lucide-react";
 
 /** Larger thumbnails (and a wider panel, in reader.css) on big screens; follows the window as it is resized. */
 const thumbWidth = () => (typeof window !== "undefined" && window.innerWidth >= 1400 ? 168 : 132);
@@ -26,11 +30,26 @@ type Props = {
   marked?: ReadonlySet<number>;
   labels?: string[] | null;
   onPick(page: number): void;
+  /** A right click (or long press) on a thumbnail offers these for its page. */
+  onBookmark?(page: number): void;
+  onCopyText?(page: number): void;
 };
 
 /** Page thumbnails; each renders only while near the visible part of the list. Arrow keys move between them. */
-export default function Thumbnails({ doc, ratio, current, night = false, marked, labels, onPick }: Props) {
+export default function Thumbnails({ doc, ratio, current, night = false, marked, labels, onPick, onBookmark, onCopyText }: Props) {
+  const t = useT();
   const listRef = useRef<HTMLDivElement>(null);
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const onMenu = (e: React.MouseEvent) => {
+    const page = Number((e.target as HTMLElement).closest<HTMLElement>("[data-thumb]")?.dataset.thumb);
+    if (!page || (!onBookmark && !onCopyText)) return;
+    e.preventDefault();
+    // At the pointer on a computer; a sheet on phones (or from the menu key, which has no pointer).
+    const phone = window.matchMedia?.("(max-width: 719px)").matches;
+    setMenuAt(phone || (!e.clientX && !e.clientY) ? null : { x: e.clientX, y: e.clientY });
+    setMenuFor(page);
+  };
   const width = useThumbWidth();
   useEffect(() => {
     listRef.current
@@ -48,7 +67,7 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
     el?.scrollIntoView({ block: "nearest" });
   };
   return (
-    <div className="thumbs" ref={listRef} onKeyDown={onKey}>
+    <div className="thumbs" ref={listRef} onKeyDown={onKey} onContextMenu={onMenu}>
       {Array.from({ length: doc.numPages }, (_, i) => (
         <Thumb
           key={i}
@@ -63,6 +82,25 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
           onPick={onPick}
         />
       ))}
+      {/* Under <body>: the panel's own transforms would move a fixed menu. */}
+      {createPortal(
+      <Presence show={menuFor !== null}>
+        {menuFor !== null && (
+          <MoreMenu
+            sheet={!menuAt}
+            at={menuAt}
+            title={`${t.page} ${pageLabel(labels, menuFor) ?? menuFor}`}
+            onClose={() => setMenuFor(null)}
+            items={[
+              { label: t.goToPage, run: () => onPick(menuFor) },
+              ...(onBookmark ? [{ label: marked?.has(menuFor) ? t.bookmarkRemove : t.bookmarkAdd, icon: marked?.has(menuFor) ? BookmarkMinus : Bookmark, run: () => onBookmark(menuFor) }] : []),
+              ...(onCopyText ? [{ label: t.copyPageText, icon: ClipboardCopy, run: () => onCopyText(menuFor) }] : []),
+            ]}
+          />
+        )}
+      </Presence>,
+      document.body,
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, res
 import { pickFolder, revealOutput, saveOutput } from "./convert/native";
 import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
+import { OPEN_DOC, TOOL_DROP } from "./shell/events";
 import type { EditSource } from "./editor/EditorScreen";
 import { pickPdfs } from "./tools/pickPdfs";
 import ErrorBoundary from "./shell/ErrorBoundary";
@@ -148,8 +149,13 @@ export default function App() {
     const html = document.documentElement;
     html.lang = lang;
     html.dir = dirFor(lang);
-    document.title = open ? `${open.name} — ${t.appName}` : t.appName;
-  }, [lang, t, open]);
+  }, [lang]);
+  // The window's title says where you are (the editor sets its own, with a mark for unsaved changes).
+  useEffect(() => {
+    if (route === "editor") return;
+    const place = route === "reader" && open ? open.name : route === "tools" ? t.navTools : route === "convert" ? t.navConvert : null;
+    document.title = place ? `${place} — ${t.appName}` : t.appName;
+  }, [t, open, route]);
 
   useEffect(() => trackLastPress(), []);
   const themeApplied = useRef(false);
@@ -312,6 +318,12 @@ export default function App() {
   );
 
   // Browser preview only: window.__waraqQueue(["/fixtures/office/sample.docx"]) queues dev files,
+  // A tool's finished PDF opens here, in the reader ("Open in Waraq" in its results).
+  useEffect(() => {
+    const on = (e: Event) => openDocument((e as CustomEvent<DocRef>).detail);
+    window.addEventListener(OPEN_DOC, on);
+    return () => window.removeEventListener(OPEN_DOC, on);
+  }, [openDocument]);
   // window.__waraqOpen([...]) opens them as if picked together.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -383,7 +395,7 @@ export default function App() {
           const { handleFiles, route } = latest.current;
           // A tool waiting for its file (its drop zone is on screen) takes the drop.
           if (route === "tools" && document.querySelector(".tools .dropzone")) {
-            window.dispatchEvent(new CustomEvent("waraq-tool-drop", { detail: p.paths.map((path) => ({ kind: "path", path })) }));
+            window.dispatchEvent(new CustomEvent(TOOL_DROP, { detail: p.paths.map((path) => ({ kind: "path", path })) }));
             return;
           }
           handleFiles(
@@ -615,6 +627,11 @@ export default function App() {
               )
             }
             onEdit={(start) => editDocument(open.ref, open.name, start && { page: start.page - 1, marks: start.marks })}
+            onReveal={
+              open.ref.kind === "path" && !open.ref.path.startsWith("dev:")
+                ? () => open.ref.kind === "path" && revealOutput({ path: open.ref.path, name: open.name }).catch(() => showToast(t.actionFailed))
+                : undefined
+            }
             onConvert={async () => {
               const skipped = await conv.add([open.ref]);
               if (skipped.length) showToast(skippedText(t, skipped));

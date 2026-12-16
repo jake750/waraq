@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { plainNotes } from "../update/notes";
 import { CREDITS } from "./credits";
 import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
@@ -152,7 +153,7 @@ function UpdatePrompt({ u }: { u: Updates }) {
       {s.found.notes && (
         <details className="update-whatsnew">
           <summary>{t.updWhatsNew}</summary>
-          <p dir="auto">{s.found.notes}</p>
+          <p dir="auto">{plainNotes(s.found.notes)}</p>
         </details>
       )}
       <div className="update-prompt-actions">
@@ -260,6 +261,11 @@ function Prefs({
           {t.reduceMotion}
         </label>
         <p className="settings-hint">{t.reduceMotionHint}</p>
+        {(display.textScale !== 1 || display.motion !== "system") && (
+          <button type="button" className="link-btn" onClick={() => onDisplay({ textScale: 1, motion: "system" })}>
+            {t.displayReset}
+          </button>
+        )}
       </div>
       {(onShowKeys || onClearRecent) && (
         <div className="pref">

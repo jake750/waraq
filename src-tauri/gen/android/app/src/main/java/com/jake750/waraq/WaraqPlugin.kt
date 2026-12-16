@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
@@ -254,6 +255,17 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve()
     } catch (e: Exception) {
       invoke.reject("no-app", e)
+    }
+  }
+
+  /** Keeps the screen on while the app reads aloud, scrolls by itself or converts. */
+  @Command
+  fun keepAwake(invoke: Invoke) {
+    val on = invoke.getArgs().getBoolean("on", false)
+    activity.runOnUiThread {
+      if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      invoke.resolve()
     }
   }
 

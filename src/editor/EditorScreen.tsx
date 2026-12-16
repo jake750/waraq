@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
+import { onRovingFocus, onRovingKey } from "../ui/roving";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { PDFDocument } from "pdf-lib";
 import {
@@ -638,6 +639,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   // Leaving another way than the editor's own close (the sidebar, a dropped or shared file):
   // with unsaved changes, ask first, then carry on to where the user was going.
   const pendingGo = useRef<(() => void) | null>(null);
+  // "• name — Waraq" while there are unsaved changes, as desktop editors mark them.
+  useEffect(() => {
+    document.title = `${dirty ? "• " : ""}${src.name} — ${t.appName}`;
+  }, [dirty, src.name, t]);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   useEffect(() => {
@@ -672,7 +677,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   // Keyboard: undo/redo, delete, escape, nudge.
   // `blocked`: a dialog (save, leave, signature) or a save in progress owns the keyboard.
-  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage() });
+  const keyState = () => ({ askSave: () => dirty && setSaveAsk(true), showKeys: () => setKeysHelp(true), pickTool, blocked: saveAsk || leaveAsk || signing || busy || keysHelp, remove, leave, editing, nudge, hasSel: !!sel || group.length > 0, sel, grouped: group.length > 0, duplicate, duplicateGroup, editSelected, selectPage, page: () => currentPage(), goPage: (d: 1 | -1) => scrollToPage(Math.min(Math.max(0, currentPage() + d), sizes.length - 1)) });
   const keys = useRef(keyState());
   keys.current = keyState();
   useEffect(() => {
@@ -685,6 +690,14 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       if (mod && e.code === "KeyS") {
         e.preventDefault();
         keys.current.askSave();
+      } else if (mod && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0")) {
+        // Zoom as in the reader: Ctrl + / − and Ctrl 0 back to the width of the window.
+        e.preventDefault();
+        if (e.key === "0") setZoom(1);
+        else setZoom((z) => clampZoom(e.key === "-" ? z / 1.25 : z * 1.25));
+      } else if (!mod && (e.key === "PageDown" || e.key === "PageUp") && !keys.current.hasSel) {
+        e.preventDefault();
+        keys.current.goPage(e.key === "PageDown" ? 1 : -1);
       } else if (e.key === "?") {
         e.preventDefault();
         keys.current.showKeys();
@@ -935,6 +948,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
           <button className="icon-btn" onClick={() => setZoom((z) => clampZoom(z / 1.25))} disabled={zoom <= ZOOM_MIN} title={t.zoomOut} aria-label={t.zoomOut}>
             <ZoomOut size={ICON.md} />
           </button>
+          {/* The real size of the pages; a click goes back to the width of the window. */}
+          <button className="zoom-value desk-only" onClick={() => setZoom(1)} disabled={zoom === 1} title={t.fitWidth} aria-label={`${t.fitWidth} (${Math.round(scale * 100)}%)`}>
+            {Math.round(scale * 100)}%
+          </button>
           <button className="icon-btn" onClick={() => setZoom((z) => clampZoom(z * 1.25))} disabled={zoom >= ZOOM_MAX} title={t.zoomIn} aria-label={t.zoomIn}>
             <ZoomIn size={ICON.md} />
           </button>
@@ -992,7 +1009,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       <p className="ed-tool-now" aria-live="polite">
         {toolName}
       </p>
-      <div className="ed-strip" role="toolbar" aria-label={t.edTools}>
+      <div className="ed-strip" role="toolbar" aria-label={t.edTools} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus}>
         {/* Grouped by job: select · mark up text · draw · insert. */}
         {toolGroups.map((group, gi) => (
           <Fragment key={gi}>
@@ -1038,7 +1055,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         {showColors && (
           <>
             <span className="ed-sep" />
-            <div className="ed-group" role="radiogroup" aria-label={t.edColor}>
+            <div className="ed-group" role="radiogroup" aria-label={t.edColor} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus}>
               {Object.entries(COLORS).map(([name, c]) => (
                 <button
                   key={name}
@@ -1060,7 +1077,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         {showStroke && (
           <>
             <span className="ed-sep" />
-            <div className="ed-group" role="radiogroup" aria-label={t.edStroke}>
+            <div className="ed-group" role="radiogroup" aria-label={t.edStroke} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus}>
               {STROKES.map((s) => (
                 <button key={s} role="radio" aria-checked={curStroke === s} className="icon-btn ed-stroke" onClick={() => chooseStroke(s)} aria-label={`${t.edStroke} ${s}`}>
                   <span style={{ height: Math.max(2, s * 1.2), background: css(curColor) }} />
@@ -1133,7 +1150,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
         {showSize && (
           <>
             <span className="ed-sep" />
-            <div className="ed-group" role="radiogroup" aria-label={t.edTextSize}>
+            <div className="ed-group" role="radiogroup" aria-label={t.edTextSize} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus}>
               {SIZES.map((s) => (
                 <button key={s} role="radio" aria-checked={curSize === s} className="icon-btn ed-size" onClick={() => chooseSize(s)} aria-label={`${t.edTextSize} ${s}`}>
                   <span style={{ fontSize: 9 + SIZES.indexOf(s) * 3 }}>{t.edAa}</span>
@@ -1190,7 +1207,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                     if (r.count) dispatch({ type: "updateMany", patches: r.update, marks: r.add });
                     onToast(r.count ? t.edReplaced(r.count) : t.edFoundNone);
                   } catch (err) {
-                    onToast(String(err));
+                    console.error(err);
+                    onToast(t.actionFailed);
                   } finally {
                     setReplacing(false);
                   }
@@ -1237,7 +1255,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 onSaveFile={(name, bytes) =>
                   saveOutput(bytes, name, folderOf(src.ref), "application/octet-stream").then(
                     (s) => onToast(t.savedAs(s.name)),
-                    (e) => onToast(String(e)),
+                    (e) => {
+                    console.error(e);
+                    onToast(t.saveFailed);
+                  },
                   )
                 }
                 key={i}
@@ -1294,7 +1315,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             onExport={() =>
               saveOutput(new TextEncoder().encode(marksToXfdf(marks, src.name)), src.name.replace(/\.pdf$/i, "") + " (comments).xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
                 (s) => onToast(t.savedAs(s.name)),
-                (e) => onToast(String(e)),
+                (e) => {
+                    console.error(e);
+                    onToast(t.saveFailed);
+                  },
               )
             }
             onImport={(xml) => {
@@ -1338,7 +1362,10 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             onExport={() =>
               saveOutput(new TextEncoder().encode(toXfdf(fields, values, src.name)), src.name.replace(/\.pdf$/i, "") + ".xfdf", folderOf(src.ref), "application/vnd.adobe.xfdf").then(
                 (s) => onToast(t.savedAs(s.name)),
-                (e) => onToast(String(e)),
+                (e) => {
+                    console.error(e);
+                    onToast(t.saveFailed);
+                  },
               )
             }
             onImport={(xml) => {
@@ -1489,9 +1516,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       {saveAsk && (
         <>
           <div className="scrim" onClick={() => !busy && setSaveAsk(false)} />
-          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="save-title" onKeyDown={(e) => e.key === "Escape" && !busy && setSaveAsk(false)}>
+          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="save-title" aria-describedby="save-sub" onKeyDown={(e) => e.key === "Escape" && !busy && setSaveAsk(false)}>
             <h2 id="save-title">{t.edSaveTitle}</h2>
-            <p dir="auto">{t.edSaveSub(suffixName(src.name, "edited"))}</p>
+            <p dir="auto" id="save-sub">{t.edSaveSub(suffixName(src.name, "edited"))}</p>
             <label className="check">
               <input type="checkbox" checked={flatten} onChange={(e) => setFlatten(e.target.checked)} />
               <span>{t.edFlatten}</span>
@@ -1515,12 +1542,12 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       {leaveAsk && (
         <>
           <div className="scrim" onClick={keepEditing} />
-          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" onKeyDown={(e) => e.key === "Escape" && keepEditing()}>
+          <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-sub" onKeyDown={(e) => e.key === "Escape" && keepEditing()}>
             <div className="dialog-icon warn" aria-hidden>
               <TriangleAlert size={ICON.lg} />
             </div>
             <h2 id="leave-title">{t.edLeaveTitle}</h2>
-            <p>{t.edLeaveSub}</p>
+            <p id="leave-sub">{t.edLeaveSub}</p>
             <div className="dialog-actions">
               <button
                 className="btn btn-ghost danger"

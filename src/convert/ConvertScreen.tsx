@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
+import { useWakeLock } from "../ui/wakeLock";
 import { useT } from "../i18n";
-import { isAndroid } from "../platform";
+import { isAndroid, isMac } from "../platform";
 import { pickFiles } from "../files/docRef";
 import { TARGET_MIME as MIME, targetsFor, type Target } from "./formats";
 import { officeCancel, openOutput, pickFolder, revealOutput, shareOutput } from "./native";
@@ -9,7 +10,7 @@ import { skippedText, type ConvertApi } from "./useConvert";
 import OfficePromptDialog from "./OfficePrompt";
 import Presence, { EXIT_MS } from "../ui/Presence";
 import { loadPaper, PAPERS, savePaper, saveTarget, type Paper } from "../prefs";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import "./convert.css";
 import { ICON } from "../shell/icons";
 import ScreenHeader from "../shell/ScreenHeader";
@@ -29,6 +30,20 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
   const { queue } = api;
   const waiting = queue.jobs.filter((j) => j.state === "queued");
   const busy = queue.running || queue.jobs.some((j) => j.state === "running");
+  // A long batch shouldn't stop because the screen went dark.
+  useWakeLock(busy);
+  // Ctrl+Enter starts the batch from anywhere on the screen (a dialog open over it keeps the keys).
+  const startKey = useRef<() => void>(() => {});
+  startKey.current = () => !busy && !api.prompt && waiting.length > 0 && api.start();
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      startKey.current();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
   const waitingImages = waiting.filter((j) => IMAGE.includes(j.fmt) && j.inputs.length === 1).length;
   const allTargets = ALL_TARGETS.filter((tg) => waiting.some((j) => targetsFor(j.fmt, platform).includes(tg)));
   const finished = queue.jobs.some(isFinished);
@@ -169,7 +184,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
                   {t.stop}
                 </button>
               ) : (
-                <button className="btn btn-primary" disabled={waiting.length === 0} onClick={api.start}>
+                <button className="btn btn-primary" disabled={waiting.length === 0} onClick={api.start} aria-keyshortcuts="Control+Enter" title={`${isMac() ? "⌘" : "Ctrl+"}Enter`}>
                   {t.startConvert}
                   {waiting.length > 1 ? ` (${waiting.length})` : ""}
                 </button>

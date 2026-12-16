@@ -86,7 +86,14 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
   };
   // Touch screens: a row's star and remove sit in one ⋯ menu, so the list isn't a column of buttons.
   const [menuFor, setMenuFor] = useState<RecentItem | null>(null);
+  // Where the menu opens: at the pointer (right click) or under ⋯; phones always get a sheet.
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const openMenu = (item: RecentItem, at: { x: number; y: number } | null) => {
+    setMenuAt(window.matchMedia?.("(max-width: 719px)").matches ? null : at);
+    setMenuFor(item);
+  };
   const closeMenu = useCallback(() => setMenuFor(null), []);
+  const list = useRef<HTMLUListElement>(null);
   if (items.length === 0)
     return (
       <ul className="recent-list">
@@ -108,12 +115,40 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
           : t.daysAgo(a.n);
   };
   const shown = starredFirst(query.trim() ? items.filter((i) => matchesName(i.name, query)) : items);
+  // ↑/↓ step between the rows' open buttons, Home/End go to the ends (↑ from the first: the filter).
+  const onListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>(".recent-open") ?? [])];
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const to = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : i + (e.key === "ArrowDown" ? 1 : -1);
+    if (to < 0) list.current?.parentElement?.querySelector<HTMLElement>(".recent-filter input")?.focus();
+    else rows[Math.min(to, rows.length - 1)]?.focus();
+  };
   return (
     <>
     {items.length >= FILTER_FROM && (
       <label className="recent-filter">
         <Search size={ICON.sm} aria-hidden />
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.recentFilter} aria-label={t.recentFilter} dir="auto" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          // Enter opens the first match, ↓ moves into the list.
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && query.trim() && shown[0]) {
+              e.preventDefault();
+              onOpen(shown[0]);
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              list.current?.querySelector<HTMLElement>(".recent-open")?.focus();
+            }
+          }}
+          placeholder={t.recentFilter}
+          aria-label={t.recentFilter}
+          dir="auto"
+        />
         {query && (
           <button type="button" className="field-clear" onClick={() => setQuery("")} aria-label={t.clear} title={t.clear}>
             <X size={ICON.sm} />
@@ -121,7 +156,7 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
         )}
       </label>
     )}
-    <ul className="recent-list">
+    <ul className="recent-list" ref={list} onKeyDown={onListKey}>
       {shown.length === 0 && (
         <li className="recent-empty">
           <Illustration kind="search" />
@@ -137,7 +172,9 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
             // Right-click (or long press, or the menu key) opens the row's menu, as in a file manager.
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenuFor(item);
+              // The menu key (or Shift+F10) reports no pointer: the menu opens at the row then.
+              const r = e.currentTarget.getBoundingClientRect();
+              openMenu(item, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + r.width / 2, y: r.top + r.height / 2 });
             }}
           >
             <button
@@ -154,7 +191,7 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
               }}
             >
               {item.thumb ? (
-                <img className="recent-thumb" src={item.thumb} alt="" aria-hidden="true" />
+                <img className="recent-thumb" src={item.thumb} alt="" aria-hidden="true" loading="lazy" decoding="async" />
               ) : (
                 <span className="recent-icon fold" aria-hidden="true">
                   <i />
@@ -194,7 +231,10 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
             </button>
             <button
               className="icon-btn recent-more"
-              onClick={() => setMenuFor(item)}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openMenu(item, { x: document.documentElement.dir === "rtl" ? r.left : r.right, y: r.bottom + 4 });
+              }}
               aria-haspopup="menu"
               aria-expanded={menuFor?.key === item.key}
               aria-label={`${t.moreActions}: ${item.name}`}
@@ -209,7 +249,8 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
       <Presence show={!!menuFor}>
         {menuFor && (
           <MoreMenu
-            sheet
+            sheet={!menuAt}
+            at={menuAt}
             label={menuFor.name}
             title={menuFor.name}
             onClose={closeMenu}

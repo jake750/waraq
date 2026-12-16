@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { BACK_DIALOG, useBack } from "../shell/back";
 import { Check, Coffee, Flame, Moon } from "lucide-react";
 import { useT } from "../i18n";
 import type { PageTone } from "../prefs";
@@ -63,6 +64,9 @@ export default function ToneMenu({ tone, shown, level, warm, sepiaLevel, secret,
   const nightish = !secret && (tone === "night" || tone === "auto");
   // A night setting picked from another tone turns night on ("auto" keeps following the app).
   const toNight = () => !nightish && onTone("night");
+
+  // Android's back button closes the menu before anything under it.
+  useBack(true, onClose, BACK_DIALOG);
 
   // Focus the chosen tone; Escape or a click outside closes the menu.
   useEffect(() => {

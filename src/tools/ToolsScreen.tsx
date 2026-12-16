@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CheckSquare,
   ExternalLink,
+  BookOpen,
   FilePen,
   FilePlus2,
   FileStack,
@@ -75,6 +76,8 @@ import { move as moveEntry, remove as removeEntry, shift as shiftEntry, writeOut
 import { asConvertError } from "../convert/errors";
 import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/native";
 import type { Saved } from "../convert/queue";
+import { OPEN_DOC, TOOL_DROP } from "../shell/events";
+import { nearestInDirection } from "../ui/roving";
 import { assemble, loadPdf, outlineGroups, pageWeights, partName, partsUnder, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
@@ -89,6 +92,7 @@ import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
 import { pickPdfs } from "./pickPdfs";
 import { matchTool, RECENT_TOOLS } from "./toolPicker";
+import { loadToolOpts, saveToolOpts } from "../prefs";
 import { pushRecent } from "../files/mru";
 import { appKV } from "../files/kv";
 export { pickPdfs };
@@ -289,6 +293,18 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
     ],
   ];
   const all = groups.flatMap(([, items]) => items);
+  // Arrow keys move between the tools as they sit on screen (one column or two); ↑ from the top: the search.
+  const onGridKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const dirs: Record<string, "up" | "down" | "left" | "right"> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+    const dir = dirs[e.key];
+    const at = document.activeElement as HTMLElement | null;
+    if (!dir || !at?.classList.contains("tool-row") || e.altKey || e.ctrlKey || e.metaKey) return;
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".tool-row")];
+    const to = nearestInDirection(rows.map((r) => r.getBoundingClientRect()), rows.indexOf(at), dir);
+    e.preventDefault();
+    if (to !== null) rows[to].focus();
+    else if (dir === "up") search.current?.focus();
+  };
   const recentItems = recent.flatMap((id) => all.filter(([i]) => i === id));
   const found: [Tool | "edit", string, string, ReactNode][] = [
     ["edit", t.toolEdit, t.toolEditSub, <FilePen size={ICON.md} />] as [Tool | "edit", string, string, ReactNode],
@@ -296,7 +312,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
   ].filter(([, title, sub]) => matchTool(query, title, sub));
   return (
     <div className="tools tool-home">
-      <div className="tools-inner">
+      <div className="tools-inner" onKeyDown={onGridKey}>
         <ScreenHeader title={t.toolsTitle} sub={t.toolsSub} />
         <label className="recent-filter tool-search">
           <Search size={ICON.sm} aria-hidden />
@@ -308,7 +324,10 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
             onKeyDown={(e) => {
               // Enter opens the first match; Escape empties the box.
               if (e.key === "Enter" && query.trim() && found[0]) openTool(found[0][0]);
-              else if (e.key === "Escape" && query) {
+              else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.currentTarget.closest(".tools-inner")?.querySelector<HTMLElement>(".tool-row")?.focus();
+              } else if (e.key === "Escape" && query) {
                 e.preventDefault();
                 setQuery("");
               }
@@ -395,10 +414,23 @@ export function Results({ saved, mime = "application/pdf" }: { saved: Saved[]; m
       <span className="tool-results-text">
         {failed ? t.actionFailed : saved.length === 1 ? t.savedAs(saved[0].name) : t.savedParts(saved.length)}
       </span>
-      <button className="btn btn-ghost btn-sm" onClick={() => openOutput(saved[0], mime).catch(err)}>
-        <ExternalLink size={ICON.sm} />
-        {saved.length > 1 ? t.openFirstPart : t.openFile}
-      </button>
+      {mime === "application/pdf" ? (
+        <>
+          {/* A PDF opens here, in Waraq's reader; the icon beside it hands it to another app. */}
+          <button className="btn btn-ghost btn-sm" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_DOC, { detail: savedRef(saved[0]) }))}>
+            <BookOpen size={ICON.sm} />
+            {saved.length > 1 ? t.openFirstPart : t.openInWaraq}
+          </button>
+          <button className="icon-btn" aria-label={t.openWithApp} title={t.openWithApp} onClick={() => openOutput(saved[0], mime).catch(err)}>
+            <ExternalLink size={ICON.sm} />
+          </button>
+        </>
+      ) : (
+        <button className="btn btn-ghost btn-sm" onClick={() => openOutput(saved[0], mime).catch(err)}>
+          <ExternalLink size={ICON.sm} />
+          {saved.length > 1 ? t.openFirstPart : t.openFile}
+        </button>
+      )}
       {isAndroid() ? (
         <button className="icon-btn" aria-label={t.share} title={t.share} onClick={() => shareOutput(saved[0], mime).catch(err)}>
           <Share2 size={ICON.sm} />
@@ -412,8 +444,8 @@ export function Results({ saved, mime = "application/pdf" }: { saved: Saved[]; m
   );
 }
 
-/** The event App sends when files are dropped while a tool waits for them (see Pick). */
-export const TOOL_DROP = "waraq-tool-drop";
+const savedRef = (s: Saved): DocRef => (s.uri ? { kind: "uri", uri: s.uri } : { kind: "path", path: s.path });
+
 
 function Pick({ label, multiple, onPicked }: { label: string; multiple: boolean; onPicked(refs: DocRef[]): void }) {
   const t = useT();
@@ -931,7 +963,12 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
 function Numbers({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
-  const [opts, setOpts] = useState<NumberOpts>({ pos: "center", start: 1, skipFirst: false, format: "n" });
+  // Position and style come back from last time; the start number belongs to the file and doesn't.
+  const [opts, setOpts] = useState<NumberOpts>(() => {
+    const o = loadToolOpts("numbers", { pos: "center", skipFirst: false, format: "n", prefix: "", digits: 1 });
+    return { start: 1, pos: o.pos === "outer" ? "outer" : "center", skipFirst: o.skipFirst, format: o.format === "n-of" ? "n-of" : "n", prefix: latinPrefix(o.prefix), digits: [1, 3, 4, 6, 8].includes(o.digits) ? o.digits : 1 };
+  });
+  useEffect(() => saveToolOpts("numbers", { pos: opts.pos, skipFirst: opts.skipFirst, format: opts.format, prefix: opts.prefix ?? "", digits: opts.digits ?? 1 }), [opts]);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
@@ -1590,10 +1627,13 @@ const WATERMARK_INKS = { grey: "#6b7280", red: "#c0262d", blue: "#2c58b0" } as c
 function Watermark({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
-  const [text, setText] = useState("");
-  const [ink, setInk] = useState<keyof typeof WATERMARK_INKS>("grey");
-  const [opacity, setOpacity] = useState(0.18);
-  const [diagonal, setDiagonal] = useState(true);
+  // The last watermark's words and look come back (a stamp is often the same each time).
+  const [last] = useState(() => loadToolOpts("watermark", { text: "", ink: "grey", opacity: 0.18, diagonal: true }));
+  const [text, setText] = useState(last.text);
+  const [ink, setInk] = useState<keyof typeof WATERMARK_INKS>(last.ink in WATERMARK_INKS ? (last.ink as keyof typeof WATERMARK_INKS) : "grey");
+  const [opacity, setOpacity] = useState(Math.min(1, Math.max(0.05, last.opacity)));
+  const [diagonal, setDiagonal] = useState(last.diagonal);
+  useEffect(() => saveToolOpts("watermark", { text, ink, opacity, diagonal }), [text, ink, opacity, diagonal]);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
@@ -1672,7 +1712,11 @@ function Watermark({ fail }: { fail(e: unknown): void }) {
 function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
-  const [opts, setOpts] = useState<HeaderFooter>({ header: "", footer: "", align: "center", size: 10, skipFirst: false });
+  const [opts, setOpts] = useState<HeaderFooter>(() => {
+    const o = loadToolOpts("headerFooter", { header: "", footer: "", align: "center", size: 10, skipFirst: false });
+    return { ...o, align: o.align === "start" || o.align === "end" ? o.align : "center", size: Math.min(24, Math.max(6, o.size)) };
+  });
+  useEffect(() => saveToolOpts("headerFooter", opts), [opts]);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;

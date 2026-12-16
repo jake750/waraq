@@ -106,7 +106,14 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   rows of icon (optional), label, shortcut; `checked` makes radio rows; `sheet` makes a bottom sheet. The reader's
   keys map through `readerAction()` (`src/reader/keys.ts`), the editor's tool letters through `toolForKey()`
   (`src/editor/toolKeys.ts`); the "?" lists come from `src/shell/Shortcuts.tsx`, so add a new key there too.
-  Forgiving search (case, hamza, diacritics) is `foldText`/`matchWords` in `src/text/fold.ts`.
+  Forgiving search (case, hamza, diacritics) is `foldText`/`matchWords` in `src/text/fold.ts`. `at` opens a menu
+  at a point (context menus). Toolbars and radio groups get arrow keys from `onRovingKey` (`src/ui/roving.ts`).
+  Alt+←/→ walk the reader's jump history (`src/reader/jumps.ts`); every jump goes through `jumped()`.
+- **Keep the screen on** with `useWakeLock(active)` (`src/ui/wakeLock.ts`): the Wake Lock API, or on Android the
+  window flag (`keepAwake` in WaraqPlugin.kt), since the WebView lacks the API.
+- **Remembered choices:** small settings live in `src/prefs.ts`; a tool's last options use `loadToolOpts`/`saveToolOpts`
+  (only keys of the fallback, of the same type, come back). Events between split bundles (ToolsScreen is lazy) are named
+  in `src/shell/events.ts`: import a value from a lazy screen and it lands in the main bundle.
 - **Settings that change the whole UI:** text size scales the root font (all sizes are rem) and "Reduce motion" sets
   `:root[data-motion="reduce"]`; both are applied before first paint by `public/boot.js`. Check motion with
   `reducedMotion()` (`src/ui/motion.ts`), never `matchMedia` directly.

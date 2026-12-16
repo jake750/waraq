@@ -167,3 +167,40 @@ export const saveTextScale = (s: number) => write("waraq.textScale", String(s));
 export type MotionPref = "system" | "reduce";
 export const loadMotion = (): MotionPref => (read("waraq.motion") === "reduce" ? "reduce" : "system");
 export const saveMotion = (m: MotionPref) => write("waraq.motion", m);
+
+// Reader side panel: the tab last shown, and (wide screens only) whether it was open.
+const PANEL_TABS = ["thumbs", "outline", "search", "comments", "marks", "info"] as const;
+export type PanelTab = (typeof PANEL_TABS)[number];
+export function loadPanelTab(): PanelTab {
+  const v = read("waraq.panelTab");
+  // Search opens by its own key (Ctrl+F); starting on an empty search tab says nothing.
+  return (PANEL_TABS as readonly string[]).includes(v ?? "") && v !== "search" ? (v as PanelTab) : "thumbs";
+}
+export const savePanelTab = (tab: PanelTab) => write("waraq.panelTab", tab);
+export function loadPanelOpen(fallback: boolean): boolean {
+  const v = read("waraq.panelOpen");
+  return v === "1" ? true : v === "0" ? false : fallback;
+}
+export const savePanelOpen = (open: boolean) => write("waraq.panelOpen", open ? "1" : "0");
+
+/**
+ * A tool's last settings (watermark text, page-number position…), so the next run starts from them.
+ * Only keys of `fallback` with a value of the same type are taken: an old or damaged entry can't
+ * hand the tool something it doesn't expect.
+ */
+export function loadToolOpts<T extends Record<string, unknown>>(tool: string, fallback: T): T {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(read(`waraq.tool.${tool}`) ?? "null");
+  } catch {
+    return fallback;
+  }
+  if (!saved || typeof saved !== "object") return fallback;
+  const out: Record<string, unknown> = { ...fallback };
+  for (const k of Object.keys(fallback)) {
+    const v = (saved as Record<string, unknown>)[k];
+    if (v !== undefined && typeof v === typeof fallback[k]) out[k] = v;
+  }
+  return out as T;
+}
+export const saveToolOpts = (tool: string, opts: Record<string, unknown>) => write(`waraq.tool.${tool}`, JSON.stringify(opts));

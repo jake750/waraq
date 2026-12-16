@@ -50,3 +50,24 @@ test("Escape and a tap outside close it", () => {
   act(() => host.querySelector<HTMLElement>(".tone-scrim")!.click());
   expect(onClose).toHaveBeenCalledTimes(2);
 });
+
+test("Home, End and a first letter move between rows", () => {
+  const onClose = vi.fn();
+  const items = [
+    { label: "Bookmark", run: vi.fn() },
+    { label: "Copy text", run: vi.fn() },
+    { label: "Convert", run: vi.fn() },
+    { label: "Print", run: vi.fn() },
+  ];
+  act(() => root.render(h(MoreMenu, { items, onClose })));
+  const rows = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const press = (key: string) => act(() => void (document.activeElement ?? rows[0]).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+  press("End");
+  expect(document.activeElement).toBe(rows[3]);
+  press("Home");
+  expect(document.activeElement).toBe(rows[0]);
+  press("c");
+  expect(document.activeElement).toBe(rows[1]);
+  press("c");
+  expect(document.activeElement).toBe(rows[2]);
+});

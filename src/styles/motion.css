@@ -1374,8 +1374,28 @@ p {
   .toast {
     background: var(--toast-bg);
   }
-  .tabbar {
+  .tabbar,
+  :root .reader-bar:not(.ed-bar) {
     background: var(--surface);
+  }
+  .reader-bar:not(.ed-bar)::before {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* Forced colours (Windows high contrast) drop background tints, so the chosen row, tab or
+   page would look like the others: give each a system-coloured outline instead. */
+@media (forced-colors: active) {
+  .more-item[aria-checked="true"],
+  .panel-tabs [aria-selected="true"],
+  .doc-tab-name[aria-selected="true"],
+  .segmented [aria-pressed="true"],
+  .thumb[aria-current="page"] .thumb-canvas,
+  .outline button[aria-current="true"],
+  .nav-item[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
