@@ -8,6 +8,7 @@ import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
 import { linesOf, paragraphsOf, type Line, type Para } from "../convert/fromPdf";
 import { pageLayout } from "../text/search";
+import { pageLabel } from "./pageLabels";
 import { loadReflowLayout, loadReflowSize, saveReflowLayout, saveReflowSize, type ReflowLayout } from "../prefs";
 
 /** Pages read into text at a time, as the reader nears the end of what is shown. */
@@ -33,6 +34,8 @@ type Props = {
   doc: PDFDocumentProxy;
   /** 1-based page to start at. */
   start: number;
+  /** The file's printed page names ("iv"), for the page headings. */
+  labels?: string[] | null;
   /** The reader's page tone (" night", " sepia"…), so the text matches the pages. */
   toneClass: string;
   /** Back to the pages, at the page being read. */
@@ -52,7 +55,7 @@ export const reflowText = (pages: { paras: Para[] }[]): string =>
  * The document as plain text that flows to the screen's width, at a size the reader picks: easier
  * on a phone than a whole page. Pictures, tables and layout are left out (it says so).
  */
-export default function ReflowView({ doc, start, toneClass, onClose, onCopy }: Props) {
+export default function ReflowView({ doc, start, labels, toneClass, onClose, onCopy }: Props) {
   const t = useT();
   const [size, setSize] = useState(loadReflowSize);
   const [layout, setLayout] = useState(loadReflowLayout);
@@ -70,6 +73,8 @@ export default function ReflowView({ doc, start, toneClass, onClose, onCopy }: P
   const scroller = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const reading = useRef(start);
+  // The keyboard scrolls the text at once (arrows, Page Down, Space), not the pages under it.
+  useEffect(() => scroller.current?.focus({ preventScroll: true }), []);
 
   const read = useCallback(
     async (from: number, to: number): Promise<Page[]> => {
@@ -181,6 +186,7 @@ export default function ReflowView({ doc, start, toneClass, onClose, onCopy }: P
       </div>
       <div
         ref={scroller}
+        tabIndex={-1}
         className={`reflow-scroll reflow-${layout.spacing} reflow-${layout.width}`}
         onScroll={onScroll}
         style={{ fontSize: `calc(var(--fs-lg) * ${size})` }}
@@ -197,7 +203,7 @@ export default function ReflowView({ doc, start, toneClass, onClose, onCopy }: P
             <section key={page} className="reflow-page">
               <button type="button" className="reflow-page-no" data-reflow-page={page} onClick={() => onClose(page)} title={t.reflowShowPage}>
                 <FileText size={ICON.sm} aria-hidden />
-                {t.edPage(page)}
+                {t.edPage(pageLabel(labels, page) ?? page)}
               </button>
               {paras.length ? (
                 paras.map((p, i) =>

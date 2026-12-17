@@ -31,3 +31,14 @@ describe("scrollProgress", () => {
     expect(scrollProgress(0, 100, 200)).toBe(1);
   });
 });
+
+describe("jumps keep the place on the page", () => {
+  it("goes back to the lines left, and skips a place the view is already on", () => {
+    const j = recordJump(recordJump(NO_JUMPS, 2.4), 9.25);
+    const r = walkJumps(j, 14, -1);
+    expect(r?.to).toBe(9.25);
+    // Already back on 9.25: the step goes on to 2.4 instead of standing still.
+    expect(walkJumps(j, 9.25, -1)?.to).toBe(2.4);
+    expect(walkJumps(recordJump(NO_JUMPS, 3), 3, -1)).toBeNull();
+  });
+});

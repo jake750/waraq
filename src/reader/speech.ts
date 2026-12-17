@@ -47,11 +47,21 @@ export function pieces(text: string, max = MAX_PIECE): string[] {
   return out;
 }
 
-/** "ar" when most letters are Arabic, otherwise "en". */
-export function langOf(text: string): "ar" | "en" {
+/** "ar" when most letters are Arabic, otherwise "en"; `fallback` when there are no letters at all ("3.5 – 4"). */
+export function langOf(text: string, fallback: "ar" | "en" = "ar"): "ar" | "en" {
   const ar = (text.match(/[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/g) ?? []).length;
   const lat = (text.match(/[A-Za-z]/g) ?? []).length;
+  if (!ar && !lat) return fallback;
   return ar >= lat ? "ar" : "en";
+}
+
+/**
+ * The language to speak one piece in: its own, so an English quote in an Arabic book is read by an
+ * English voice, unless the device has no voice for it (then the page's).
+ */
+export async function pieceLang(piece: string, page: "ar" | "en", has: (lang: "ar" | "en") => Promise<boolean>): Promise<"ar" | "en"> {
+  const own = langOf(piece, page);
+  return own === page || (await has(own)) ? own : page;
 }
 
 export type Voice = {
@@ -168,9 +178,11 @@ export function narrator(d: NarratorDeps) {
       for (let i = at.piece; i < ps.length; i++) {
         if (token !== run) return;
         at = { page, piece: i };
+        const said = await pieceLang(ps[i], lang, (l) => d.voice.has(l));
+        if (token !== run) return;
         if (status !== "playing") set("playing");
         try {
-          await d.voice.speak(ps[i], lang);
+          await d.voice.speak(ps[i], said);
         } catch (e) {
           if (token !== run || (e as Error).message === "cancelled") return;
           set("idle");

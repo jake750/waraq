@@ -4,6 +4,8 @@ import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
 import { pageLayout, type PageLayout } from "../text/search";
 import { pageLabel } from "./pageLabels";
+import { onRovingKey } from "../ui/roving";
+import { typeahead } from "./typeahead";
 import { flattenOutline, headingOutline, shownOutline, type OutlineItem } from "./outline";
 
 /** From this many entries on, the contents get a filter box. */
@@ -132,7 +134,22 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts, lab
       </div>
     )}
     {shown.length === 0 && <p className="panel-note">{t.searchNone}</p>}
-    <ul className="outline" ref={list}>
+    <ul
+      className="outline"
+      ref={list}
+      // ↑/↓ (Home, End) move between the entries; a typed letter goes to the next title starting with it.
+      onKeyDown={(e) => {
+        const btns = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
+        const i = btns.indexOf(document.activeElement as HTMLElement);
+        if (i >= 0 && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const to = typeahead(shown.map((s) => s.item.title), i, e.key);
+          if (to < 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          btns[to].focus();
+        } else onRovingKey(e);
+      }}
+    >
       {shown.map(({ item: it, i }) => (
         <li key={i}>
           <button

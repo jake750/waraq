@@ -23,7 +23,7 @@ import { useWakeLock } from "../ui/wakeLock";
 import { whenIdle } from "../ui/idle";
 import { loadPanelOpen, loadPanelTab, loadSearchOptions, saveSearchOptions, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
 import { bookmarkLabel, bookmarksText, renameBookmark, toggleBookmark, type Bookmark } from "./bookmarks";
-import { loadPageLabels } from "./pageLabels";
+import { loadPageLabels, pageLabel } from "./pageLabels";
 import { NO_JUMPS, recordJump, walkJumps } from "./jumps";
 import { loadBookmarks, saveBookmarks } from "../prefs";
 import { firstHitFrom, pageText, resultsText } from "../text/search";
@@ -77,14 +77,17 @@ export default function ReaderScreen(p: Props) {
   const { doc } = p;
   // After a jump from the contents, thumbnails or search: the page to go back to.
   const [backTo, setBackTo] = useState<number | null>(null);
-  // Every jump is also kept in a history, for Alt+← / Alt+→ (jumps.ts).
-  const jumps = useRef(NO_JUMPS);
-  const jumped = useCallback((from: number) => {
-    setBackTo(from);
-    jumps.current = recordJump(jumps.current, from);
-  }, []);
   // The reader's goTo and page, there whether the side panel is open or not.
   const api = useRef<ReaderControls["current"]>(null);
+  // Every jump is also kept in a history, for Alt+← / Alt+→ (jumps.ts).
+  const jumps = useRef(NO_JUMPS);
+  // Kept with the place on the page (12.4), so going back lands on the lines you left, not the page's top.
+  const jumped = useCallback((from: number) => {
+    const at = api.current?.at();
+    const spot = at !== undefined && Math.floor(at) === from ? at : from;
+    setBackTo(spot);
+    jumps.current = recordJump(jumps.current, spot);
+  }, []);
   const pageRef = useRef(p.initialPage ?? 1);
   // Open beside the page on wide screens; phones and upright tablets keep the page whole.
   // A wide screen keeps the panel the way it was last left; phones always start on the page.
@@ -345,7 +348,7 @@ export default function ReaderScreen(p: Props) {
 
   // Alt+← / Alt+→: one step through the jumps; false when there is nowhere to go.
   const walkHistory = useCallback((dir: -1 | 1) => {
-    const r = walkJumps(jumps.current, pageRef.current, dir);
+    const r = walkJumps(jumps.current, api.current?.at() ?? pageRef.current, dir);
     if (!r) return false;
     jumps.current = r.jumps;
     setBackTo(null);
@@ -483,7 +486,7 @@ export default function ReaderScreen(p: Props) {
                     <button
                       type="button"
                       className="icon-btn"
-                      onClick={() => copyText(bookmarksText(marks, (n) => t.edPage(n))).then(() => p.onNotice?.(t.bookmarksCopied), () => p.onNotice?.(t.copyFailed))}
+                      onClick={() => copyText(bookmarksText(marks, (n) => t.edPage(pageLabel(labels, n) ?? n))).then(() => p.onNotice?.(t.bookmarksCopied), () => p.onNotice?.(t.copyFailed))}
                       aria-label={t.bookmarksCopy}
                       title={t.bookmarksCopy}
                     >
@@ -516,7 +519,7 @@ export default function ReaderScreen(p: Props) {
                               });
                             }}
                           >
-                            <span className="bm-page">{t.edPage(b.page)}</span>
+                            <span className="bm-page">{t.edPage(pageLabel(labels, b.page) ?? b.page)}</span>
                             {b.label && renaming !== b.page && <span className="bm-label" dir="auto">{b.label}</span>}
                           </button>
                           {renaming === b.page && (
@@ -566,7 +569,7 @@ export default function ReaderScreen(p: Props) {
                     keepHistory={!p.locked}
                     labels={labels}
                     onCopy={() =>
-                      copyText(resultsText(search.results, (pg) => layouts.current.get(pg)?.text ?? "", (n) => t.edPage(n))).then(
+                      copyText(resultsText(search.results, (pg) => layouts.current.get(pg)?.text ?? "", (n) => t.edPage(pageLabel(labels, n) ?? n))).then(
                         () => p.onNotice?.(t.searchCopied),
                         () => p.onNotice?.(t.copyFailed),
                       )
@@ -646,7 +649,7 @@ export default function ReaderScreen(p: Props) {
           }}
         >
           <Undo2 size={ICON.sm} aria-hidden />
-          {t.backToPage(backTo)}
+          {t.backToPage(pageLabel(labels, Math.floor(backTo)) ?? Math.floor(backTo))}
         </button>
       )}
       </Presence>

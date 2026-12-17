@@ -1577,6 +1577,10 @@ canvas.sepia-fallback {
   line-height: 1.75;
   overscroll-behavior: contain;
 }
+/* Focused for the keyboard when it opens: the text itself is the focus, no ring around it. */
+.reflow-scroll:focus {
+  outline: none;
+}
 .reflow-text {
   max-inline-size: 40em;
   margin-inline: auto;

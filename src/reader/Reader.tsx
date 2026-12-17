@@ -65,10 +65,13 @@ const FULL_HINT_MS = 2500;
 /** The steps the zoom menu offers, in percent. */
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300];
 
-/** `top`: a height on the page in PDF user space (a chapter or link target): it lands near the view's top. */
+/**
+ * `top`: a height on the page in PDF user space (a chapter or link target): it lands near the view's top.
+ * A fraction of a page (12.4, from `at()`) lands that far down the page instead.
+ */
 export type ReaderApi = { goTo(page: number, top?: number): void };
 /** The reader's own controls for the screen around it, kept current on every render. */
-export type ReaderControls = { current: (ReaderApi & { page: number }) | null };
+export type ReaderControls = { current: (ReaderApi & { page: number; /** The page with how far down it the view is (12.4). */ at(): number }) | null };
 
 type Props = {
   doc: PDFDocumentProxy;
@@ -370,13 +373,23 @@ export default function Reader(p: Props) {
   const landing = useRef(0);
   const goTo = useCallback(
     (page: number, top?: number) => {
-      const pg = Math.min(Math.max(1, Math.round(page)), n);
+      const pg = Math.min(Math.max(1, Math.floor(page + 1e-9)), n);
+      // 12.4: four tenths down page 12 (a place the jump history kept).
+      const place = page > pg ? Math.min(page - pg, 0.999) : 0;
       setCurrent(pg);
       setPageInput(String(pg));
       const el = scroller.current;
       const going = ++landing.current;
       const rowTop = view === "single" ? 0 : (tops[rowOf(pg)] ?? 0) + PAD - 8;
       if (el) el.scrollTop = rowTop;
+      if (el && place > 0.02 && top === undefined) {
+        const h = rowHeights[rowOf(pg)] ?? 0;
+        // One page at a time: the page shown is swapped on the next render, so wait for it.
+        const land = () => landing.current === going && (el.scrollTop = rowTop + place * h + (view === "single" ? 0 : 8));
+        if (view === "single") requestAnimationFrame(() => land());
+        else land();
+        return;
+      }
       if (top === undefined || !el) return;
       // A chapter in the middle of a page: the place on it, once the page says where that is.
       const s = scales[rowOf(pg)] ?? 1;
@@ -391,7 +404,7 @@ export default function Reader(p: Props) {
         })
         .catch(() => {});
     },
-    [n, tops, rowOf, view, scales, doc],
+    [n, tops, rowOf, view, scales, doc, rowHeights],
   );
   // A link inside a page goes to its target (and remembers where it came from). One function for
   // every page: a new one per render made every page on screen render again on each page turn.
@@ -694,7 +707,18 @@ export default function Reader(p: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
-      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) return;
+      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) {
+        // Escape in the panel's (empty) search or filter box: back to the pages, not nothing.
+        if (e.key === "Escape" && !e.defaultPrevented && target.closest(".reader-panel") && !document.querySelector('[aria-modal="true"]')) {
+          e.preventDefault();
+          scroller.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      // Space presses a focused button (a thumbnail, an entry of the contents), as everywhere else.
+      if (e.key === " " && target instanceof Element && target.closest("button, a[href], summary, [role=button], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab], [role=checkbox], [role=switch], [role=option], [role=radio]")) return;
+      // The text view covers the pages and scrolls itself (its own keys: Ctrl +/−, Escape).
+      if (reflow) return;
       if (keysHelp) return; // the dialog handles its own keys
       // Settings, a password or another dialog on top owns the keyboard (one Escape closes only it).
       if (e.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
@@ -792,7 +816,7 @@ export default function Reader(p: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, stepFromEdge, rotateView, nightPrefs.lastTone, rtl, goTo, jumpTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, onHistory, current, full, keysHelp, shown, secret, pickNight, setFull]);
+  }, [zoomBy, step, stepFromEdge, rotateView, nightPrefs.lastTone, rtl, goTo, jumpTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, onHistory, current, full, keysHelp, shown, secret, pickNight, setFull, reflow]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -1007,7 +1031,15 @@ export default function Reader(p: Props) {
   // The screen walks the jump history, the back chip and read aloud with these: the panel may be shut.
   const controls = p.controls;
   useLayoutEffect(() => {
-    if (controls) controls.current = { goTo, page: current };
+    if (controls)
+      controls.current = {
+        goTo,
+        page: current,
+        at: () => {
+          const a = lastPlace.current;
+          return a && a[0] === current ? current + Math.min(a[1], 0.999) : current;
+        },
+      };
   });
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
   const closeMoreMenu = useCallback(() => setMoreMenu(false), []);
@@ -1390,6 +1422,7 @@ export default function Reader(p: Props) {
         <ReflowView
           doc={doc}
           start={current}
+          labels={p.labels}
           toneClass={toneClass}
           onCopy={p.onCopyText}
           onClose={(page) => {

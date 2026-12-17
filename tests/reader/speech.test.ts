@@ -1,4 +1,4 @@
-import { MAX_PIECE, langOf, pieces } from "../../src/reader/speech";
+import { MAX_PIECE, langOf, pieceLang, pieces } from "../../src/reader/speech";
 
 test("text is spoken a sentence at a time, Arabic and English stops alike", () => {
   expect(pieces("الكتاب صديق. لا يمل؟ Yes!  It works.")).toEqual(["الكتاب صديق.", "لا يمل؟", "Yes!", "It works."]);
@@ -102,4 +102,15 @@ test("say reads only the selected text, then stops instead of going on to the ne
 test("numbers and addresses with dots are not cut in the middle", () => {
   expect(pieces("The rate rose 3.5 percent. See waraq.app now.")).toEqual(["The rate rose 3.5 percent.", "See waraq.app now."]);
   expect(pieces("قال: «انتهى.» ثم مضى.")).toEqual(["قال: «انتهى.»", "ثم مضى."]);
+});
+
+test("each piece is read in its own language, when the device has a voice for it", async () => {
+  const both = async () => true;
+  const arOnly = async (l: "ar" | "en") => l === "ar";
+  expect(await pieceLang("As Ibn Khaldun wrote, history is a science.", "ar", both)).toBe("en");
+  expect(await pieceLang("As Ibn Khaldun wrote, history is a science.", "ar", arOnly)).toBe("ar");
+  expect(await pieceLang("قال ابن خلدون", "en", both)).toBe("ar");
+  // No letters (a number): the page's language.
+  expect(langOf("3.5 – 4", "en")).toBe("en");
+  expect(await pieceLang("1990", "ar", both)).toBe("ar");
 });

@@ -11,9 +11,14 @@ export function recordJump(j: Jumps, from: number): Jumps {
   return { back: [...j.back, from].slice(-MAX), fwd: [] };
 }
 
-/** One step back (`dir` -1) or forward (+1) from page `current`; null when there is nowhere to go. */
+/**
+ * One step back (`dir` -1) or forward (+1) from `current`; null when there is nowhere to go. Places
+ * are pages with how far down them the view was (12.4). A place the view is already on is skipped:
+ * a step always moves.
+ */
 export function walkJumps(j: Jumps, current: number, dir: -1 | 1): { jumps: Jumps; to: number } | null {
-  const from = dir < 0 ? j.back : j.fwd;
+  let from = dir < 0 ? j.back : j.fwd;
+  while (from.length && Math.abs(from[from.length - 1] - current) < 0.01) from = from.slice(0, -1);
   const to = from[from.length - 1];
   if (to === undefined) return null;
   const rest = from.slice(0, -1);
