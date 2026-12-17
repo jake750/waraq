@@ -1087,6 +1087,8 @@
 /* Colour meanings: each colour the marks use, with the name the reader gives it. */
 .ed-meanings {
   display: grid;
+  /* A track that can shrink: the inputs' own width would push the box out of the panel. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
   margin-block-end: var(--sp-3);
   padding: var(--sp-2-5);
