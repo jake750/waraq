@@ -26,3 +26,10 @@ export function shortDate(then: number, now: number, locale: string): string {
   const sameYear = new Date(then).getFullYear() === new Date(now).getFullYear();
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(then);
 }
+
+/** When something happened, briefly: the time today, else the date and time ("3 Nov, 14:05"). */
+export function lastCheckText(then: number, locale: string, now = Date.now()): string {
+  const sameDay = new Date(then).toDateString() === new Date(now).toDateString();
+  const time: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+  return new Intl.DateTimeFormat(locale, sameDay ? time : { day: "numeric", month: "short", ...time }).format(then);
+}

@@ -66,7 +66,7 @@ export default function OfficePromptDialog({ prompt, sizeMb, onDownload, onBuilt
                 {t.officeBuiltIn}
               </button>
               <button type="button" className="btn btn-primary" onClick={onDownload} autoFocus>
-                {t.officeDownload}
+                {prompt.stage === "failed" ? t.updRetry : t.officeDownload}
               </button>
             </>
           )}

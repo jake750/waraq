@@ -129,8 +129,8 @@ export function useConvert() {
       dispatch({ type: "run" });
     } catch (e) {
       const code = asConvertError(e).code;
-      // Cancelled from the dialog: it is already closed.
-      if (code !== "cancelled") setPrompt({ stage: "failed", code });
+      // Cancel during the download: the dialog closes (it would otherwise stay on "Downloading").
+      setPrompt(code === "cancelled" ? null : { stage: "failed", code });
     }
   }, [office]);
 

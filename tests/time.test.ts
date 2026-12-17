@@ -1,4 +1,4 @@
-import { ago, shortDate } from "../src/shell/time";
+import { ago, lastCheckText, shortDate } from "../src/shell/time";
 
 const M = 60_000;
 const at = (h: number, m = 0, day = 14) => new Date(2026, 10, day, h, m).getTime();
@@ -23,4 +23,9 @@ test("a week or more ago shows the date, with the year only when it differs", ()
   expect(shortDate(at(12, 0, 3), at(12, 0, 14), "en-GB")).toBe("3 Nov");
   expect(shortDate(new Date(2025, 0, 5).getTime(), at(12), "en-GB")).toBe("5 Jan 2025");
   expect(shortDate(at(12, 0, 3), at(12), "ar-u-nu-latn")).toMatch(/^3 /);
+});
+
+test("the last update check reads as a time today, or a date and time before", () => {
+  expect(lastCheckText(at(9, 5), "en-GB", at(12))).toBe("09:05");
+  expect(lastCheckText(at(9, 5, 3), "en-GB", at(12))).toMatch(/^3 Nov.*09:05$/);
 });

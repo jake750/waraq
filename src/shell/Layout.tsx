@@ -5,7 +5,7 @@ import { CREDITS } from "./credits";
 import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
 import { BACK_DIALOG, useBack } from "./back";
-import { clearSearchHistory, loadResume, loadSearchHistory, saveResume, resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
+import { clearSearchHistory, loadLastUpdateCheck, loadResume, loadSearchHistory, saveResume, resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
 import ShortcutsDialog, { readerShortcuts } from "./Shortcuts";
 import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
@@ -14,6 +14,7 @@ import { ICON } from "./icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
+import { lastCheckText } from "./time";
 
 export type Route = "home" | "convert" | "tools" | "reader" | "editor";
 
@@ -23,6 +24,8 @@ type Props = {
   /** The pointer or focus reached a screen's button: its code can start loading before the click. */
   onIntent?(r: Route): void;
   readerAvailable: boolean;
+  /** A conversion is running: the Convert item says so wherever you are. */
+  converting?: boolean;
   theme: ThemePref;
   onTheme(t: ThemePref): void;
   updates: Updates;
@@ -50,6 +53,8 @@ function UpdateSection({ u }: { u: Updates }) {
     return () => clearTimeout(id);
   }, [copied]);
   const s = u.state;
+  // Read on every draw (a small stored number), so a check made just now shows at once.
+  const lastCheck = loadLastUpdateCheck();
   const status =
     s.status === "checking"
       ? t.updChecking
@@ -63,6 +68,8 @@ function UpdateSection({ u }: { u: Updates }) {
               ? t.updAvailable(s.found.version)
               : s.status === "permission"
                 ? t.updPermission
+              : s.status === "failed"
+                ? t.updFailed
               : s.status === "installing"
                 ? t.updInstalling(s.progress)
                 : null;
@@ -85,10 +92,10 @@ function UpdateSection({ u }: { u: Updates }) {
               </button>
             )}
           </span>
-          {s.status === "available" || s.status === "installing" || s.status === "permission" ? (
+          {s.status === "available" || s.status === "installing" || s.status === "permission" || s.status === "failed" ? (
             <button className="btn btn-primary btn-sm" onClick={u.install} disabled={s.status === "installing"}>
               <Download size={ICON.sm} />
-              {isAndroid() ? t.updDownload : t.updInstall}
+              {s.status === "failed" ? t.updRetry : isAndroid() ? t.updDownload : t.updInstall}
             </button>
           ) : (
             <button className="btn btn-ghost btn-sm" onClick={u.check} disabled={s.status === "checking"}>
@@ -98,10 +105,12 @@ function UpdateSection({ u }: { u: Updates }) {
           )}
         </div>
         {status && (
-          <p className={s.status === "error" ? "update-status error" : "update-status"} role="status">
+          <p className={s.status === "error" || s.status === "failed" ? "update-status error" : "update-status"} role="status">
             {status}
           </p>
         )}
+        {/* When it last looked, so "latest" (or no news) can be trusted without checking again. */}
+        {(s.status === "idle" || s.status === "latest") && lastCheck && <p className="settings-hint">{t.updLastChecked(lastCheckText(lastCheck, t.locale))}</p>}
         {s.status === "installing" && s.progress !== null && (
           <div className="update-bar" role="progressbar" aria-label={t.updProgress} aria-valuenow={s.progress} aria-valuemin={0} aria-valuemax={100}>
             <span style={{ "--p": s.progress / 100 } as CSSProperties} />
@@ -125,7 +134,7 @@ function UpdateSection({ u }: { u: Updates }) {
 function UpdatePrompt({ u }: { u: Updates }) {
   const t = useT();
   const s = u.state;
-  if (!u.prompt || (s.status !== "available" && s.status !== "installing" && s.status !== "permission")) return null;
+  if (!u.prompt || (s.status !== "available" && s.status !== "installing" && s.status !== "permission" && s.status !== "failed")) return null;
   const installing = s.status === "installing";
   const pct = installing ? s.progress : null;
   return (
@@ -143,7 +152,9 @@ function UpdatePrompt({ u }: { u: Updates }) {
                 : t.updInstalling(pct)
               : s.status === "permission"
                 ? t.updPermission
-                : t.updPromptBody}
+                : s.status === "failed"
+                  ? t.updFailed
+                  : t.updPromptBody}
           </p>
         </div>
       </div>
@@ -164,7 +175,7 @@ function UpdatePrompt({ u }: { u: Updates }) {
           {t.updLater}
         </button>
         <button className="btn btn-primary btn-sm" onClick={u.install} disabled={installing}>
-          {t.updNow}
+          {s.status === "failed" ? t.updRetry : t.updNow}
         </button>
       </div>
     </div>
@@ -413,20 +424,45 @@ export default function Layout(p: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [settings]);
+  // "?" lists the keys on Home, Convert and Tools too (the reader and the editor show their own lists).
+  const plainScreen = p.route === "home" || p.route === "convert" || p.route === "tools";
+  useEffect(() => {
+    if (isAndroid() || !plainScreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      setKeys(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [plainScreen]);
   const closeSettings = () => setSettings(false);
   const sheetDrag = useSheetDrag(closeSettings);
   const us = p.updates.state.status;
-  const prompting = !settings && p.updates.prompt && (us === "available" || us === "installing" || us === "permission");
-  const hasUpdate = p.updates.state.status === "available" || p.updates.state.status === "permission";
+  const prompting = !settings && p.updates.prompt && (us === "available" || us === "installing" || us === "permission" || us === "failed");
+  const hasUpdate = us === "available" || us === "permission" || us === "failed";
   const settingsIcon = (
     <span className="badge-wrap">
       <Settings size={ICON.md} />
       {hasUpdate && <span className="badge-dot" aria-label={t.updBadge} />}
     </span>
   );
-  const items: { r: Route; label: string; icon: ReactNode }[] = [
+  // `said`: what a screen reader hears instead of the label (the label plus its state).
+  const items: { r: Route; label: string; icon: ReactNode; said?: string }[] = [
     { r: "home", label: t.navHome, icon: <HomeIcon size={ICON.md} /> },
-    { r: "convert", label: t.navConvert, icon: <FileOutput size={ICON.md} /> },
+    {
+      r: "convert",
+      label: t.navConvert,
+      said: p.converting ? `${t.navConvert} — ${t.jobRunning}` : undefined,
+      icon: (
+        <span className="badge-wrap">
+          <FileOutput size={ICON.md} />
+          {p.converting && <span className="badge-dot busy-dot" aria-hidden />}
+        </span>
+      ),
+    },
     { r: "tools", label: t.navTools, icon: <Wrench size={ICON.md} /> },
     // The reader tab only exists while a document is open: no dead, disabled tab.
     ...(p.readerAvailable ? [{ r: "reader" as Route, label: t.navReader, icon: <BookOpen size={ICON.md} /> }] : []),
@@ -456,8 +492,8 @@ export default function Layout(p: Props) {
               onClick={() => p.onRoute(i.r)}
               onPointerEnter={() => p.onIntent?.(i.r)}
               onFocus={() => p.onIntent?.(i.r)}
-              title={rail ? i.label : undefined}
-              aria-label={i.label}
+              title={rail ? (i.said ?? i.label) : undefined}
+              aria-label={i.said ?? i.label}
             >
               {i.icon}
               <span className="nav-label">{i.label}</span>
@@ -495,7 +531,7 @@ export default function Layout(p: Props) {
         {tabIndex >= 0 && <span className="tab-ink" aria-hidden style={{ "--tab": tabIndex } as CSSProperties} />}
         {/* The reader tab, when a document is open, goes last so the other tabs never move. */}
         {items.filter((i) => i.r !== "reader").map((i) => (
-          <button key={i.r} aria-current={current === i.r ? "page" : undefined} onClick={() => p.onRoute(i.r)} onPointerDown={() => p.onIntent?.(i.r)}>
+          <button key={i.r} aria-current={current === i.r ? "page" : undefined} aria-label={i.said} onClick={() => p.onRoute(i.r)} onPointerDown={() => p.onIntent?.(i.r)}>
             {i.icon}
             {i.label}
           </button>

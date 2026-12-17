@@ -258,6 +258,10 @@
   /* A few pulses when it appears, so a new version is noticed; then it stays still. */
   animation: badge-pulse 1.4s var(--ease-out) 3;
 }
+/* A conversion is running: an ink dot instead of the update's red one. */
+.badge-dot.busy-dot {
+  background: var(--accent);
+}
 @keyframes badge-pulse {
   0% {
     box-shadow: 0 0 0 2px var(--surface), 0 0 0 2px color-mix(in srgb, var(--danger) 60%, transparent);

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, ClipboardCopy, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, Check, ClipboardCopy, Download, ExternalLink, LockKeyholeOpen, FileText, FolderOpen, Image as ImageIcon, Layers, Plus, RotateCcw, Share2, X } from "lucide-react";
 import { useWakeLock } from "../ui/wakeLock";
 import { useT } from "../i18n";
 import { isAndroid, isMac } from "../platform";
@@ -21,9 +21,16 @@ const LABEL: Record<Target, string> = { pdf: "PDF", docx: "DOCX", txt: "TXT", md
 const ALL_TARGETS: Target[] = ["pdf", "docx", "xlsx", "csv", "odt", "epub", "txt", "md", "html", "png", "jpg", "tiff"];
 const IMAGE = ["png", "jpg", "webp"];
 
-type Props = { api: ConvertApi; dragOver: boolean; onToast(msg: string, undo?: () => void): void; onOpenPdf(output: Saved): void };
+type Props = {
+  api: ConvertApi;
+  dragOver: boolean;
+  onToast(msg: string, undo?: () => void): void;
+  onOpenPdf(output: Saved): void;
+  /** Opens the Password tool, for a PDF that can't be converted while it has a password. */
+  onUnlock?(): void;
+};
 
-export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Props) {
+export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf, onUnlock }: Props) {
   const t = useT();
   const [paper, setPaper] = useState<Paper>(loadPaper);
   const android = isAndroid();
@@ -93,6 +100,8 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
                   [t.fmtWeb, "HTML · EPUB"],
                   [t.fmtPdf, "PDF"],
                   [t.fmtImages, "PNG · JPG · WEBP"],
+                  // LibreOffice turns these into PDF, on the PC only.
+                  ...(android ? [] : ([[t.fmtSheets, "XLSX · XLS · ODS · PPTX · PPT · ODP"]] as const)),
                 ] as const
               ).map(([name, exts]) => (
                 <li key={name}>
@@ -121,6 +130,8 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
                   </select>
                 </label>
               )}
+              {/* Paper only shapes files that become PDFs: hidden when nothing waiting does. */}
+              {waiting.some((j) => j.target === "pdf") && (
               <label className="convert-select">
                 <span>{t.paper}</span>
                 <select
@@ -138,6 +149,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
                   ))}
                 </select>
               </label>
+              )}
               {waitingImages >= 2 && (
                 <button className="btn btn-ghost" onClick={() => api.dispatch({ type: "combineImages" })}>
                   <ImageIcon size={ICON.sm} />
@@ -181,7 +193,7 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
             })()}
             <ul className="job-list">
               {queue.jobs.map((j) => (
-                <JobRow key={j.id} job={j} api={api} platform={platform} onToast={onToast} onOpenPdf={onOpenPdf} />
+                <JobRow key={j.id} job={j} api={api} platform={platform} onToast={onToast} onOpenPdf={onOpenPdf} onUnlock={onUnlock} />
               ))}
             </ul>
 
@@ -244,12 +256,14 @@ function JobRow({
   platform,
   onToast,
   onOpenPdf,
+  onUnlock,
 }: {
   job: Job;
   api: ConvertApi;
   platform: "desktop" | "android";
   onToast(m: string): void;
   onOpenPdf(output: Saved): void;
+  onUnlock?(): void;
 }) {
   const t = useT();
   const targets = targetsFor(job.fmt, platform);
@@ -388,6 +402,25 @@ function JobRow({
               </button>
             )}
           </>
+        )}
+        {/* A failure with a known way out gets that way as a button, next to Retry (its message names it). */}
+        {job.state === "error" && job.error === "office-missing" && api.office?.canInstall && !api.office.installed && (
+          <button
+            className="icon-btn"
+            title={t.officeGet}
+            aria-label={t.officeGet}
+            onClick={() => {
+              api.dispatch({ type: "retry", id: job.id });
+              api.askOffice();
+            }}
+          >
+            <Download size={ICON.sm} />
+          </button>
+        )}
+        {job.state === "error" && job.error === "protected" && onUnlock && (
+          <button className="icon-btn" title={t.unlockTool} aria-label={t.unlockTool} onClick={onUnlock}>
+            <LockKeyholeOpen size={ICON.sm} />
+          </button>
         )}
         {job.state === "error" && (
           // For a bug report: the file, the formats and what went wrong, in one line.

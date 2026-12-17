@@ -348,6 +348,11 @@
   pointer-events: none;
   animation: fade var(--t-fast) var(--ease-out) both;
 }
+/* The card lets clicks through, except its Cancel (shown once an open takes a few seconds). */
+.opening-cancel {
+  pointer-events: auto;
+  animation: fade var(--t-med) var(--ease-out) both;
+}
 .opening-spin {
   width: 32px;
   height: 32px;

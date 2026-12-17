@@ -20,6 +20,7 @@ import NotPdfPrompt from "./convert/NotPdfPrompt";
 import { skippedText, useConvert } from "./convert/useConvert";
 import { fmtOf, targetsFor } from "./convert/formats";
 import { asConvertError } from "./convert/errors";
+import { queueSummary } from "./convert/queue";
 import { openPdf, PdfError, type PdfErrorCode } from "./pdf/openPdf";
 import { findEntry, RecentStore, type RecentItem } from "./files/recent";
 import { cachedText } from "./files/searchAll";
@@ -127,6 +128,8 @@ export default function App() {
   // An optional Undo for the current toast (removing a Recent entry).
   const [toastUndo, setToastUndo] = useState<(() => void) | null>(null);
   const [toastSaid, setToastSaid] = useState<ToastKind | undefined>(undefined);
+  // The toast's button says Undo unless the caller names it (a finished conversion: "Show").
+  const [toastLabel, setToastLabel] = useState<string | undefined>(undefined);
   // `tries` counts wrong passwords, so each new miss selects the field again.
   const [locked, setLocked] = useState<{ ref: DocRef; wrong: boolean; tries?: number; name?: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -195,10 +198,28 @@ export default function App() {
     if (!toast) setToastUndo(null);
   }, [toast]);
   /** Every toast goes through here, so an Undo never stays on an unrelated message. */
-  const showToast = useCallback((msg: string | null, undo?: () => void, kind?: ToastKind) => {
+  const showToast = useCallback((msg: string | null, undo?: () => void, kind?: ToastKind, label?: string) => {
     setToast(msg);
     setToastUndo(undo ? () => undo : null);
     setToastSaid(kind);
+    setToastLabel(label);
+  }, []);
+  // Ctrl+Z (⌘Z) runs the Undo of the message on screen, outside the editor and text fields: a removal
+  // from Recent or a cleared list comes back from the keyboard, without reaching for the button.
+  const undoRef = useRef<{ run: (() => void) | null; isUndo: boolean }>({ run: null, isUndo: false });
+  undoRef.current = { run: toastUndo, isUndo: !toastLabel };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyZ" || e.defaultPrevented) return;
+      const { run, isUndo } = undoRef.current;
+      if (!run || !isUndo || routeRef.current === "editor") return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable]")) return;
+      e.preventDefault();
+      setToast(null);
+      run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // Route changes go through `go`: leaving the editor with unsaved changes asks first
@@ -340,6 +361,26 @@ export default function App() {
     },
     [t, recentStore, refreshRecent, go, showToast, park],
   );
+
+  // Stops waiting for the file being opened: the open still running becomes stale and is dropped.
+  const cancelOpening = useCallback(() => {
+    openSeq.current++;
+    setOpening(null);
+  }, []);
+  // The Cancel shows only once an open has taken a few seconds (a quick open never offers it).
+  const [slowOpen, setSlowOpen] = useState(false);
+  useEffect(() => {
+    setSlowOpen(false);
+    if (opening === null) return;
+    const id = setTimeout(() => setSlowOpen(true), 3000);
+    return () => clearTimeout(id);
+  }, [opening]);
+  useEffect(() => {
+    if (opening === null) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector('[aria-modal="true"]') && cancelOpening();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opening, cancelOpening]);
 
   // Browser preview: ?open=/fixtures/arabic-book.pdf
   const devOpened = useRef(false);
@@ -500,6 +541,18 @@ export default function App() {
     };
   }, []);
 
+  // A batch that ends while you are on another screen says so, with a way back to its results.
+  const converting = conv.queue.running || conv.queue.jobs.some((j) => j.state === "running");
+  const wasConverting = useRef(false);
+  useEffect(() => {
+    const ended = wasConverting.current && !converting;
+    wasConverting.current = converting;
+    if (!ended || routeRef.current === "convert") return;
+    const s = queueSummary(conv.queue.jobs);
+    if (s.done + s.failed === 0) return;
+    showToast(t.convertDoneElsewhere(s.done, s.failed), () => go("convert"), s.failed ? "error" : "success", t.convertShow);
+  }, [converting, conv.queue.jobs, t, go, showToast]);
+
   // Output file names use the app's language ("report (مدمج).pdf").
   useEffect(() => setSuffixLanguage(t.suffixWords, t.partWord), [t]);
 
@@ -589,6 +642,8 @@ export default function App() {
   );
   // Files closed in this session, newest last: Ctrl+Shift+T opens the last one again (as a browser does).
   const closed = useRef<DocRef[]>([]);
+  // The file closed last: Home puts the focus back on its row in Recent.
+  const focusOnHome = useRef<string | null>(null);
   const onClose = useCallback(() => {
     const prev = openRef.current;
     if (prev && !prev.locked) closed.current = [...closed.current.filter((r) => docKey(r) !== prev.key), prev.ref].slice(-10);
@@ -602,6 +657,7 @@ export default function App() {
     }
     openRef.current = null;
     setOpen(null);
+    focusOnHome.current = prev?.key ?? null;
     go("home");
     prev?.doc.loadingTask.destroy().catch(() => {});
     if (parked.current) unpark(parked.current.key);
@@ -610,8 +666,8 @@ export default function App() {
 
   // App-wide keys (desktop): Ctrl+O opens a file anywhere; in the reader Ctrl+W closes the file
   // and Ctrl+Tab / Ctrl+PageDown (Shift or PageUp: back) moves between the open files.
-  const appKeys = useRef({ onPick, onClose, route, tabs, open, openDocument });
-  appKeys.current = { onPick, onClose, route, tabs, open, openDocument };
+  const appKeys = useRef({ onPick, onClose, route, tabs, open, openDocument, showToast, t });
+  appKeys.current = { onPick, onClose, route, tabs, open, openDocument, showToast, t };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
@@ -620,10 +676,12 @@ export default function App() {
       if (e.code === "KeyO" && !e.shiftKey) {
         e.preventDefault();
         k.onPick();
-      } else if (e.code === "KeyT" && e.shiftKey && k.route !== "editor" && closed.current.length) {
+      } else if (e.code === "KeyT" && e.shiftKey && k.route !== "editor") {
         e.preventDefault();
-        const ref = closed.current.pop()!;
-        k.openDocument(ref);
+        const ref = closed.current.pop();
+        // Nothing closed yet this session: say so, rather than a key that seems dead.
+        if (ref) k.openDocument(ref);
+        else k.showToast(k.t.nothingToReopen);
       } else if (k.route === "reader" && k.open && e.code === "KeyW") {
         e.preventDefault();
         k.onClose();
@@ -651,6 +709,7 @@ export default function App() {
         onRoute={go}
         onIntent={intentFor}
         readerAvailable={!!open}
+        converting={converting}
         updates={updates}
         office={isAndroid() || !inTauri() ? null : conv.office}
         onGetOffice={() => {
@@ -717,6 +776,10 @@ export default function App() {
             onToast={showToast}
             // A PDF result opens in Waraq's own reader.
             onOpenPdf={(out) => openDocument(out.uri ? { kind: "uri", uri: out.uri } : { kind: "path", path: out.path }, undefined, { name: out.name })}
+            onUnlock={() => {
+              setToolStart((s) => ({ tool: "protect", n: (s?.n ?? 0) + 1 }));
+              go("tools");
+            }}
           />
         ) : route === "reader" && open ? (
           <ReaderScreen
@@ -801,6 +864,11 @@ export default function App() {
                 }
                 folderFiles={!isAndroid() && inTauri() ? folderPdfs : undefined}
                 onNotice={showToast}
+                takeFocusKey={() => {
+                  const key = focusOnHome.current;
+                  focusOnHome.current = null;
+                  return key;
+                }}
                 onStar={(item) => recentStore.setStarred(item.key, !item.starred).then(refreshRecent, () => showToast(t.recentFailed))}
                 items={recent}
                 onPress={(item) => readEarly(item.ref)}
@@ -889,6 +957,12 @@ export default function App() {
                 {openingName}
               </span>
             )}
+            {/* A file that takes long (a huge scan, a slow drive) can be given up on; it appears after a moment. */}
+            {slowOpen && (
+              <button type="button" className="btn btn-ghost btn-sm opening-cancel" onClick={cancelOpening}>
+                {t.cancel}
+              </button>
+            )}
           </div>
         </div>
       </Presence>
@@ -899,7 +973,7 @@ export default function App() {
             key={toast}
             msg={toast}
             kind={toastKind(toast, t, toastSaid)}
-            action={toastUndo ? { label: t.edUndo, run: toastUndo } : undefined}
+            action={toastUndo ? { label: toastLabel ?? t.edUndo, run: toastUndo } : undefined}
             onDismiss={dismissToast}
           />
         )}

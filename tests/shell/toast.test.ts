@@ -12,3 +12,13 @@ test("error strings show as errors, the rest as information, and a stated kind w
     expect(toastKind(t.savedParts(3), t, "success")).toBe("success");
   }
 });
+
+test("the finished-conversion message counts files in both languages", async () => {
+  const { dict } = await import("../../src/i18n");
+  expect(dict.en.convertDoneElsewhere(1, 0)).toBe("Conversion finished: 1 file saved");
+  expect(dict.en.convertDoneElsewhere(3, 1)).toBe("Conversion finished: 3 saved, 1 failed");
+  expect(dict.ar.convertDoneElsewhere(2, 0)).toBe("انتهى التحويل: حُفظ ملفان");
+  expect(dict.ar.convertDoneElsewhere(5, 0)).toBe("انتهى التحويل: حُفظ 5 ملفات");
+  expect(dict.en.convertDoneElsewhere(0, 2)).toBe("The conversion failed for 2 files");
+  expect(dict.ar.convertDoneElsewhere(0, 2)).toBe("فشل تحويل ملفين");
+});

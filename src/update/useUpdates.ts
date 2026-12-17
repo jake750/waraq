@@ -8,6 +8,8 @@ export type UpdateState =
   | { status: "available"; found: Found }
   /** Android: the APK is downloaded but Waraq may not install apps yet (the setting was opened). */
   | { status: "permission"; found: Found }
+  /** The download or install broke off: the version is still there to try again. */
+  | { status: "failed"; found: Found }
   | { status: "installing"; found: Found; progress: number | null };
 
 export type Updates = {
@@ -57,7 +59,7 @@ export function useUpdates(): Updates {
   }, [run]);
 
   const install = () => {
-    if (state.status !== "available" && state.status !== "permission") return;
+    if (state.status !== "available" && state.status !== "permission" && state.status !== "failed") return;
     const found = state.found;
     setState({ status: "installing", found, progress: null });
     found
@@ -66,7 +68,8 @@ export function useUpdates(): Updates {
       )
       // Android only opens the release page: back to "available" so the button stays.
       .then(() => setState({ status: "available", found }))
-      .catch((e) => setState(e instanceof Error && e.message === "permission" ? { status: "permission", found } : { status: "error" }));
+      // A failed install isn't a failed check: keep the version, so the same button tries again.
+      .catch((e) => setState(e instanceof Error && e.message === "permission" ? { status: "permission", found } : { status: "failed", found }));
   };
 
   return {

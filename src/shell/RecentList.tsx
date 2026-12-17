@@ -31,6 +31,8 @@ type Props = {
   folderFiles?(): Promise<{ name: string; items: RecentItem[] } | null>;
   /** A short message (the path was copied, or couldn't be). */
   onNotice?(msg: string): void;
+  /** The file just closed, once: its row takes the focus, so the keyboard carries on from where it was. */
+  takeFocusKey?(): string | null;
 };
 
 /** A row's tooltip: where the file is on disk, or its name (an Android address means nothing to people). */
@@ -54,7 +56,7 @@ export function matchesName(name: string, query: string): boolean {
 // The filter (and searching inside the files) appears once there is more than one file.
 const FILTER_FROM = 2;
 
-export default function RecentList({ items, onOpen, onPress, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles, onNotice }: Props) {
+export default function RecentList({ items, onOpen, onPress, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles, onNotice, takeFocusKey }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
   const { lang } = useLang();
@@ -108,6 +110,14 @@ export default function RecentList({ items, onOpen, onPress, onRemove, onStar, o
   };
   const closeMenu = useCallback(() => setMenuFor(null), []);
   const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const key = takeFocusKey?.();
+    if (!key) return;
+    const row = [...(list.current?.querySelectorAll<HTMLElement>(".recent-open") ?? [])].find((b) => b.dataset.key === key);
+    row?.focus();
+    row?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (items.length === 0)
     return (
       <ul className="recent-list">
@@ -224,6 +234,7 @@ export default function RecentList({ items, onOpen, onPress, onRemove, onStar, o
           >
             <button
               className="recent-open"
+              data-key={item.key}
               onClick={() => onOpen(item)}
               onPointerDown={(e) => e.button === 0 && onPress?.(item)}
               title={recentTip(item)}

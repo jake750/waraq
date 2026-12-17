@@ -43,3 +43,37 @@ Each item: what the friction was → what changed, and where.
     nothing) → "Choose another folder…" option; the chosen folder shows by its name.
 19. Convert on Android said "drop them here" (no drag and drop there) → "Choose files to convert".
 20. The password prompt on Android named the file "Document.pdf" → the file's real name.
+
+## Batch 2
+
+1. An update that failed to download said "Couldn't check for updates" and the launch prompt vanished
+   → a `failed` state: "The update couldn't be downloaded…", the prompt stays, its button tries again
+   (`useUpdates.ts`, `Layout.tsx`).
+2. Cancelling the LibreOffice download left the dialog stuck on "Downloading" → it closes
+   (`useConvert.ts`).
+3. After a failed LibreOffice download the main button still said "Download" → "Try again".
+4. Undo in a message (a file taken off Recent, a cleared list) needed the mouse → Ctrl+Z (⌘Z) runs it,
+   outside the editor and text fields (`App.tsx`).
+5. A conversion that ended while you were on another screen went unnoticed → "Conversion finished: 3
+   files saved" with a "Show" button to the results (the toast's button can now be named).
+6. Nothing said a conversion was running once you left Convert → an ink dot on Convert in the sidebar
+   and tab bar, and "Convert — Converting…" for screen readers.
+7. "This file isn't a readable PDF" left you stuck → points to Repair in Tools.
+8. "The file couldn't be read" → says to check the file is still there and not in use.
+9. Empty Recent on first run said only "No recent files yet" → and that opened files appear there.
+10. A skipped file of an unknown type: "Waraq doesn't know this file type" → says what Waraq converts.
+11. A file that takes long to open could not be given up on → a Cancel (and Escape) on the "Loading…"
+    card after three seconds.
+12. Ctrl+Shift+T with nothing closed did nothing → "No file has been closed yet to reopen".
+13. A row that failed with "Needs LibreOffice" → a "Get LibreOffice" button that queues it again and
+    offers the download (`ConvertScreen.tsx`).
+14. A row that failed because the PDF has a password → "Remove the password" opens the Password tool.
+15. Closing a file put the keyboard focus nowhere → it lands on that file's row in Recent.
+16. Settings › Updates didn't say when it last looked → "Last checked: 14:05" (`lastCheckText`).
+17. The empty Convert screen on the PC didn't list spreadsheets and slides (XLSX, PPTX… to PDF) → it
+    does.
+18. "?" listed the keys only in the reader and editor → also on Home, Convert and Tools (desktop).
+19. A conversion that couldn't be saved said only "Couldn't save the result" → says to check the folder
+    still exists and has room, or to choose another (the remembered folder may be gone).
+20. Convert showed the Paper choice even when nothing in the list becomes a PDF (PDF → Word, PDF →
+    pictures…) → it shows only when a waiting file turns into a PDF.
