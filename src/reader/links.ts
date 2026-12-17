@@ -7,11 +7,13 @@ import { destOf } from "./outline";
  */
 export type PageLink = { rect: [number, number, number, number]; url?: string; page?: number; top?: number; note?: string };
 
-/** Only web and mail links leave the app; anything else (javascript:, file:, app schemes) is dropped. */
+/** Only web and mail links leave the app; anything else (javascript:, file:, app schemes, user:password@) is dropped. */
 export function safeUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   try {
     const u = new URL(raw.trim());
+    // "https://bank.example@evil.example/" shows one site and opens another: refuse sign-in parts.
+    if (u.username || u.password) return null;
     return u.protocol === "https:" || u.protocol === "http:" || u.protocol === "mailto:" ? u.href : null;
   } catch {
     return null;

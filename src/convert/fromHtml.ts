@@ -91,7 +91,7 @@ export function htmlDocument(title: string, body: string, opts: PageOpts = DEFAU
   const size = `${opts.size} ${opts.landscape ? "landscape" : "portrait"}`;
   return `<!doctype html>
 <html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
 <title>${escapeHtml(title)}</title>
 <style>
 @page { size: ${size}; margin: ${opts.marginMm}mm; }

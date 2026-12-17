@@ -60,7 +60,9 @@ pub fn read_bytes_max(path: &Path, max: u64) -> Result<Vec<u8>, FileError> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(kind)?;
     let meta = file.metadata().map_err(kind)?;
-    if meta.is_dir() {
+    // Regular files only: a device (/dev/zero, \\.\NUL), a pipe or a folder is not a document, and a
+    // device can report size 0 and then never end.
+    if !meta.is_file() {
         return Err(FileError::Unreadable);
     }
     if meta.len() > max {
@@ -159,10 +161,12 @@ pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
+    // Works on bytes: slicing the &str after a '%' could cut a multi-byte character and panic.
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
                 i += 3;
                 continue;
             }
@@ -173,7 +177,15 @@ pub fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-const OUTPUT_EXTS: [&str; 8] = ["pdf", "docx", "txt", "md", "html", "png", "jpg", "jpeg"];
+/// `path` resolved (symlinks and `..` followed) when it is an existing file somewhere below `base`;
+/// `None` otherwise. Commands that delete or hand a file to another app check their path with it.
+pub fn inside(base: &Path, path: &str) -> Option<PathBuf> {
+    let base = base.canonicalize().ok()?;
+    let p = Path::new(path).canonicalize().ok()?;
+    (p.starts_with(&base) && p != base && p.is_file()).then_some(p)
+}
+
+const OUTPUT_EXTS:[&str; 8] = ["pdf", "docx", "txt", "md", "html", "png", "jpg", "jpeg"];
 
 /// Outputs the app may hand to the OS to open: documents and images only, never programs.
 pub fn is_output_ext(p: &Path) -> bool {
@@ -527,12 +539,47 @@ mod tests {
     }
 
     #[test]
+    fn percent_decoding_never_cuts_a_character() {
+        // A '%' followed by a multi-byte character used to slice inside it and panic.
+        assert_eq!(percent_decode("%مم.pdf"), "%مم.pdf");
+        assert_eq!(percent_decode("a%4"), "a%4");
+        assert_eq!(percent_decode("%41%zz"), "A%zz");
+    }
+
+    #[test]
+    fn inside_accepts_only_files_below_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("outputs");
+        std::fs::create_dir(&base).unwrap();
+        let ok = base.join("a.pdf");
+        std::fs::write(&ok, b"x").unwrap();
+        std::fs::write(dir.path().join("secret.txt"), b"x").unwrap();
+        assert_eq!(inside(&base, ok.to_str().unwrap()), Some(ok.canonicalize().unwrap()));
+        assert_eq!(inside(&base, base.join("../secret.txt").to_str().unwrap()), None);
+        assert_eq!(inside(&base, dir.path().join("secret.txt").to_str().unwrap()), None);
+        assert_eq!(inside(&base, base.to_str().unwrap()), None); // the folder itself is not a file in it
+        assert_eq!(inside(&base, base.join("missing.pdf").to_str().unwrap()), None);
+    }
+
+    #[test]
     fn only_document_outputs_can_be_opened() {
         assert!(is_output_ext(Path::new("C:/x/a (converted).PDF")));
         assert!(is_output_ext(Path::new("a.docx")));
         assert!(!is_output_ext(Path::new("a.exe")));
         assert!(!is_output_ext(Path::new("a.pdf.bat")));
         assert!(!is_output_ext(Path::new("noext")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn devices_are_not_documents() {
+        assert_eq!(read_bytes(Path::new("/dev/zero")), Err(FileError::Unreadable));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn devices_are_not_documents() {
+        assert_eq!(read_bytes(Path::new(r"\\.\NUL")), Err(FileError::Unreadable));
     }
 
     #[test]

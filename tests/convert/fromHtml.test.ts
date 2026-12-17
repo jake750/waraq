@@ -48,5 +48,5 @@ test("docx output reopens with the Arabic text and RTL paragraphs", async () => 
 
 test("the printable page forbids every network load", () => {
   const page = htmlDocument("t", "<p>x</p>");
-  expect(page).toMatch(/<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">/);
+  expect(page).toMatch(/<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">/);
 });

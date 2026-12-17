@@ -12,6 +12,18 @@ export function pastedPaths(text: string, max = 20): string[] {
         return l;
       }
     })
-    .filter((l) => /^(?:[a-z]:[\\/]|\\\\[^\\]+\\|\/)[^\0<>|]*[^\\/]$/i.test(l) && /\.[a-z0-9]{1,5}$/i.test(l))
+    .filter((l) => /^(?:[a-z]:[\\/]|\\\\[^\\]+\\|\/)[^\0<>|]*[^\\/]$/i.test(l) && /\.[a-z0-9]{1,5}$/i.test(l) && !remoteHost(l))
     .slice(0, max);
+}
+
+/**
+ * Pasted text can come from a web page. Opening `\\host\share\x.pdf` makes Windows sign in to
+ * `host` with the user's account, so only plain local-network names (Explorer's "Copy as path" from a
+ * share) pass: no internet names or addresses (a dot), no WebDAV (`@SSL`, ports), no device paths
+ * (`\\?\`, `\\.\`), and no `//host` form.
+ */
+function remoteHost(path: string): boolean {
+  if (path.startsWith("//")) return true;
+  const unc = /^\\\\([^\\]+)\\/.exec(path);
+  return !!unc && !/^[a-z0-9_-]+$/i.test(unc[1]!);
 }

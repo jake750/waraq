@@ -11,6 +11,12 @@ test("only web and mail links can leave the app", () => {
   expect(safeUrl(undefined)).toBe(null);
 });
 
+test("links that hide their real site behind a sign-in part are dropped", () => {
+  expect(safeUrl("https://bank.example@evil.example/")).toBe(null);
+  expect(safeUrl("https://user:pass@example.org/")).toBe(null);
+  expect(safeUrl("https://example.org/@user")).toBe("https://example.org/@user");
+});
+
 test("web links and links to pages are found; script links are not", async () => {
   const pdf = await PDFDocument.create();
   const p1 = pdf.addPage([300, 300]);

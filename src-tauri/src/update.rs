@@ -55,6 +55,34 @@ pub fn apk_url(version: &str) -> Result<String, String> {
     Ok(format!("https://github.com/jake750/waraq/releases/download/v{version}/Waraq_{version}_android.apk"))
 }
 
+/// Whether release `candidate` ("0.4.35") is newer than the running `current` one, comparing the
+/// numbers part by part. Anything unreadable is "not newer": an update may never go back to an older
+/// (perhaps vulnerable) release, even though it carries the same signing key.
+pub fn is_newer(candidate: &str, current: &str) -> bool {
+    fn parts(v: &str) -> Option<Vec<u64>> {
+        let core = v.trim().trim_start_matches('v').split(['-', '+']).next()?;
+        core.split('.').map(|p| p.parse().ok()).collect()
+    }
+    match (parts(candidate), parts(current)) {
+        (Some(a), Some(b)) => {
+            let n = a.len().max(b.len());
+            let pad = |v: &Vec<u64>| (0..n).map(|i| v.get(i).copied().unwrap_or(0)).collect::<Vec<_>>();
+            pad(&a) > pad(&b)
+        }
+        _ => false,
+    }
+}
+
+/// Largest APK the app downloads (today's is about 30 MB): a server or proxy that never stops can't
+/// fill the phone.
+pub const MAX_APK_BYTES: u64 = 250 << 20;
+
+/// An APK is a ZIP file: anything else (an error page, a captive portal's HTML) never reaches the
+/// installer.
+pub fn looks_like_apk(head: &[u8]) -> bool {
+    head.starts_with(b"PK\x03\x04")
+}
+
 /// Android: downloads the new APK into the app cache, reporting (bytes so far, total) on
 /// `progress`, and returns its path for `android_install_apk`.
 #[cfg(target_os = "android")]
@@ -67,6 +95,9 @@ pub async fn android_download_update(
     use std::io::{Read, Write};
     use tauri::Manager;
     let url = apk_url(&version)?;
+    if !is_newer(&version, &app.package_info().version.to_string()) {
+        return Err("bad-version".into());
+    }
     let dir = app.path().app_cache_dir().map_err(|_| "io".to_string())?.join("updates");
     tauri::async_runtime::spawn_blocking(move || {
         let io = |_| "io".to_string();
@@ -79,6 +110,9 @@ pub async fn android_download_update(
             .build();
         let resp = agent.get(&url).call().map_err(|_| "network".to_string())?;
         let total = resp.header("Content-Length").and_then(|s| s.parse::<u64>().ok());
+        if total.is_some_and(|t| t > MAX_APK_BYTES) {
+            return Err("network".into());
+        }
         let part = dir.join("download.part");
         let mut file = std::fs::File::create(&part).map_err(io)?;
         let mut reader = resp.into_reader();
@@ -91,6 +125,11 @@ pub async fn android_download_update(
             }
             file.write_all(&buf[..n]).map_err(io)?;
             done += n as u64;
+            if done > MAX_APK_BYTES {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err("network".into());
+            }
             if done - told >= 256 * 1024 {
                 told = done;
                 let _ = progress.send((done, total));
@@ -98,7 +137,11 @@ pub async fn android_download_update(
         }
         file.flush().map_err(io)?;
         drop(file);
-        if total.is_some_and(|t| t != done) {
+        let mut head = [0u8; 4];
+        let complete = total.is_none_or(|t| t == done);
+        let zip = std::fs::File::open(&part).and_then(|mut f| f.read_exact(&mut head)).is_ok() && looks_like_apk(&head);
+        if !complete || !zip {
+            let _ = std::fs::remove_file(&part);
             return Err("network".into());
         }
         let _ = progress.send((done, total));
@@ -123,6 +166,27 @@ mod tests {
         assert!(apk_url("../x").is_err());
         assert!(apk_url("1.0/evil").is_err());
         assert!(apk_url("").is_err());
+    }
+
+    #[test]
+    fn updates_only_go_forward() {
+        assert!(is_newer("0.4.35", "0.4.34"));
+        assert!(is_newer("0.5.0", "0.4.34"));
+        assert!(is_newer("1.0", "0.9.9"));
+        assert!(is_newer("v0.4.10", "0.4.9")); // numbers, not text: 10 > 9
+        assert!(!is_newer("0.4.34", "0.4.34"));
+        assert!(!is_newer("0.4.33", "0.4.34"));
+        assert!(!is_newer("0.4.9", "0.4.10"));
+        assert!(!is_newer("0.4.x", "0.4.34"));
+        assert!(!is_newer("", "0.4.34"));
+        assert!(is_newer("0.4.35-beta", "0.4.34"));
+    }
+
+    #[test]
+    fn only_zip_files_are_apks() {
+        assert!(looks_like_apk(b"PK\x03\x04rest"));
+        assert!(!looks_like_apk(b"<!DOCTYPE html>"));
+        assert!(!looks_like_apk(b"PK"));
     }
 
     #[test]

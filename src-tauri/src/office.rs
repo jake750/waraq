@@ -492,26 +492,42 @@ impl<'a> Cfb<'a> {
     }
 }
 
-/// Macros never run in our private profile, whatever the document asks: LibreOffice reads these
-/// settings at start. Added to an existing profile without touching its other settings.
+/// Settings for our private profile, read by LibreOffice at start, that keep a converted document
+/// from doing anything but being converted: (path, property, value).
+/// - Macros never run, whatever the document asks.
+/// - Active content (OLE objects, DDE) stays off and links to other files or web addresses are never
+///   updated on load: a spreadsheet or text could otherwise pull in local files or reach the network
+///   (Calc counts "never" as 1, Writer as 0).
+/// - Links from documents outside trusted locations are blocked.
+pub const SAFE_SETTINGS: [(&str, &str, &str); 6] = [
+    ("/org.openoffice.Office.Common/Security/Scripting", "MacroSecurityLevel", "3"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "DisableMacrosExecution", "true"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "DisableActiveContent", "true"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "BlockUntrustedRefererLinks", "true"),
+    ("/org.openoffice.Office.Calc/Content/Update", "Link", "1"),
+    ("/org.openoffice.Office.Writer/Content/Update", "Link", "0"),
+];
+
+/// Adds every `SAFE_SETTINGS` entry the profile lacks (a profile from an older version of the app
+/// gets the newer ones), without touching its other settings.
 pub fn ensure_macros_off(profile: &Path) -> std::io::Result<()> {
-    const ITEMS: &str = concat!(
-        r#"<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>"#,
-        "\n",
-        r#"<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>"#,
-        "\n"
-    );
     let user = profile.join("user");
     let xcu = user.join("registrymodifications.xcu");
     let text = std::fs::read_to_string(&xcu).unwrap_or_default();
-    if text.contains("DisableMacrosExecution\" oor:op=\"fuse\"><value>true") {
+    let items: String = SAFE_SETTINGS
+        .iter()
+        .map(|(path, name, value)| format!(r#"<item oor:path="{path}"><prop oor:name="{name}" oor:op="fuse"><value>{value}</value></prop></item>"#))
+        .filter(|item| !text.contains(item.as_str()))
+        .map(|item| item + "\n")
+        .collect();
+    if items.is_empty() {
         return Ok(());
     }
     std::fs::create_dir_all(&user)?;
     let out = match text.rfind("</oor:items>") {
-        Some(i) => format!("{}{ITEMS}{}", &text[..i], &text[i..]),
+        Some(i) => format!("{}{items}{}", &text[..i], &text[i..]),
         None => format!(
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<oor:items xmlns:oor=\"http://openoffice.org/2001/registry\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n{ITEMS}</oor:items>\n"
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<oor:items xmlns:oor=\"http://openoffice.org/2001/registry\" xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n{items}</oor:items>\n"
         ),
     };
     std::fs::write(&xcu, out)
@@ -888,6 +904,31 @@ mod tests {
         let s = std::fs::read_to_string(&xcu).unwrap();
         assert!(s.contains("<item oor:path=\"/a\"/>"));
         assert_eq!(s.matches("DisableMacrosExecution").count(), 1);
+        for (_, name, _) in SAFE_SETTINGS {
+            assert!(s.contains(&format!("oor:name=\"{name}\"")), "{name}");
+        }
+    }
+
+    #[test]
+    fn older_profiles_get_the_newer_settings() {
+        // What versions up to 0.4.34 wrote: the two macro settings only.
+        let t = tempfile::tempdir().unwrap();
+        let user = t.path().join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        let old = concat!(
+            "<?xml version=\"1.0\"?>\n<oor:items xmlns:oor=\"x\">\n",
+            r#"<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>"#,
+            "\n",
+            r#"<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>"#,
+            "\n</oor:items>\n"
+        );
+        std::fs::write(user.join("registrymodifications.xcu"), old).unwrap();
+        ensure_macros_off(t.path()).unwrap();
+        let s = std::fs::read_to_string(user.join("registrymodifications.xcu")).unwrap();
+        assert_eq!(s.matches("DisableMacrosExecution").count(), 1);
+        assert!(s.contains(r#"oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>1</value>"#));
+        assert!(s.contains(r#"<prop oor:name="DisableActiveContent" oor:op="fuse"><value>true</value>"#));
+        assert!(s.trim_end().ends_with("</oor:items>"));
     }
 
     /// A minimal compound file: header, one FAT sector, one directory sector, one data sector.

@@ -10,3 +10,14 @@ test("copied paths become files; other text is ignored", () => {
   expect(pastedPaths("C:\\Users\\me\\folder\\")).toEqual([]);
   expect(pastedPaths("https://example.com/a.pdf")).toEqual([]);
 });
+
+test("pasted network paths never reach a host outside the local network", () => {
+  expect(pastedPaths("\\\\fileserver\\docs\\a.pdf")).toEqual(["\\\\fileserver\\docs\\a.pdf"]);
+  expect(pastedPaths("\\\\evil.example.com\\s\\a.pdf")).toEqual([]);
+  expect(pastedPaths("\\\\203.0.113.5\\s\\a.pdf")).toEqual([]);
+  expect(pastedPaths("\\\\host@SSL\\s\\a.pdf")).toEqual([]);
+  expect(pastedPaths("\\\\?\\C:\\a.pdf")).toEqual([]);
+  expect(pastedPaths("\\\\.\\pipe\\a.pdf")).toEqual([]);
+  expect(pastedPaths("//evil.example.com/s/a.pdf")).toEqual([]);
+  expect(pastedPaths("file:////evil/s/a.pdf")).toEqual([]);
+});

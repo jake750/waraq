@@ -108,6 +108,19 @@ test("svg animations and escaped css can't sneak code or fetches through", async
   expect(out).toContain('style="color:red"');
 });
 
+test("links can't hide a script scheme behind tabs, newlines or odd schemes", async () => {
+  const { sanitizeFragment, safeLink } = await import("../../src/convert/sanitize");
+  const out = sanitizeFragment(
+    '<a href="java&#9;script:alert(1)">a</a><a href="jav&#10;ascript:x">b</a><a href=" &#1;javascript:x">c</a>' +
+      '<a href="vbscript:x">d</a><a href="file:///C:/Windows/x.exe">e</a><a href="ms-msdt:/id x">f</a><a href="data:text/html,x">g</a>' +
+      '<a href="https://ok.test/">h</a><a href="#part">i</a><a href="mailto:a@ok.test">j</a><a href="other.html">k</a>',
+  );
+  expect(out).not.toMatch(/script|file:|ms-msdt|data:/i);
+  for (const keep of ["https://ok.test/", "#part", "mailto:a@ok.test", "other.html"]) expect(out).toContain(`href="${keep}"`);
+  expect(safeLink("tel:+20100")).toBe(true);
+  expect(safeLink("JaVa\u0000Script:x")).toBe(false);
+});
+
 test("a zip that would unpack to too much is refused before unpacking", async () => {
   const { loadZip } = await import("../../src/convert/zipGuard");
   const JSZip = (await import("jszip")).default;

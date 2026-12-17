@@ -46,6 +46,14 @@ pub fn check_print_paths(work: &std::path::Path, html: &str, out: &str) -> Resul
     Ok((html, out))
 }
 
+/// Where the hidden print window may navigate: the local page and the blank start page. A `data:`
+/// page would be a new document without the page's CSP (images inside the page are not navigations,
+/// so they still load).
+#[cfg(any(windows, test))]
+pub fn print_nav_allowed(scheme: &str) -> bool {
+    matches!(scheme, "file" | "about")
+}
+
 /// The print dialog for what the window shows (the reader's pages laid out for print). The
 /// webview on macOS has no working `window.print()`; Windows and Android use the page's own.
 #[cfg(target_os = "macos")]
@@ -84,7 +92,7 @@ pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: Str
         .focused(false)
         .skip_taskbar(true)
         // The page is local and self-contained: it may not navigate anywhere else.
-        .on_navigation(|u| matches!(u.scheme(), "file" | "about" | "data"))
+        .on_navigation(|u| print_nav_allowed(u.scheme()))
         .on_page_load(move |win, payload| {
             // Finished can come again (about:blank first, a reload): print the page once.
             if payload.event() != PageLoadEvent::Finished || payload.url().scheme() != "file" || started.swap(true, Ordering::SeqCst) {
@@ -281,6 +289,12 @@ mod tests {
         let not_pdf = job.join("page.exe");
         assert!(check_print_paths(&work, html.to_str().unwrap(), not_pdf.to_str().unwrap()).is_err());
         assert!(check_print_paths(&work, job.join("missing.html").to_str().unwrap(), job.join("n.pdf").to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn print_window_stays_on_the_local_page() {
+        assert!(print_nav_allowed("file") && print_nav_allowed("about"));
+        assert!(!print_nav_allowed("data") && !print_nav_allowed("https") && !print_nav_allowed("javascript"));
     }
 
     #[test]

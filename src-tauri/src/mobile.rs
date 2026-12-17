@@ -91,17 +91,53 @@ pub async fn android_tts_stop(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Moves a finished file from the app cache into Downloads/Waraq.
+/// Moves a finished file from the app cache into Downloads/Waraq. The plugin deletes the source
+/// afterwards, so only the app's own temporary outputs (`<cache>/outputs`, see files.rs) are taken;
+/// the name is made a plain file name (Android 9 and older join it to a folder path) and the MIME
+/// type must look like one.
 #[tauri::command]
 pub async fn android_save_to_downloads(app: tauri::AppHandle, path: String, name: String, mime: String) -> Result<Saved, String> {
-    call(&app, "saveToDownloads", serde_json::json!({ "path": path, "name": name, "mime": mime })).await
+    use tauri::Manager;
+    let outputs = app.path().app_cache_dir().map_err(|_| "write-failed")?.join("outputs");
+    let path = crate::files::inside(&outputs, &path).ok_or("not-allowed")?;
+    let name = crate::files::sanitize_file_name(&name);
+    let args = serde_json::json!({ "path": path.to_string_lossy(), "name": name, "mime": safe_mime(&mime) });
+    call(&app, "saveToDownloads", args).await
+}
+
+/// `mime` when it is a plain `type/subtype` (no parameters, nothing a MediaStore column or an
+/// intent type could misread); otherwise the neutral "application/octet-stream".
+pub fn safe_mime(mime: &str) -> &str {
+    let token = |s: &str| !s.is_empty() && s.len() <= 100 && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"!#$&-^_.+".contains(&c));
+    match mime.split_once('/') {
+        Some((t, s)) if token(t) && token(s) => mime,
+        _ => "application/octet-stream",
+    }
+}
+
+/// A file another app hands us must come through a content provider that is not our own. A
+/// `file://` URI would be read with this app's permissions (its private files included), and a URI
+/// of our own FileProvider would make us re-share our own cache.
+pub fn incoming_uri_ok(uri: &str) -> bool {
+    let Some(rest) = uri.get(..10).filter(|s| s.eq_ignore_ascii_case("content://")).map(|_| &uri[10..]) else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    // userinfo@host:port forms are not real provider authorities.
+    !authority.is_empty() && !authority.contains(['@', ':']) && authority != "com.jake750.waraq.fileprovider"
 }
 
 /// Hands a downloaded APK to the system installer. Fails with "permission" (after opening the
 /// "install unknown apps" setting) until the user allows Waraq to install updates.
 #[tauri::command]
+/// Only an APK the app downloaded itself (`<cache>/updates`, see update.rs) is accepted.
 pub async fn android_install_apk(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let _: Value = call(&app, "installApk", serde_json::json!({ "path": path })).await?;
+    use tauri::Manager;
+    let updates = app.path().app_cache_dir().map_err(|_| "install")?.join("updates");
+    let apk = crate::files::inside(&updates, &path)
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("apk")))
+        .ok_or("install")?;
+    let _: Value = call(&app, "installApk", serde_json::json!({ "path": apk.to_string_lossy() })).await?;
     Ok(())
 }
 
@@ -128,9 +164,12 @@ pub struct Incoming {
 }
 
 /// Files another app asked us to open or shared with us, not yet handled.
+/// URIs that fail `incoming_uri_ok` are dropped here.
 #[tauri::command]
 pub async fn android_incoming(app: tauri::AppHandle) -> Result<Incoming, String> {
-    call(&app, "incoming", serde_json::json!({})).await
+    let mut got: Incoming = call(&app, "incoming", serde_json::json!({})).await?;
+    got.uris.retain(|u| incoming_uri_ok(u));
+    Ok(got)
 }
 
 #[tauri::command]
@@ -175,4 +214,34 @@ pub async fn android_keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), S
 pub async fn android_immersive(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     let _: Value = call(&app, "immersive", serde_json::json!({ "on": on })).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_other_apps_content_uris_come_in() {
+        assert!(incoming_uri_ok("content://com.android.providers.downloads.documents/document/12"));
+        assert!(incoming_uri_ok("CONTENT://media/external/file/5"));
+        assert!(!incoming_uri_ok("file:///data/data/com.jake750.waraq/files/recent/x"));
+        assert!(!incoming_uri_ok("file:///sdcard/a.pdf"));
+        assert!(!incoming_uri_ok("content://com.jake750.waraq.fileprovider/my_cache_images/x.pdf"));
+        assert!(!incoming_uri_ok("content://COM.JAKE750.WARAQ.FILEPROVIDER/x"));
+        assert!(!incoming_uri_ok("content://evil@com.jake750.waraq.fileprovider/x"));
+        assert!(!incoming_uri_ok("content:///x"));
+        assert!(!incoming_uri_ok("http://example.com/a.pdf"));
+        assert!(!incoming_uri_ok("content:/"));
+        assert!(!incoming_uri_ok("مممممم"));
+    }
+
+    #[test]
+    fn mime_types_must_look_like_one() {
+        assert_eq!(safe_mime("application/pdf"), "application/pdf");
+        assert_eq!(safe_mime("application/vnd.openxmlformats-officedocument.wordprocessingml.document"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        assert_eq!(safe_mime("text/plain; charset=x"), "application/octet-stream");
+        assert_eq!(safe_mime("application/pdf\n"), "application/octet-stream");
+        assert_eq!(safe_mime("pdf"), "application/octet-stream");
+        assert_eq!(safe_mime("/"), "application/octet-stream");
+    }
 }
