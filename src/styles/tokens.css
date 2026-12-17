@@ -94,9 +94,16 @@
   --highlight-current-night: rgba(255, 138, 30, 0.5);
   --page-selection-night: rgba(110, 150, 255, 0.42);
   --link-wash-night: rgba(130, 165, 255, 0.2);
+  /* Selections, handles and outlines drawn ON a page (light paper, or a night page): a vivid ink that
+     reads on both. Not the theme accent, which is pale in dark mode and vanishes on white paper. */
+  --page-accent: #2f5fe0;
   --mark-selected-bg: rgba(47, 95, 224, 0.1);
   --mark-selected-line: rgba(47, 95, 224, 0.5);
   --scrim: rgba(8, 10, 18, 0.4);
+  /* A matched word in the app's own lists (search inside files): the page highlight in light mode. */
+  --hit-bg: var(--highlight);
+  /* The light that sweeps across a loading placeholder. */
+  --shimmer: rgba(255, 255, 255, 0.7);
   /* Toasts: a dark slip in light mode, a raised dark slip in dark mode (never a white flash). */
   --toast-bg: #1d2130;
   --toast-fg: #f4f5f8;
@@ -248,6 +255,10 @@
   --page-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 10px 22px -8px rgba(0, 0, 0, 0.7);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --scrim: rgba(0, 0, 0, 0.66);
+  /* Under light text: a dimmer amber, so the word stays readable. */
+  --hit-bg: rgba(255, 196, 0, 0.28);
+  /* White at 70% over a dark placeholder reads as a flash; a faint light instead. */
+  --shimmer: rgba(255, 255, 255, 0.06);
   --page-edge-dark: rgba(255, 255, 255, 0.04); /* a light page's edge on the dark desk */
   --toast-bg: #262b38;
   --toast-fg: #eceef3;

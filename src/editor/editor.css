@@ -274,8 +274,8 @@
 }
 /* "Edit text": the paragraph a click would open. */
 .para-hover {
-  fill: color-mix(in srgb, var(--accent) 8%, transparent);
-  stroke: var(--accent);
+  fill: color-mix(in srgb, var(--page-accent) 8%, transparent);
+  stroke: var(--page-accent);
   stroke-width: 1px;
   stroke-dasharray: 4 3;
   pointer-events: none;
@@ -309,14 +309,15 @@
 }
 .sel-box {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--page-accent);
   stroke-width: 1.5px;
   stroke-dasharray: 5 4;
   pointer-events: none;
 }
+/* On the page: white with the page ink in both themes (a dark-surface handle looked like a hole). */
 .handle {
-  fill: var(--surface);
-  stroke: var(--accent);
+  fill: var(--page-bg);
+  stroke: var(--page-accent);
   stroke-width: 2px;
   cursor: nwse-resize;
   pointer-events: auto;
@@ -344,7 +345,7 @@
   touch-action: none;
 }
 .ed-text.selected {
-  outline: 1.5px dashed var(--accent);
+  outline: 1.5px dashed var(--page-accent);
   outline-offset: 4px;
 }
 .ed-text.editing {
@@ -365,8 +366,8 @@
   height: 22px;
   margin-top: -11px;
   border-radius: var(--r-xs);
-  background: var(--surface);
-  border: 2px solid var(--accent);
+  background: var(--page-bg);
+  border: 2px solid var(--page-accent);
   cursor: ew-resize;
 }
 .ed-text .handle.side.start {
@@ -420,7 +421,7 @@
   padding: 0 var(--sp-2);
   border-radius: var(--r-sm);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-xs);
 }
 /* A file attached as a note: saved out from the note. */
@@ -587,9 +588,9 @@
   resize: vertical;
 }
 .ed-field :focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
+  outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* ---------- Dialogs ---------- */
@@ -820,7 +821,7 @@
   }
 }
 .guide {
-  stroke: var(--accent);
+  stroke: var(--page-accent);
   stroke-width: 1px;
   stroke-dasharray: 4 3;
   pointer-events: none;
@@ -962,8 +963,8 @@
   z-index: calc(var(--z-bar) - 1);
 }
 .marquee {
-  fill: color-mix(in srgb, var(--accent) 10%, transparent);
-  stroke: var(--accent);
+  fill: color-mix(in srgb, var(--page-accent) 10%, transparent);
+  stroke: var(--page-accent);
   stroke-width: 1px;
   stroke-dasharray: 4 3;
   pointer-events: none;
@@ -993,7 +994,7 @@
 .ed-forms-memory .link-btn {
   padding: 0;
   font: inherit;
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   background: none;
   border: 0;

@@ -26,6 +26,8 @@ function Page({ x, y, lines = 4, rot = 0 }: { x: number; y: number; lines?: numb
 export default function Illustration({ kind }: { kind: Kind }) {
   return (
     <svg className="illustration" width="96" height="80" viewBox="0 0 96 80" aria-hidden focusable="false">
+      {/* Mirrored in Arabic (components.css), so the folded corner sits where the app's own sheets fold. */}
+      <g className="illustration-art">
       {kind === "sheets" && (
         <>
           <Page x={18} y={12} rot={-8} lines={3} />
@@ -52,6 +54,7 @@ export default function Illustration({ kind }: { kind: Kind }) {
           ))}
         </>
       )}
+      </g>
     </svg>
   );
 }

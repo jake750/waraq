@@ -303,7 +303,7 @@
 }
 .crop-keep {
   position: absolute;
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--page-accent);
   box-shadow: 0 0 0 999px var(--scrim);
   pointer-events: none;
 }
@@ -407,7 +407,7 @@
 
 .cmp-item del {
   padding: 0 var(--sp-1);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--danger-soft);
   color: var(--danger);
   text-decoration-thickness: 1px;
@@ -416,7 +416,7 @@
 
 .cmp-item ins {
   padding: 0 var(--sp-1);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
   background: var(--success-soft);
   color: var(--success);
   text-decoration: none;

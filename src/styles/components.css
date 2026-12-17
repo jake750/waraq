@@ -10,6 +10,10 @@
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(420px, calc(100% - 32px));
+  /* A short window (a phone on its side, the keyboard up): the dialog scrolls instead of running off. */
+  max-block-size: calc(100dvh - var(--sp-8));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2-5);
@@ -208,7 +212,13 @@
   text-align: center;
   color: var(--text);
 }
-.crash svg { color: var(--danger); }
+.crash > svg {
+  box-sizing: content-box;
+  padding: var(--sp-2-5);
+  border-radius: var(--r-md);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
 .crash h2 { margin: 0; font-size: var(--fs-2xl); }
 .crash p { margin: 0; color: var(--text-2); line-height: 1.6; }
 .crash-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2-5); margin-top: var(--sp-2); }
@@ -291,6 +301,7 @@
 }
 .recent-filter:focus-within {
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .recent-filter input {
   flex: 1;
@@ -532,6 +543,10 @@ svg.lucide {
   display: block;
   margin: 0 auto var(--sp-2);
 }
+:root[dir="rtl"] .illustration-art {
+  transform: scaleX(-1);
+  transform-origin: 48px 40px;
+}
 
 /* ---------- Theme switch (shell/themeSwitch.ts) ----------
    A circle grows from the press point and reveals the new theme over a still picture of the old one.
@@ -627,7 +642,7 @@ svg.lucide {
 }
 .recent-snippet mark {
   color: inherit;
-  background: var(--highlight);
+  background: var(--hit-bg);
   border-radius: var(--r-2xs);
 }
 

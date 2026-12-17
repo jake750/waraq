@@ -4,7 +4,7 @@ Visual design only (layout, type, spacing, colour, icons, dark mode, RTL, consis
 Each batch was found in the code and in the browser preview (375px and desktop, light and dark), then shipped in one
 release. `[x]` = shipped.
 
-## Batch 1 (v0.4.35)
+## Batch 1 (v0.4.36)
 
 - [x] 1 Recent: a locked file's lock touched an English name, its gap fell on the wrong side (the name is LTR, the
   icon RTL) → the lock sits in its own flex row on the UI's start side with a gap (`RecentList.tsx`, `.recent-name-row`)
@@ -42,3 +42,36 @@ release. `[x]` = shipped.
   accent border and soft ring → the same focus look
 - [x] 20 "Loading…" while opening a file was drawn straight over the screen behind it (Recent rows showed through the
   words) → on a raised card of its own (`App.tsx`, `home.css`)
+
+## Batch 2
+
+- [x] 1 Reader side panel: six tabs in a narrow panel scrolled sideways with no scrollbar, the last ones cut to "ال…"
+  → they wrap onto a second row, all in sight (`reader.css` `.panel-tabs`)
+- [x] 2 Page-colour menu: the grid had three columns for four tones, so "High contrast" sat alone on a second row →
+  one row whatever the count (`.tone-tones`)
+- [x] 3 Selections, handles and outlines drawn on the page used the theme accent, pale blue in dark mode and nearly
+  invisible on white paper → new `--page-accent` token (a vivid ink that reads on white and on night pages) for the
+  editor's selection box, resize handles (now white, not a dark-surface "hole"), text-box outline and side handles
+- [x] 4 The same for the editor's marquee, alignment guides and "edit text" paragraph hover
+- [x] 5 Crop tool: the "keep" outline over the page preview (`tools.css`)
+- [x] 6 Reader snapshot box (`.snap-box`)
+- [x] 7 Bookmark ribbons on pages and on thumbnails
+- [x] 8 Editor note status chip used `--accent` as text → `--accent-text` (dark contrast)
+- [x] 9 Editor "forms memory" link the same
+- [x] 10 Dialogs could run off a short window (phone on its side, keyboard up) → capped to the viewport, scrolling
+  inside (`components.css` `.dialog`)
+- [x] 11 Focus looked different field to field: the reader's page number and "go to page" inputs changed only their
+  border → the accent border and soft ring every other field has
+- [x] 12 The same for the reader's search box and the Recent filter
+- [x] 13 The editor's form fields focused with a 2px outline on top of the border → the shared ring
+- [x] 14 Empty-state drawings kept their folded corner on the right in Arabic, while every sheet in the app folds on
+  the left → mirrored in RTL through an inner group (the float animation keeps the svg's own transform)
+- [x] 15 The crash screen's warning icon floated bare, unlike the dialogs' icon tiles → a soft danger tile
+- [x] 16 The editor loaded behind a list skeleton (title and rows, the Tools shape) then jumped to a toolbar and a
+  page → its own skeleton: a bar across the top and a page (`motion.css`)
+- [x] 17 Dark mode: the loading shimmer swept a band of `--surface`, darker than the placeholder, so it read as a
+  shadow → `--shimmer` token, a faint light in dark
+- [x] 18 The shimmer (and the page placeholders') always swept left to right → in the reading direction (`--dir-x`)
+- [x] 19 Dark mode: a matched word in "search inside files" used the page highlight (meant for white paper) under
+  light text → `--hit-bg`, a dimmer amber in dark
+- [x] 20 Compare tool: added/removed word chips had the 8px input radius on a line of text → the 4px mark radius
