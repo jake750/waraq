@@ -66,6 +66,9 @@ async function printPages(doc: PDFDocumentProxy, onProgress?: (done: number, tot
   el.setAttribute("aria-hidden", "true");
   const urls: string[] = [];
   sheet = { el, urls };
+  // Each page's JPEG is encoded while the next page is drawn (the encoder runs off this thread),
+  // instead of one after the other; at most one page waits to be encoded.
+  let encoding: Promise<void> = Promise.resolve();
   for (let i = 1; i <= doc.numPages; i++) {
     onProgress?.(i - 1, doc.numPages);
     const page = await doc.getPage(i);
@@ -77,21 +80,26 @@ async function printPages(doc: PDFDocumentProxy, onProgress?: (done: number, tot
     await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp, intent: "print" } as never).promise;
     // The reader's own document: its pages on screen keep what they parsed.
     cleanupIfIdle(doc, page, i);
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.92));
-    canvas.width = canvas.height = 0;
-    if (!blob) throw new Error("engine-failed");
-    const url = URL.createObjectURL(blob);
-    urls.push(url);
+    // The page's place is taken now, so the pages stay in order whenever their pictures are ready.
     const box = document.createElement("div");
     box.className = "print-page";
     // Landscape pages are turned to fill the paper the long way.
     if (base.width > base.height) box.classList.add("wide");
-    const img = document.createElement("img");
-    img.src = url;
-    img.alt = "";
-    box.append(img);
     el.append(box);
+    await encoding;
+    encoding = new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.92)).then((blob) => {
+      canvas.width = canvas.height = 0;
+      if (!blob) throw new Error("engine-failed");
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      box.append(img);
+    });
+    encoding.catch(() => {}); // awaited on the next page or after the last
   }
+  await encoding;
   onProgress?.(doc.numPages, doc.numPages);
   document.body.append(el);
   await Promise.all([...el.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));

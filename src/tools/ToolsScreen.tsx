@@ -62,7 +62,7 @@ import { writeMarks } from "../editor/write";
 import { editorFonts } from "../editor/fonts";
 import { useBack } from "../shell/back";
 import { isAndroid } from "../platform";
-import { docKey, folderOf, pickCertificate, readDocument, resolveName, suffixName, type DocRef } from "../files/docRef";
+import { docKey, folderOf, pickCertificate, readDocument, readShownOr, resolveName, suffixName, type DocRef } from "../files/docRef";
 import { hasSignatures } from "../sign/verify";
 import type { SignErrorCode } from "../sign/sign";
 import { openPdf } from "../pdf/openPdf";
@@ -113,10 +113,19 @@ const CurrentDoc = createContext<{ ref: DocRef; name: string } | null>(null);
 
 /** Reads and checks a PDF for the tools (protected/corrupt files fail here, before any work). */
 async function loadSource(ref: DocRef): Promise<Source> {
-  const bytes = await readDocument(ref);
-  const pdf = await loadPdf(bytes);
-  const doc = await openPdf(bytes);
-  return { ref, name: await resolveName(ref), bytes, doc, pdf };
+  // The file open in the reader comes from pdf.js's copy, not from disk again.
+  const [bytes, name] = await Promise.all([readShownOr(ref), resolveName(ref)]);
+  // pdf.js parses in its worker while pdf-lib parses here, instead of one after the other.
+  const opening = openPdf(bytes);
+  opening.catch(() => {});
+  let pdf: Awaited<ReturnType<typeof loadPdf>>;
+  try {
+    pdf = await loadPdf(bytes);
+  } catch (e) {
+    opening.then((d) => d.loadingTask.destroy()).catch(() => {});
+    throw e; // a protected or broken file says so, as before
+  }
+  return { ref, name, bytes, doc: await opening, pdf };
 }
 
 const save = (bytes: Uint8Array, name: string, src: Source) => saveOutput(bytes, name, folderOf(src.ref), "application/pdf");
@@ -710,8 +719,8 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
       for (const f of list) {
         if (!alive) return;
         if (counts[f.id] !== undefined) continue;
-        const n = await readDocument(f.ref)
-          .then((b) => openPdf(b, undefined, { owned: true }))
+        const n = await readShownOr(f.ref)
+          .then((b) => openPdf(b, undefined, { owned: true, countOnly: true }))
           .then((d) => {
             d.loadingTask.destroy().catch(() => {});
             return d.numPages;
@@ -781,7 +790,7 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
               const docs: PDFDocument[] = [];
               const pages: PageSpec[] = [];
               for (const [k, f] of list.entries()) {
-                const d = await loadPdf(await readDocument(f.ref)); // parsed once: counted, then copied
+                const d = await loadPdf(await readShownOr(f.ref)); // parsed once: counted, then copied
                 docs.push(d);
                 for (let i = 0; i < d.getPageCount(); i++) pages.push({ src: k, index: i, rotate: 0 });
               }
@@ -984,7 +993,7 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const bytes = await readDocument(file.ref);
+              const bytes = await readShownOr(file.ref);
               const r = await compressPdf(bytes, PRESETS[preset], { jpeg: reencodeJpeg, pixels: encodePixels });
               if (!r.smaller) {
                 setResult(null);
@@ -1022,7 +1031,7 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
     setCount(null);
     if (!file) return;
     let live = true;
-    readDocument(file.ref)
+    readShownOr(file.ref)
       .then(loadPdf)
       .then((d) => live && setCount(d.getPageCount()), () => {});
     return () => {
@@ -1099,7 +1108,7 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const out = await numberPages(await readDocument(file.ref), opts);
+              const out = await numberPages(await readShownOr(file.ref), opts);
               setSaved([await saveOutput(out, suffixName(file.name, "numbered"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -1140,7 +1149,7 @@ function Clean({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const bytes = await readDocument(file.ref);
+              const bytes = await readShownOr(file.ref);
               let out: Uint8Array;
               if (deep) {
                 const r = await sanitizePdf(bytes);
@@ -1437,7 +1446,7 @@ function RepairTool({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const r = await repairPdf(await readDocument(file.ref), rebuildFromPictures);
+              const r = await repairPdf(await readShownOr(file.ref), rebuildFromPictures);
               setNote(t.repairHow[r.how](r.pages));
               setSaved([await saveOutput(r.bytes, suffixName(file.name, "repaired"), folderOf(file.ref), "application/pdf")]);
             }, fail)
@@ -1462,7 +1471,7 @@ function A11yTool({ fail }: { fail(e: unknown): void }) {
     run(async () => {
       setReport(null);
       setSaved([]);
-      const bytes = await readDocument(f.ref);
+      const bytes = await readShownOr(f.ref);
       // Scanned pages and the language come from the text pdf.js finds (the first 300 pages).
       const doc = await openPdf(bytes); // a copy: the check below reads `bytes` too
       let textless = 0;
@@ -1525,7 +1534,7 @@ function A11yTool({ fail }: { fail(e: unknown): void }) {
             disabled={busy}
             onClick={() =>
               run(async () => {
-                const bytes = await fixAccessibility(await readDocument(file.ref), { title: file.name.replace(/\.pdf$/i, ""), lang: report!.lang });
+                const bytes = await fixAccessibility(await readShownOr(file.ref), { title: file.name.replace(/\.pdf$/i, ""), lang: report!.lang });
                 setSaved([await saveOutput(bytes, suffixName(file.name, "accessible"), folderOf(file.ref), "application/pdf")]);
                 setReport({ ...report!, results: await checkAccessibility(bytes, { pages: 1, textless: report!.results.find((r) => r.id === "text")?.count ?? 0 }) });
               }, fail)
@@ -1548,6 +1557,8 @@ function OcrTool({ fail }: { fail(e: unknown): void }) {
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
+  // The text reader's code (and tesseract.js) loads while a file is being picked, not after "Run".
+  useEffect(() => void import("../ocr/ocr").then((m) => m.preloadOcr()).catch(() => {}), []);
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
   return (
     <>
@@ -1569,7 +1580,7 @@ function OcrTool({ fail }: { fail(e: unknown): void }) {
             run(async () => {
               setNote("");
               const { makeSearchable } = await import("../ocr/ocr");
-              const r = await makeSearchable(await readDocument(file.ref), (p) => setProgress(t.ocrReading(p.page, p.of)));
+              const r = await makeSearchable(await readShownOr(file.ref), (p) => setProgress(t.ocrReading(p.page, p.of)));
               if (!r.read) return setNote(t.ocrNothing);
               setSaved([await saveOutput(r.bytes, suffixName(file.name, "searchable"), folderOf(file.ref), "application/pdf")]);
               setNote(t.ocrDone(r.read));
@@ -1760,7 +1771,7 @@ function Watermark({ fail }: { fail(e: unknown): void }) {
           onClick={() =>
             run(async () => {
               const img = await renderWatermark(text.trim(), WATERMARK_INKS[ink]);
-              const out = await watermarkPdf(await readDocument(file.ref), img, { opacity, diagonal });
+              const out = await watermarkPdf(await readShownOr(file.ref), img, { opacity, diagonal });
               setSaved([await saveOutput(out, suffixName(file.name, "watermarked"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -1829,7 +1840,7 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
           disabled={busy || !(opts.header.trim() || opts.footer.trim())}
           onClick={() =>
             run(async () => {
-              const out = await addHeaderFooter(await readDocument(file.ref), opts);
+              const out = await addHeaderFooter(await readShownOr(file.ref), opts);
               setSaved([await saveOutput(out, suffixName(file.name, "header"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -1898,7 +1909,7 @@ function LayoutTool({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const bytes = await readDocument(file.ref);
+              const bytes = await readShownOr(file.ref);
               const out = mode === "resize" ? await resizePages(bytes, PAPER[paper]) : await nUp(bytes, { per: mode === "four" ? 4 : 2, booklet: mode === "booklet", rtl });
               setSaved([await saveOutput(out, suffixName(file.name, mode === "resize" ? paper : mode === "booklet" ? "booklet" : `${mode === "four" ? 4 : 2}-up`), folderOf(file.ref), "application/pdf")]);
             }, fail)
@@ -1965,7 +1976,7 @@ function ReplaceTool({ fail }: { fail(e: unknown): void }) {
           disabled={busy || !other}
           onClick={() =>
             run(async () => {
-              const out = await replacePages(src.bytes, await readDocument(other!.ref), from - 1, count);
+              const out = await replacePages(src.bytes, await readShownOr(other!.ref), from - 1, count);
               setSaved([await save(out, suffixName(src.name, "replaced"), src)]);
             }, fail)
           }
@@ -2109,7 +2120,7 @@ function ImagesTool({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const { images, skipped } = await extractImages(await readDocument(file.ref), canvasPng);
+              const { images, skipped } = await extractImages(await readShownOr(file.ref), canvasPng);
               const base = file.name.replace(/\.pdf$/i, "");
               const out: Saved[] = [];
               for (const [k, im] of images.entries())
@@ -2172,7 +2183,7 @@ function BackgroundTool({ fail }: { fail(e: unknown): void }) {
           disabled={busy}
           onClick={() =>
             run(async () => {
-              const out = await pageBackground(await readDocument(file.ref), color);
+              const out = await pageBackground(await readShownOr(file.ref), color);
               setSaved([await saveOutput(out, suffixName(file.name, "coloured"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -2205,7 +2216,7 @@ function Protect({ fail }: { fail(e: unknown): void }) {
         onPicked={async (r) => {
           if (!r[0]) return;
           try {
-            const locked = await isProtected(await readDocument(r[0]));
+            const locked = await isProtected(await readShownOr(r[0]));
             setFile({ ref: r[0], name: await resolveName(r[0]), locked });
           } catch (e) {
             fail(e);
@@ -2220,7 +2231,7 @@ function Protect({ fail }: { fail(e: unknown): void }) {
   const go = () =>
     ready &&
     run(async () => {
-      const bytes = await readDocument(file.ref);
+      const bytes = await readShownOr(file.ref);
       const out = adding ? await protectPdf(bytes, pw, limit ? allow : undefined) : await unlockPdf(bytes, pw);
       setSaved([await saveOutput(out, suffixName(file.name, adding ? (limit ? "limited" : "protected") : "unlocked"), folderOf(file.ref), "application/pdf")]);
       setPw("");
@@ -2315,6 +2326,8 @@ function SignTool({ fail }: { fail(e: unknown): void }) {
   const [error, setError] = useState<SignErrorCode | null>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
+  // The signing code (node-forge, ~300 KB) loads while the file and certificate are being chosen.
+  useEffect(() => void import("../sign/sign").catch(() => {}), []);
   if (!file)
     return (
       <Pick
@@ -2323,7 +2336,7 @@ function SignTool({ fail }: { fail(e: unknown): void }) {
         onPicked={async (r) => {
           if (!r[0]) return;
           try {
-            const signed = hasSignatures(await readDocument(r[0]));
+            const signed = hasSignatures(await readShownOr(r[0]));
             setFile({ ref: r[0], name: await resolveName(r[0]), signed });
           } catch (e) {
             fail(e);
@@ -2349,7 +2362,7 @@ function SignTool({ fail }: { fail(e: unknown): void }) {
       const { readIdentity, signPdf, SignError } = await import("../sign/sign");
       try {
         const id = readIdentity(cert.bytes, pw);
-        const out = await signPdf(await readDocument(file.ref), id, { reason: reason.trim() || undefined, location: place.trim() || undefined });
+        const out = await signPdf(await readShownOr(file.ref), id, { reason: reason.trim() || undefined, location: place.trim() || undefined });
         setSaved([await saveOutput(out, suffixName(file.name, "signed"), folderOf(file.ref), "application/pdf")]);
         setPw("");
       } catch (e) {

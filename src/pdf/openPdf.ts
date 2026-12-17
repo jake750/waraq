@@ -76,8 +76,9 @@ function takeWorker(): PDFWorker | undefined {
  * `fontNames`: keep each font's own name (`commonObjs.get(id).name`), which the editor matches.
  * `owned`: the caller never uses `bytes` again, so pdf.js may take the buffer as it is (no copy of
  * the whole file on the main thread before parsing starts).
+ * `countOnly`: the caller wants `numPages` and nothing else, so page 1 is not loaded first.
  */
-export async function openPdf(bytes: Uint8Array, password?: string, opts: { fontNames?: boolean; owned?: boolean } = {}): Promise<PDFDocumentProxy> {
+export async function openPdf(bytes: Uint8Array, password?: string, opts: { fontNames?: boolean; owned?: boolean; countOnly?: boolean } = {}): Promise<PDFDocumentProxy> {
   // pdf.js takes ownership of the buffer; copy so the caller can retry (e.g. with a password).
   const { getDocument } = await pdfjs();
   const worker = takeWorker();
@@ -102,7 +103,7 @@ export async function openPdf(bytes: Uint8Array, password?: string, opts: { font
   let doc: PDFDocumentProxy;
   try {
     doc = await task.promise;
-    await doc.getPage(1);
+    if (!opts.countOnly) await doc.getPage(1);
     return doc;
   } catch (e) {
     await task.destroy().catch(() => {});

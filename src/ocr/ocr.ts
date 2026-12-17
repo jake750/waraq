@@ -24,6 +24,9 @@ const asset = (name: string) => new URL(`ocr/${name}`, document.baseURI).href;
 
 type Reader = { read(c: HTMLCanvasElement): Promise<OcrLine[]>; stop(): Promise<void> };
 
+/** Loads the engine's code ahead of use (no worker is started, so nothing stays in memory). */
+export const preloadOcr = (): Promise<unknown> => import("tesseract.js");
+
 /** A started engine (Arabic and English); `stop` frees it. */
 export async function reader(): Promise<Reader> {
   const { createWorker } = await import("tesseract.js");
@@ -81,20 +84,28 @@ export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgr
   let hadText = 0;
   let done = 0;
   let stopped = false;
+  // The first engine starts (code and language data) as soon as a page needs reading, while the
+  // rest of the pages are still being checked for text.
+  let early: Promise<Reader> | null = null;
   try {
     // Pages that already have text are counted first; the rest are shared out between the engines.
     const todo: number[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       signal?.throwIfAborted();
       if (await pageHasText(doc, n)) hadText++;
-      else todo.push(n);
+      else {
+        todo.push(n);
+        if (!early) (early = reader()).catch(() => {});
+      }
     }
     done = hadText;
     onProgress({ page: done, of: doc.numPages });
     const lanes = Math.min(todo.length, ocrLanes(isAndroid(), navigator.hardwareConcurrency ?? 2));
     let next = 0;
     const lane = async () => {
-      const ocr = await reader();
+      const starting = early ?? reader();
+      early = null;
+      const ocr = await starting;
       // Another lane failed while this engine was starting: free it at once.
       if (stopped) return void (await ocr.stop());
       readers.push(ocr);
@@ -128,6 +139,8 @@ export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgr
     await Promise.all(Array.from({ length: lanes }, lane));
   } finally {
     stopped = true;
+    // Started but never used (stopped while checking pages): free it once it is up.
+    if (early) early.then((r) => r.stop()).catch(() => {});
     await Promise.all(readers.map((r) => r.stop()));
     doc.loadingTask.destroy().catch(() => {});
   }

@@ -60,6 +60,12 @@ type Props = {
   onNotice?(msg: string, undo?: () => void): void;
 };
 
+/**
+ * Typing pauses this long before the search runs. Short: the scan is cancelled by the next key
+ * anyway, and its first results come in after ten pages.
+ */
+const SEARCH_PAUSE_MS = 150;
+
 /** Side work on a newly opened file (signatures, comments) waits this long, so page 1 comes first. */
 const AFTER_FIRST_PAGES_MS = 1200;
 
@@ -237,7 +243,7 @@ export default function ReaderScreen(p: Props) {
             }));
         }
       }
-    }, 250);
+    }, SEARCH_PAUSE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);

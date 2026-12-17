@@ -2,12 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { pastedPaths } from "./files/pasted";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { dict, dirFor, LangContext, type Lang, type Strings } from "./i18n";
-import { loadLang, loadMotion, loadResume, loadTextScale, loadTheme, resolveTheme, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
+import { loadLang, loadMotion, loadRecentSnapshot, loadResume, loadTextScale, loadTheme, resolveTheme, saveRecentSnapshot, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
 import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import { printDocument } from "./reader/print";
-import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, readEarly, resolveName, setSuffixLanguage, takeDocument, type DocRef } from "./files/docRef";
+import { displayName, docKey, folderOf, keepAccess, pickFiles, readEarly, readShownOr, resolveName, setShownDocument, setSuffixLanguage, takeDocument, type DocRef } from "./files/docRef";
 import { pickFolder, revealOutput, saveOutput } from "./convert/native";
 import type { Tool } from "./tools/ToolsScreen";
 import { OPEN_DOC, TOOL_DROP } from "./shell/events";
@@ -149,7 +149,7 @@ export default function App() {
   const recentText = useMemo(
     () =>
       cachedText(async (item) => {
-        const doc = await openPdf(await readDocument(item.ref), undefined, { owned: true }).catch(() => null);
+        const doc = await openPdf(await readShownOr(item.ref), undefined, { owned: true }).catch(() => null);
         if (!doc) return null;
         try {
           const pages: string[] = [];
@@ -161,8 +161,19 @@ export default function App() {
       }),
     [],
   );
-  const [recent, setRecent] = useState<RecentItem[]>([]);
-  const refreshRecent = useCallback(() => recentStore.list().then(setRecent).catch(() => {}), [recentStore]);
+  // Home shows the last known list at once; the store's answer (through IPC) replaces it.
+  const [recent, setRecent] = useState<RecentItem[]>(loadRecentSnapshot<RecentItem>);
+  const refreshRecent = useCallback(
+    () =>
+      recentStore
+        .list()
+        .then((items) => {
+          setRecent(items);
+          saveRecentSnapshot(items);
+        })
+        .catch(() => {}),
+    [recentStore],
+  );
   useEffect(() => {
     refreshRecent();
   }, [refreshRecent]);
@@ -181,11 +192,21 @@ export default function App() {
   }, [t, open, route]);
 
   useEffect(() => trackLastPress(), []);
+  useEffect(() => {
+    const doc = open?.doc;
+    setShownDocument(open?.ref ?? null, doc && (() => doc.getData()));
+  }, [open]);
   // Reading a file, Edit is one tap away: its code loads once the pages are up and the app is quiet.
   useEffect(() => (route === "reader" ? prefetch(loadEditor, EDITOR_PREFETCH_MS) : undefined), [route]);
-  // In the editor, the text shaper (fontkit, ~700 KB) that saving needs loads while the user works,
-  // so the first Save doesn't wait for it.
-  useEffect(() => (route === "editor" ? prefetch(() => import("@pdf-lib/fontkit"), EDITOR_PREFETCH_MS) : undefined), [route]);
+  // In the editor, what saving needs loads while the user works, so the first Save doesn't wait for
+  // it: the text shaper (fontkit, ~700 KB) and the default font files written into the PDF.
+  useEffect(
+    () =>
+      route === "editor"
+        ? prefetch(() => Promise.all([import("@pdf-lib/fontkit"), import("./editor/fonts").then((m) => m.editorFonts())]), EDITOR_PREFETCH_MS)
+        : undefined,
+    [route],
+  );
   const themeApplied = useRef(false);
   useEffect(() => {
     // The first apply is instant (boot.js already painted it); later changes grow from the press point.
@@ -611,8 +632,7 @@ export default function App() {
     go("tools");
   };
 
-  /** `loaded`: the file is open in the reader, so its bytes come from pdf.js, not from disk again. */
-  const editDocument = async (ref: DocRef, name?: string, start?: EditSource["start"], loaded?: PDFDocumentProxy) => {
+  const editDocument = async (ref: DocRef, name?: string, start?: EditSource["start"]) => {
     // The editor's code loads while the file is read and checked, not after.
     void loadEditor().catch(() => {});
     // A big file takes a moment to read: the same "Loading…" card as opening one, so the tap isn't lost.
@@ -620,7 +640,8 @@ export default function App() {
     setOpening(seq);
     if (name) setOpeningName(name);
     try {
-      const bytes = loaded ? await loaded.getData().catch(() => readDocument(ref)) : await readDocument(ref);
+      // The file open in the reader comes from pdf.js's copy, not from disk again.
+      const bytes = await readShownOr(ref);
       const pdf = await (await import("./tools/pages")).loadPdf(bytes); // refuses protected files early
       const named = name ?? (await resolveName(ref));
       if (seq !== openSeq.current) return;
@@ -812,7 +833,7 @@ export default function App() {
                 />
               )
             }
-            onEdit={(start) => editDocument(open.ref, open.name, start && { page: start.page - 1, marks: start.marks }, open.doc)}
+            onEdit={(start) => editDocument(open.ref, open.name, start && { page: start.page - 1, marks: start.marks })}
             onReveal={
               open.ref.kind === "path" && !open.ref.path.startsWith("dev:")
                 ? () => open.ref.kind === "path" && revealOutput({ path: open.ref.path, name: open.name }).catch(() => showToast(t.actionFailed))

@@ -245,3 +245,28 @@ export function loadSearchOptions(): SearchOptions {
   return { exact: o.exact, matchCase: o.matchCase, wholeWord: o.wholeWord };
 }
 export const saveSearchOptions = (o: SearchOptions) => saveToolOpts("search", o);
+
+/**
+ * A copy of the Recent list, read synchronously so Home shows it in its first paint; the settings
+ * store (read through IPC) answers a moment later and replaces it. Entries that don't look like
+ * Recent items are left out.
+ */
+export type RecentSnapshotItem = { key: string; name: string; ref: { kind: "path"; path: string } | { kind: "uri"; uri: string }; openedAt: number; lastPage: number };
+export function loadRecentSnapshot<T extends RecentSnapshotItem>(): T[] {
+  try {
+    const v: unknown = JSON.parse(read("waraq.recentSnapshot") ?? "[]");
+    if (!Array.isArray(v)) return [];
+    return v.filter(
+      (i): i is T =>
+        !!i &&
+        typeof i.key === "string" &&
+        typeof i.name === "string" &&
+        typeof i.openedAt === "number" &&
+        typeof i.lastPage === "number" &&
+        ((i.ref?.kind === "path" && typeof i.ref.path === "string") || (i.ref?.kind === "uri" && typeof i.ref.uri === "string")),
+    );
+  } catch {
+    return [];
+  }
+}
+export const saveRecentSnapshot = (items: readonly RecentSnapshotItem[]) => write("waraq.recentSnapshot", JSON.stringify(items));

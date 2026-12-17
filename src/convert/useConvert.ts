@@ -8,7 +8,7 @@ import { isAndroid } from "../platform";
 import { loadOfficeDeclined, loadPaper, loadSaveFolder, loadTargets, paperPage, saveOfficeDeclined, saveSaveFolder } from "../prefs";
 import { asConvertError, type ConvertErrorCode } from "./errors";
 import { engineFor, fmtOf, targetsFor, type Target } from "./formats";
-import { appDeps, NO_OFFICE, officeInstall, officeStatus, type OfficeStatus } from "./native";
+import { appDeps, NO_OFFICE, officeInstall, officeStatus, officeWarm, type OfficeStatus } from "./native";
 import { emptyQueue, nextJob, reduce, type Input, type Job } from "./queue";
 
 export type SaveMode = { kind: "beside" } | { kind: "folder"; dir: string };
@@ -100,6 +100,13 @@ export function useConvert() {
 
   const needsOffice = (jobs: Job[]) =>
     platform() === "desktop" && jobs.some((j) => j.state === "queued" && engineFor(j.fmt, j.target, "desktop", true) === "libreoffice");
+
+  // A file that LibreOffice will convert is waiting: start LibreOffice once in the background now, so
+  // pressing Convert doesn't pay for its cold start (native.ts officeWarm; once per run, gives way).
+  const wantsOffice = !!office?.installed && !declined && needsOffice(queue.jobs);
+  useEffect(() => {
+    if (wantsOffice) officeWarm();
+  }, [wantsOffice]);
 
   const start = useCallback(() => {
     // Only offered where the app can install it (Windows); elsewhere the built-in engine just runs.

@@ -3,7 +3,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { readDocument } from "../files/docRef";
+import { readShownOr } from "../files/docRef";
 import { openPdf } from "../pdf/openPdf";
 import { isAndroid, isMac } from "../platform";
 import { ConvertError, type ConvertErrorCode } from "./errors";
@@ -89,6 +89,9 @@ export function officeInstall(onBytes: (n: number) => void): Promise<void> {
   return call("office_install", { onProgress: ch });
 }
 
+/** Starts LibreOffice once in the background so the first conversion starts warm (office.rs office_warm). */
+export const officeWarm = () => void invoke("office_warm").catch(() => {});
+
 /** Stops the conversions asked for so far, or (`"install"`) the LibreOffice download. */
 export const officeCancel = (what?: "install") => invoke("office_cancel", { what }).catch(() => {});
 
@@ -131,7 +134,8 @@ async function webpToPng(bytes: Uint8Array): Promise<Uint8Array> {
 export function appDeps(officeReady: () => boolean): RunDeps {
   return {
     platform: isAndroid() ? "android" : "desktop",
-    read: readDocument,
+    // The file open in the reader comes from pdf.js's copy, not a second read from disk.
+    read: readShownOr,
     officeReady,
     office: (input, target, name, dir, signal) => {
       if (input.ref.kind !== "path") throw new ConvertError("unsupported");
@@ -139,7 +143,8 @@ export function appDeps(officeReady: () => boolean): RunDeps {
     },
     printPdf,
     save: saveOutput,
-    openPdf: (b) => openPdf(b),
+    // run.ts reads the bytes for this job alone and never touches them after, so pdf.js may take them.
+    openPdf: (b) => openPdf(b, undefined, { owned: true }),
     renderPage: async (doc: PDFDocumentProxy, i, fmt, dpi) => (await import("./fromPdf")).renderPageImage(doc, i, fmt, dpi),
     renderPixels: async (doc: PDFDocumentProxy, i, dpi) => (await import("./fromPdf")).renderPagePixels(doc, i, dpi),
     toPng: webpToPng,

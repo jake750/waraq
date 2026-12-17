@@ -413,9 +413,10 @@ pub fn copy_error(e: &std::io::Error) -> &'static str {
 /// - an encrypted OOXML file (docx, xlsx, pptx) is an OLE container with an `EncryptedPackage` stream
 ///   (ECMA-376 agile/standard encryption; a .doc merely renamed .docx has none);
 /// - a Word 97-2003 file whose FIB has `fEncrypted` set.
+const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
 pub fn office_encrypted(bytes: &[u8]) -> bool {
-    const OLE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
-    if bytes.len() < 512 || bytes[..8] != OLE {
+    if bytes.len() < 512 || bytes[..8] != OLE_MAGIC {
         return false;
     }
     let Some(cfb) = Cfb::parse(bytes) else { return false };
@@ -545,6 +546,8 @@ pub async fn office_convert(app: tauri::AppHandle, input: String, target: String
     let profile = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("libreoffice-profile");
     let own = own_dir(&app)?;
     let token = CANCEL_CONVERT.token(); // taken before waiting for BUSY, so a cancel while waiting counts
+    // A warm-up still starting LibreOffice gives way: the conversion's own start finishes the job.
+    WARM_STOP.store(true, Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
         if CANCEL_CONVERT.cancelled(token) {
@@ -559,10 +562,11 @@ pub async fn office_convert(app: tauri::AppHandle, input: String, target: String
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         let src = work.join(work_name(Path::new(&input)));
         std::fs::copy(&input, &src).map_err(|e| copy_error(&e).to_string())?;
-        if std::fs::read(&src).is_ok_and(|b| office_encrypted(&b)) {
+        if file_encrypted(&src) {
             return Err("protected".into());
         }
-        run_soffice(&soffice, &profile, filter, &src, &out, token)?;
+        let args: [&std::ffi::OsStr; 5] = ["--convert-to".as_ref(), filter.as_ref(), "--outdir".as_ref(), out.as_os_str(), src.as_os_str()];
+        run_soffice(&soffice, &profile, &args, &|| CANCEL_CONVERT.cancelled(token), TIMEOUT)?;
         let produced = std::fs::read_dir(&out)
             .map_err(|e| e.to_string())?
             .flatten()
@@ -615,16 +619,56 @@ fn tail_reader(r: impl Read + Send + 'static) -> std::thread::JoinHandle<String>
     })
 }
 
-fn run_soffice(soffice: &Path, profile: &Path, filter: &str, src: &Path, out: &Path, token: u64) -> Result<(), String> {
+/// Whether a file is a password-protected Office document. Only an OLE container can be one: any
+/// other file (docx, odt, rtf… are zip or text) is ruled out from its first 8 bytes instead of
+/// being read whole again.
+pub fn file_encrypted(path: &Path) -> bool {
+    let mut head = [0u8; 8];
+    let ole = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == OLE_MAGIC;
+    ole && std::fs::read(path).is_ok_and(|b| office_encrypted(&b))
+}
+
+/// How often a running LibreOffice is checked for having finished (or to be stopped). Short, so a
+/// conversion's result is picked up as soon as it is written; a check is one cheap system call.
+const POLL: Duration = Duration::from_millis(25);
+
+/// A warm-up asked to stop: a conversion is waiting for LibreOffice.
+static WARM_STOP: AtomicBool = AtomicBool::new(false);
+/// Warmed once per app run.
+static WARMED: AtomicBool = AtomicBool::new(false);
+
+/// Starts LibreOffice once and lets it close straight away (`--terminate_after_init`), while the user
+/// is still choosing what to convert: the first conversion then finds the profile made and the
+/// program's files already read from disk (a cold first start is several seconds). Once per run;
+/// it gives way as soon as a conversion asks for LibreOffice, and a cancel stops it too.
+#[tauri::command]
+pub async fn office_warm(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    if WARMED.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let (soffice, _) = locate(&app).ok_or("office-missing")?;
+    let profile = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("libreoffice-profile");
+    let own = own_dir(&app)?;
+    let token = CANCEL_CONVERT.token();
+    WARM_STOP.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(_guard) = BUSY.try_lock() else { return Ok(()) }; // already busy converting: nothing to warm
+        first_run_cleanup(&own, &profile);
+        let _ = ensure_macros_off(&profile);
+        let stop = || WARM_STOP.load(Ordering::SeqCst) || CANCEL_CONVERT.cancelled(token);
+        run_soffice(&soffice, &profile, &["--terminate_after_init".as_ref()], &stop, Duration::from_secs(60)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn run_soffice(soffice: &Path, profile: &Path, args: &[&std::ffi::OsStr], stop: &dyn Fn() -> bool, timeout: Duration) -> Result<(), String> {
     let profile_url = tauri::Url::from_directory_path(profile).map_err(|_| "bad profile path")?;
     let mut cmd = Command::new(soffice);
     cmd.args(["--headless", "--norestore", "--nologo", "--nodefault", "--nolockcheck", "--nofirststartwizard"])
         .arg(format!("-env:UserInstallation={profile_url}"))
-        .arg("--convert-to")
-        .arg(filter)
-        .arg("--outdir")
-        .arg(out)
-        .arg(src)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -647,8 +691,8 @@ fn run_soffice(soffice: &Path, profile: &Path, filter: &str, src: &Path, out: &P
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             return if status.success() { Ok(()) } else { Err(failed(stderr)) };
         }
-        let cancelled = CANCEL_CONVERT.cancelled(token);
-        if cancelled || start.elapsed() > TIMEOUT {
+        let cancelled = stop();
+        if cancelled || start.elapsed() > timeout {
             // Kill our launcher's whole process tree (it starts soffice.bin), never other LibreOffice windows.
             #[cfg(windows)]
             win::kill_tree(child.id());
@@ -656,7 +700,7 @@ fn run_soffice(soffice: &Path, profile: &Path, filter: &str, src: &Path, out: &P
             let _ = child.wait();
             return Err(if cancelled { "cancelled".into() } else { "timeout".into() });
         }
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(POLL);
     }
 }
 
@@ -966,5 +1010,22 @@ mod tests {
         assert!(!office_encrypted(&tiny_cfb("Anything", &[])));
         assert!(!office_encrypted(b"PK\x03\x04 a plain zip ...".repeat(40).as_slice()));
         assert!(!office_encrypted(&[]));
+    }
+
+    #[test]
+    fn protected_files_are_recognised_on_disk_and_others_from_their_first_bytes() {
+        let dir = std::env::temp_dir().join(format!("waraq-enc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |name: &str, b: &[u8]| {
+            let p = dir.join(name);
+            std::fs::write(&p, b).unwrap();
+            p
+        };
+        assert!(file_encrypted(&put("locked.docx", &tiny_cfb("EncryptedPackage", &[]))));
+        assert!(!file_encrypted(&put("plain.doc", &tiny_cfb("WordDocument", &[0u8; 32]))));
+        assert!(!file_encrypted(&put("a.docx", &b"PK\x03\x04 zip".repeat(100))));
+        assert!(!file_encrypted(&put("short.txt", b"hi")));
+        assert!(!file_encrypted(&dir.join("missing.doc")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

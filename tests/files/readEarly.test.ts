@@ -33,3 +33,16 @@ test("another file, or a read left too long, reads afresh", async () => {
   expect(invoke).toHaveBeenCalledTimes(3);
   vi.useRealTimers();
 });
+
+test("the file shown in the reader is read from its copy; others, or a failed copy, from disk", async () => {
+  const { readShownOr, setShownDocument } = await import("../../src/files/docRef");
+  setShownDocument(a, async () => new Uint8Array([9]));
+  expect([...(await readShownOr(a))]).toEqual([9]);
+  expect(invoke).not.toHaveBeenCalled();
+  expect([...(await readShownOr(b))]).toEqual([1, 2, 3]);
+  setShownDocument(a, () => Promise.reject(new Error("closed")));
+  expect([...(await readShownOr(a))]).toEqual([1, 2, 3]);
+  setShownDocument(null);
+  await readShownOr(a);
+  expect(invoke).toHaveBeenCalledTimes(3);
+});

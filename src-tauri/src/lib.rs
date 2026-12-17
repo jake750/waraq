@@ -72,6 +72,8 @@ pub fn run() {
             #[cfg(desktop)]
             office::office_convert,
             #[cfg(desktop)]
+            office::office_warm,
+            #[cfg(desktop)]
             office::office_cancel,
             mobile::android_save_to_downloads,
             mobile::android_share,

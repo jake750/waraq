@@ -88,6 +88,18 @@ export function takeDocument(ref: DocRef): Promise<Uint8Array> {
   return e.bytes;
 }
 
+// The file shown in the reader. "Edit" and the tools working on it take its bytes from pdf.js, which
+// holds them already, instead of reading the file again (on Android, a slow content:// read).
+let shown: { key: string; data: () => Promise<Uint8Array> } | null = null;
+export function setShownDocument(ref: DocRef | null, data?: () => Promise<Uint8Array>): void {
+  shown = ref && data ? { key: docKey(ref), data } : null;
+}
+/** readDocument, served from the reader's copy when `ref` is the file it shows. */
+export function readShownOr(ref: DocRef): Promise<Uint8Array> {
+  const s = shown;
+  return s && s.key === docKey(ref) ? s.data().catch(() => readDocument(ref)) : readDocument(ref);
+}
+
 export async function pickPdf(): Promise<DocRef | null> {
   const picked = await open({ multiple: false, directory: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
   return typeof picked === "string" ? toDocRef(picked) : null;
