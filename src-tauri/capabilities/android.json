@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "Android: read the content:// files other apps share or the picker returns",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["fs:allow-read-file"]
+}

@@ -46,10 +46,19 @@ export async function searchFiles(items: RecentItem[], query: string, textOf: Te
   return { searched, failed };
 }
 
-/** Remembers each file's text for this session, keyed by the file and when it was last opened. */
-export function cachedText(read: TextOf, max = 20): TextOf {
+/** How long the remembered texts are kept after the last search (they can be megabytes). */
+export const TEXT_CACHE_IDLE_MS = 5 * 60_000;
+
+/**
+ * Remembers each file's text, keyed by the file and when it was last opened, while searches go on:
+ * after `idleMs` without one, it all goes, so an idle app does not hold up to `max` books of text.
+ */
+export function cachedText(read: TextOf, max = 20, idleMs = TEXT_CACHE_IDLE_MS): TextOf {
   const cache = new Map<string, Promise<string[] | null>>();
+  let idle: ReturnType<typeof setTimeout> | undefined;
   return (item) => {
+    clearTimeout(idle);
+    idle = setTimeout(() => cache.clear(), idleMs);
     const key = `${item.key}|${item.openedAt}`;
     let got = cache.get(key);
     if (!got) {

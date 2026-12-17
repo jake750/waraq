@@ -8,7 +8,6 @@ import type { DocRef } from "../files/docRef";
 import { isMac } from "../platform";
 import { pageCanvas } from "../pdf/pageCanvas";
 import { openPdf } from "../pdf/openPdf";
-import { stripComments } from "../pdf/stripComments";
 import { cleanupIfIdle } from "./pageLease";
 
 /** Print resolution: sharp text on paper without huge pictures. */
@@ -47,6 +46,8 @@ export async function printDocument(
     return;
   }
   if (opts.comments === false) {
+    // pdf-lib is loaded only for this (it is not needed to show or print a document as it is).
+    const { stripComments } = await import("../pdf/stripComments");
     const clean = await stripComments(await doc.getData());
     const copy = await openPdf(clean, undefined, { owned: true });
     try {

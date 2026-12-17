@@ -102,6 +102,45 @@ describe("nightOffThread", () => {
       vi.resetModules();
     }
   });
+
+  it("stops an idle worker and starts a new one for the next page", async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    const made: EchoWorker[] = [];
+    class EchoWorker {
+      onmessage: ((e: { data: { id: number; buf: ArrayBuffer } }) => void) | null = null;
+      onerror: unknown = null;
+      onmessageerror: unknown = null;
+      stopped = false;
+      constructor() {
+        made.push(this);
+      }
+      postMessage(m: { id: number; buf: ArrayBuffer }) {
+        queueMicrotask(() => this.onmessage?.({ data: { id: m.id, buf: m.buf } }));
+      }
+      terminate() {
+        this.stopped = true;
+      }
+    }
+    vi.stubGlobal("Worker", EchoWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 2 }); // one worker
+    try {
+      const night = await import("../../src/reader/night");
+      await night.nightOffThread(new Uint8ClampedArray([0, 0, 0, 255]));
+      await night.nightOffThread(new Uint8ClampedArray([0, 0, 0, 255]));
+      expect(made).toHaveLength(1);
+      vi.advanceTimersByTime(night.NIGHT_WORKER_IDLE_MS - 1);
+      expect(made[0].stopped).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(made[0].stopped).toBe(true);
+      await night.nightOffThread(new Uint8ClampedArray([0, 0, 0, 255]));
+      expect(made).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
 });
 
 describe("darkAreas", () => {

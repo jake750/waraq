@@ -4,7 +4,6 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { pageLayout, type PageLayout } from "../text/search";
 import { detectRtl } from "../text/arabic";
 import { escapeHtml } from "./sanitize";
-import { htmlToDocx } from "./fromHtml";
 
 /** `cells`: the line has wide gaps inside (a table row or tab-separated columns). */
 export type Line = { text: string; size: number; baseline: number; width?: number; cells?: boolean; parts?: string[] };
@@ -121,6 +120,8 @@ export function paragraphsToHtml(pages: Para[][]): string {
 
 export async function pdfToDocx(doc: PDFDocumentProxy, onPage?: (n: number) => void, signal?: AbortSignal): Promise<Uint8Array> {
   const pages = await pdfParagraphs(doc, onPage, signal);
+  // Loaded here, not at the top: the reader's reflow view uses this file, and docx is big.
+  const { htmlToDocx } = await import("./fromHtml");
   return htmlToDocx("", paragraphsToHtml(pages));
 }
 

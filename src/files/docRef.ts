@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { readFile } from "@tauri-apps/plugin-fs";
 import { fmtOf, nameWithType, OPENABLE_EXTS, sniffFmt } from "../convert/formats";
 import { PdfError } from "../pdf/openPdf";
 
@@ -49,6 +48,8 @@ export async function readDocument(ref: DocRef): Promise<Uint8Array> {
       return new Uint8Array(buf);
     }
     try {
+      // Android only (a content:// URI): the fs plugin is registered there alone.
+      const { readFile } = await import("@tauri-apps/plugin-fs");
       return await readFile(ref.uri);
     } catch (e) {
       // Android: the picker's grant ended with the last session; read the private copy kept for Recent.

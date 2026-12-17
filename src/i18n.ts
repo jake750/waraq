@@ -89,7 +89,6 @@ const en = {
   minutesAgo: (n: number) => (n === 1 ? "1 minute ago" : `${n} minutes ago`),
   hoursAgo: (n: number) => (n === 1 ? "1 hour ago" : `${n} hours ago`),
   daysAgo: (n: number) => (n === 1 ? "Yesterday" : `${n} days ago`),
-  onlyPdf: "Only PDF files can be opened in the reader for now",
 
   // Convert
   navConvert: "Convert",
@@ -238,7 +237,6 @@ const en = {
   imagesCount: (n: number) => (n === 1 ? "1 image" : `${n} images`),
   imagesOrder: "Page order",
   jobProgress: (name: string) => `Converting ${name}`,
-  filesCount: (n: number) => (n === 1 ? "1 file" : `${n} files`),
   skippedOne: (name: string, unknown: boolean) =>
     unknown ? `“${name}” was skipped: Waraq converts documents, e-books, web pages, PDFs and images, not this type` : `“${name}” was skipped: this type can't be converted on this device`,
   skippedMany: (n: number, first: string) => `${n} files were skipped, including “${first}”: their type isn't supported here`,
@@ -1066,7 +1064,6 @@ const ar: typeof en = {
   minutesAgo: (n: number) => `قبل ${arCount(n, "دقيقة", "دقيقتين", "دقائق", "دقيقة")}`,
   hoursAgo: (n: number) => `قبل ${arCount(n, "ساعة", "ساعتين", "ساعات", "ساعة")}`,
   daysAgo: (n: number) => (n === 1 ? "أمس" : `قبل ${arCount(n, "يوم", "يومين", "أيام", "يومًا")}`),
-  onlyPdf: "القارئ يفتح ملفات PDF فقط حاليًا",
 
   navConvert: "تحويل",
   convertTitle: "تحويل الملفات",
@@ -1214,7 +1211,6 @@ const ar: typeof en = {
   imagesCount: (n: number) => arCount(n, "صورة واحدة", "صورتان", "صور", "صورة"),
   imagesOrder: "ترتيب الصفحات",
   jobProgress: (name: string) => `تحويل ${name}`,
-  filesCount: (n: number) => arCount(n, "ملف واحد", "ملفان", "ملفات", "ملفًا"),
   skippedOne: (name: string, unknown: boolean) =>
     unknown ? `تخطّينا «${name}»: ورق يحوّل المستندات والكتب الإلكترونية وصفحات الويب وملفات PDF والصور، لا هذا النوع` : `تخطّينا «${name}»: هذا النوع لا يتحوّل على هذا الجهاز`,
   skippedMany: (n: number, first: string) => `تخطّينا ${arCount(n, "ملفًا واحدًا", "ملفين", "ملفات", "ملفًا")}، منها «${first}»: نوعها غير مدعوم هنا`,

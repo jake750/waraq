@@ -2,7 +2,12 @@
 // does: an incremental update is appended (so the original bytes, and any earlier signatures,
 // stay exactly as they were) holding an invisible signature field whose /Contents is a detached
 // CMS signature over every byte of the file except that hex string itself.
-import forge from "node-forge";
+// Only the parts of forge that signing uses (PKCS#12 to read the certificate, PKCS#7 to sign, the
+// digests): the full "node-forge" also brings TLS, SSH and ed25519, about a third of its size.
+import forge from "node-forge/lib/forge";
+import "node-forge/lib/pkcs12";
+import "node-forge/lib/pkcs7";
+import "node-forge/lib/md.all";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFObject } from "pdf-lib";
 import { findSignatures } from "./verify";
 

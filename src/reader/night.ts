@@ -731,6 +731,17 @@ export function quadsBox(quads: number[][], w: number, h: number): Rect | null {
 type Lane = { worker: Worker; waiting: Map<number, { resolve(buf: ArrayBuffer): void; reject(e: Error): void }> };
 let lanes: Lane[] | null | undefined;
 let nextId = 0;
+/** Idle workers are stopped after this long (their memory goes back); the next page starts new ones. */
+export const NIGHT_WORKER_IDLE_MS = 30_000;
+let idle: ReturnType<typeof setTimeout> | undefined;
+function stopWhenIdle(): void {
+  clearTimeout(idle);
+  idle = setTimeout(() => {
+    if (!lanes || lanes.some((l) => l.waiting.size)) return;
+    for (const l of lanes) l.worker.terminate();
+    lanes = undefined;
+  }, NIGHT_WORKER_IDLE_MS);
+}
 
 /** How many night workers: two where the cores allow, so two pages on screen are recoloured at once. */
 export function nightLanes(cores: number): number {
@@ -743,6 +754,7 @@ function startLane(): Lane {
   worker.onmessage = (e: MessageEvent<{ id: number; buf: ArrayBuffer }>) => {
     lane.waiting.get(e.data.id)?.resolve(e.data.buf);
     lane.waiting.delete(e.data.id);
+    if (lane.waiting.size === 0) stopWhenIdle();
   };
   // A broken worker: fall back to the main thread from now on, and fail the pages still
   // waiting (their pixels went to the worker) so the caller can redo them instead of hanging.
@@ -783,6 +795,7 @@ export async function nightOffThread(
     return data;
   }
   const id = nextId++;
+  clearTimeout(idle);
   const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
     lane.waiting.set(id, { resolve, reject });
     lane.worker.postMessage({ id, buf: data.buffer, width, solid, o }, [data.buffer]);

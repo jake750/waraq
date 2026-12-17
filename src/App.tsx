@@ -6,11 +6,9 @@ import { loadLang, loadMotion, loadResume, loadTextScale, loadTheme, resolveThem
 import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
-import ReaderScreen from "./reader/ReaderScreen";
 import { printDocument } from "./reader/print";
 import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, readEarly, resolveName, setSuffixLanguage, takeDocument, type DocRef } from "./files/docRef";
 import { pickFolder, revealOutput, saveOutput } from "./convert/native";
-import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
 import { OPEN_DOC, TOOL_DROP } from "./shell/events";
 import type { EditSource } from "./editor/EditorScreen";
@@ -64,10 +62,18 @@ const loadEditor = () => import("./editor/EditorScreen");
 const loadTools = () => import("./tools/ToolsScreen");
 const EditorScreen = lazy(loadEditor);
 const ToolsScreen = lazy(loadTools);
+// The reader and the convert screen are not needed for Home either. The reader's code is fetched
+// while a file is being read and opened, so opening a file waits for nothing more than before.
+const loadReader = () => import("./reader/ReaderScreen");
+const loadConvert = () => import("./convert/ConvertScreen");
+const ReaderScreen = lazy(loadReader);
+const ConvertScreen = lazy(loadConvert);
 /** Starts loading a screen's code as soon as the user heads for it (hover, focus, touch). */
 const intentFor = (r: Route | QuickAction) => {
   if (r === "tools" || r === "merge" || r === "compress") void loadTools().catch(() => {});
   else if (r === "editor" || r === "edit") void loadEditor().catch(() => {});
+  else if (r === "convert") void loadConvert().catch(() => {});
+  else if (r === "reader") void loadReader().catch(() => {});
 };
 
 // id: one per open, so reopening the same file gets a fresh reader (no stale search text).
@@ -268,6 +274,7 @@ export default function App() {
       // Only the latest open wins: a slow file opened earlier must not replace a newer one.
       const seq = ++openSeq.current;
       const stale = () => seq !== openSeq.current;
+      void loadReader().catch(() => {});
       const back = parked.current;
       if (back && !password && !temp && back.key === docKey(ref)) {
         parked.current = null;

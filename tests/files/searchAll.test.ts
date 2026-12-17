@@ -49,3 +49,20 @@ test("the next file is read while one is searched, and hits still come in order"
   expect(await run).toEqual({ searched: 3, failed: 1 });
   expect(hits).toEqual(["a", "b"]);
 });
+
+test("the texts are let go after a while without searches", async () => {
+  vi.useFakeTimers();
+  try {
+    let reads = 0;
+    const text = cachedText(async () => (reads++, ["x"]), 20, 1000);
+    await text(item("a"));
+    vi.advanceTimersByTime(999);
+    await text(item("a"));
+    expect(reads).toBe(1);
+    vi.advanceTimersByTime(1000);
+    await text(item("a"));
+    expect(reads).toBe(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

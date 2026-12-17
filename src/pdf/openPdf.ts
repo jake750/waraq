@@ -1,4 +1,4 @@
-import { getDocument, PDFWorker, type PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFWorker } from "pdfjs-dist";
 import { cleanupIfIdle } from "../reader/pageLease";
 
 export type PdfErrorCode = "not-a-pdf" | "password-required" | "wrong-password" | "file-missing" | "read-failed" | "too-large";
@@ -16,6 +16,26 @@ function toPdfError(e: unknown): PdfError {
   const err = e as { name?: string; code?: number };
   if (err?.name === "PasswordException") return new PdfError(err.code === 2 ? "wrong-password" : "password-required");
   return new PdfError("not-a-pdf");
+}
+
+type PdfJs = typeof import("pdfjs-dist");
+
+// pdf.js (about 500 kB) is not part of start-up: it loads in idle time after the first screen
+// (warmPdfWorker) or on the first open, whichever comes first. Home does not need it.
+let loader: () => Promise<PdfJs> = () => import("pdfjs-dist");
+let lib: Promise<PdfJs> | undefined;
+/** The app's loader also points pdf.js at its bundled worker (src/pdf/pdfjs.ts). */
+export function setPdfLoader(load: () => Promise<PdfJs>): void {
+  loader = load;
+  lib = undefined;
+}
+/** pdf.js, loaded once (a failed load is tried again next time). */
+export function pdfjs(): Promise<PdfJs> {
+  if (!lib) {
+    lib = loader();
+    lib.catch(() => (lib = undefined));
+  }
+  return lib;
 }
 
 // Where pdf.js finds its decoders (JPEG 2000 / JBIG2 / CCITT wasm), CMaps and standard fonts.
@@ -37,7 +57,11 @@ const idle = (f: () => void) => ("requestIdleCallback" in globalThis ? requestId
 export function warmPdfWorker(): void {
   warmOn = true;
   idle(() => {
-    if (!spare || spare.destroyed) spare = new PDFWorker();
+    pdfjs()
+      .then(({ PDFWorker }) => {
+        if (!spare || spare.destroyed) spare = new PDFWorker();
+      })
+      .catch(() => {});
   });
 }
 function takeWorker(): PDFWorker | undefined {
@@ -55,6 +79,7 @@ function takeWorker(): PDFWorker | undefined {
  */
 export async function openPdf(bytes: Uint8Array, password?: string, opts: { fontNames?: boolean; owned?: boolean } = {}): Promise<PDFDocumentProxy> {
   // pdf.js takes ownership of the buffer; copy so the caller can retry (e.g. with a password).
+  const { getDocument } = await pdfjs();
   const worker = takeWorker();
   const task = getDocument({
     ...(worker && { worker }),

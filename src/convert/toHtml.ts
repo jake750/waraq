@@ -1,14 +1,9 @@
 // Every text-like input becomes sanitized HTML; the writers (fromHtml, printPdf) take it from there.
-import mammoth from "mammoth";
-import { marked } from "marked";
-import { docToHtml } from "./docText";
+// Each format's reader (mammoth, marked, cfb, jszip) is loaded only when a file of that format comes in.
 import { ConvertError } from "./errors";
 import type { Fmt } from "./formats";
-import { epubToHtml } from "./epub";
-import { odtToHtml } from "./odt";
 import { rtfToHtml } from "./rtf";
 import { escapeHtml, sanitizeElement, sanitizeFragment } from "./sanitize";
-import { loadZip } from "./zipGuard";
 
 export type HtmlDoc = { title: string; body: string };
 
@@ -39,6 +34,7 @@ export async function toHtml(bytes: Uint8Array, f: Fmt): Promise<HtmlDoc> {
       case "txt":
         return { title: "", body: textToHtml(decodeText(bytes)) };
       case "md": {
+        const { marked } = await import("marked");
         const html = marked.parse(decodeText(bytes), { async: false, gfm: true }) as string;
         const body = sanitizeFragment(html);
         const title = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(body)?.[1]?.replace(/<[^>]+>/g, "") ?? "";
@@ -50,23 +46,29 @@ export async function toHtml(bytes: Uint8Array, f: Fmt): Promise<HtmlDoc> {
         return { title, body: sanitizeElement(doc.body) };
       }
       case "docx": {
+        const { loadZip } = await import("./zipGuard");
         await loadZip(bytes); // refuses zip bombs before mammoth unpacks anything
         const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         // arrayBuffer for the browser build, buffer for Node (tests).
+        const { default: mammoth } = await import("mammoth");
         const res = await mammoth.convertToHtml({ arrayBuffer: ab, buffer: bytes } as never);
         const body = sanitizeFragment(res.value);
         const title = /<h1[^>]*>([\s\S]*?)<\/h1>/.exec(body)?.[1]?.replace(/<[^>]+>/g, "") ?? "";
         return { title, body };
       }
-      case "doc":
+      case "doc": {
+        const { docToHtml } = await import("./docText");
         return { title: "", body: sanitizeFragment(docToHtml(bytes).body) };
+      }
       case "odt": {
+        const { odtToHtml } = await import("./odt");
         const { title, body } = await odtToHtml(bytes);
         return { title, body: sanitizeFragment(body) };
       }
       case "rtf":
         return { title: "", body: sanitizeFragment(rtfToHtml(bytes)) };
       case "epub": {
+        const { epubToHtml } = await import("./epub");
         const { title, body } = await epubToHtml(bytes);
         return { title, body: sanitizeFragment(body) };
       }
