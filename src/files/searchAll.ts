@@ -9,17 +9,31 @@ export type FileHit = { item: RecentItem; page: number /* 1-based */; snippet: [
 /** A file's pages as text, or null when it can't be read (gone, protected, not a PDF). */
 export type TextOf = (item: RecentItem) => Promise<string[] | null>;
 
-/** Searches `items` in order; `onHit` gets each file with a match (its first one and how many). */
-export async function searchFiles(items: RecentItem[], query: string, textOf: TextOf, onHit: (hit: FileHit) => void, signal?: AbortSignal): Promise<{ searched: number; failed: number }> {
+/**
+ * Searches `items` in order; `onHit` gets each file with a match (its first one and how many).
+ * The next file is read while this one is searched (`ahead` files at most): each file opens in a
+ * pdf.js worker of its own, so two read at once on separate cores. `textOf` should cache (cachedText).
+ */
+export async function searchFiles(items: RecentItem[], query: string, textOf: TextOf, onHit: (hit: FileHit) => void, signal?: AbortSignal, ahead = 1): Promise<{ searched: number; failed: number }> {
   let searched = 0;
   let failed = 0;
+  const readable = items.filter((i) => !i.locked);
+  const started = new Map<RecentItem, Promise<string[] | null>>();
+  const read = (item: RecentItem) => {
+    let p = started.get(item);
+    if (!p) started.set(item, (p = textOf(item).catch(() => null)));
+    return p;
+  };
   for (const item of items) {
     if (signal?.aborted) break;
     if (item.locked) {
       failed++;
       continue;
     }
-    const pages = await textOf(item).catch(() => null);
+    const now = read(item);
+    const at = readable.indexOf(item);
+    for (const next of readable.slice(at + 1, at + 1 + ahead)) void read(next);
+    const pages = await now;
     if (signal?.aborted) break;
     if (!pages) {
       failed++;

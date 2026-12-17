@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import PdfThumb from "../pdf/PdfThumb";
+import { visiblePagesDrawn } from "./PageView";
 import { useT } from "../i18n";
 import { pageLabel } from "./pageLabels";
 import MoreMenu from "./MoreMenu";
@@ -136,6 +137,23 @@ export default function Thumbnails({ doc, ratio, current, night = false, turn = 
   );
 }
 
+// A file's first thumbnails wait until the page being read is drawn (they would otherwise queue ahead
+// of it in pdf.js's worker); once that has happened, thumbnails scrolled to draw at once.
+const waited = new WeakSet<PDFDocumentProxy>();
+const waits = new WeakMap<PDFDocumentProxy, (cancelled: () => boolean) => Promise<void>>();
+function firstWait(doc: PDFDocumentProxy) {
+  let f = waits.get(doc);
+  if (!f) {
+    f = async (cancelled) => {
+      if (waited.has(doc)) return;
+      await visiblePagesDrawn(cancelled);
+      if (!cancelled()) waited.add(doc);
+    };
+    waits.set(doc, f);
+  }
+  return f;
+}
+
 const Thumb = memo(function Thumb({
   doc,
   page,
@@ -171,7 +189,7 @@ const Thumb = memo(function Thumb({
       title={markName}
       onClick={() => onPick(page)}
     >
-      <PdfThumb className={night ? (night.secret ? "thumb-canvas sepia secret" : night.sepia ? "thumb-canvas sepia" : "thumb-canvas night") : "thumb-canvas"} doc={doc} index={page - 1} width={width} height={height} rotate={turn} night={night} margin={300} />
+      <PdfThumb className={night ? (night.secret ? "thumb-canvas sepia secret" : night.sepia ? "thumb-canvas sepia" : "thumb-canvas night") : "thumb-canvas"} doc={doc} index={page - 1} width={width} height={height} rotate={turn} night={night} margin={300} after={firstWait(doc)} />
       {marked && <i className="thumb-mark" aria-hidden />}
       <span dir="auto">{label ?? page}</span>
     </button>

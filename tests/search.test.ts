@@ -1,5 +1,5 @@
 import { openPdf } from "../src/pdf/openPdf";
-import { buildPageLayout, buildPageText, findMatches, firstHitFrom, pageText, type GlyphItem } from "../src/text/search";
+import { buildPageLayout, buildPageText, findMatches, firstHitFrom, pageLayout, pageText, type GlyphItem } from "../src/text/search";
 import { fx, readFixtureText } from "./helpers";
 
 const L = { loose: true, caseSensitive: false };
@@ -173,4 +173,32 @@ test("a new search starts at the page being read", () => {
   expect(firstHitFrom(hits, 12, false)).toBe(-1);
   expect(firstHitFrom(hits, 12, true)).toBe(0);
   expect(firstHitFrom([], 3, true)).toBe(-1);
+});
+
+describe("pageLayout cache", () => {
+  const fakeDoc = () => {
+    const reads: number[] = [];
+    const doc = {
+      getPage: async (n: number) => ({
+        getTextContent: async () => (reads.push(n), { items: [{ str: `p${n}`, dir: "ltr", width: 10, height: 10, transform: [10, 0, 0, 10, 0, 0], hasEOL: false }] }),
+        cleanup: () => {},
+      }),
+    };
+    return { doc: doc as unknown as Parameters<typeof pageLayout>[0], reads };
+  };
+  it("reads a page's text from pdf.js once, however often it is asked for", async () => {
+    const { doc, reads } = fakeDoc();
+    const [a, b] = await Promise.all([pageLayout(doc, 0), pageLayout(doc, 0)]);
+    expect(await pageText(doc, 0)).toBe(a.text);
+    expect(a).toBe(b);
+    expect(reads).toEqual([1]);
+  });
+  it("keeps only the last pages, dropping the least recently used", async () => {
+    const { doc, reads } = fakeDoc();
+    for (let i = 0; i < 30; i++) await pageLayout(doc, i);
+    await pageLayout(doc, 29); // kept
+    await pageLayout(doc, 0); // dropped long ago: read again
+    expect(reads.filter((n) => n === 30)).toHaveLength(1);
+    expect(reads.filter((n) => n === 1)).toHaveLength(2);
+  });
 });

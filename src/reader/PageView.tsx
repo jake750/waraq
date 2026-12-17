@@ -91,6 +91,26 @@ function nearDone() {
   nearIdle.clear();
 }
 
+/**
+ * Resolves once the pages on screen are drawn: a moment first (the pages of a file just opened mount
+ * a render later), then until none is drawing. The side panel's thumbnails wait for this, so they
+ * don't queue in pdf.js's worker ahead of the page being read.
+ */
+export async function visiblePagesDrawn(cancelled: () => boolean): Promise<void> {
+  for (;;) {
+    const busy = nearDrawing > 0;
+    await new Promise<void>((done) => {
+      const id = setTimeout(done, OFFSCREEN_MS);
+      if (busy)
+        nearIdle.add(() => {
+          clearTimeout(id);
+          done();
+        });
+    });
+    if (cancelled() || (!busy && nearDrawing === 0)) return;
+  }
+}
+
 /** The search hit last scrolled into view (document, page, position); shared by all pages. */
 let lastHit = "";
 

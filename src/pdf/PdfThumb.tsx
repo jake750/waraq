@@ -20,10 +20,12 @@ type Props = {
   night?: NightOptions | false;
   className?: string;
   margin?: number;
+  /** Waits for this before drawing (the reader's thumbnails let the page being read go first). */
+  after?: (cancelled: () => boolean) => Promise<void>;
 };
 
 /** One page rendered small, only while near the screen (reader thumbnails and the page tools). */
-export default memo(function PdfThumb({ doc, index, width, height, rotate = 0, fitBox = false, night = false, className, margin = 400 }: Props) {
+export default memo(function PdfThumb({ doc, index, width, height, rotate = 0, fitBox = false, night = false, className, margin = 400, after }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const near = useNear(host, margin);
 
@@ -35,6 +37,8 @@ export default memo(function PdfThumb({ doc, index, width, height, rotate = 0, f
     const canvas = pageCanvas();
     host.current!.replaceChildren(canvas);
     (async () => {
+      if (after) await after(() => cancelled);
+      if (cancelled) return;
       lease = await leasePage(doc, index + 1);
       if (cancelled) return lease.release();
       const pg = lease.page;
@@ -62,7 +66,7 @@ export default memo(function PdfThumb({ doc, index, width, height, rotate = 0, f
       canvas.width = canvas.height = 0;
       canvas.remove();
     };
-  }, [near, doc, index, rotate, width, fitBox, night]);
+  }, [near, doc, index, rotate, width, fitBox, night, after]);
 
   return <div className={className} ref={host} style={{ width, height }} />;
 });

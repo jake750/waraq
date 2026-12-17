@@ -20,6 +20,8 @@ export type Route = "home" | "convert" | "tools" | "reader" | "editor";
 type Props = {
   route: Route;
   onRoute(r: Route): void;
+  /** The pointer or focus reached a screen's button: its code can start loading before the click. */
+  onIntent?(r: Route): void;
   readerAvailable: boolean;
   theme: ThemePref;
   onTheme(t: ThemePref): void;
@@ -428,6 +430,8 @@ export default function Layout(p: Props) {
               className={i.r === "reader" ? "nav-item nav-new" : "nav-item"}
               aria-current={current === i.r ? "page" : undefined}
               onClick={() => p.onRoute(i.r)}
+              onPointerEnter={() => p.onIntent?.(i.r)}
+              onFocus={() => p.onIntent?.(i.r)}
               title={rail ? i.label : undefined}
               aria-label={i.label}
             >
@@ -467,7 +471,7 @@ export default function Layout(p: Props) {
         {tabIndex >= 0 && <span className="tab-ink" aria-hidden style={{ "--tab": tabIndex } as CSSProperties} />}
         {/* The reader tab, when a document is open, goes last so the other tabs never move. */}
         {items.filter((i) => i.r !== "reader").map((i) => (
-          <button key={i.r} aria-current={current === i.r ? "page" : undefined} onClick={() => p.onRoute(i.r)}>
+          <button key={i.r} aria-current={current === i.r ? "page" : undefined} onClick={() => p.onRoute(i.r)} onPointerDown={() => p.onIntent?.(i.r)}>
             {i.icon}
             {i.label}
           </button>

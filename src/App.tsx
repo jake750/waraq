@@ -8,7 +8,7 @@ import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import ReaderScreen from "./reader/ReaderScreen";
 import { printDocument } from "./reader/print";
-import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, resolveName, setSuffixLanguage, type DocRef } from "./files/docRef";
+import { displayName, docKey, folderOf, keepAccess, pickFiles, readDocument, readEarly, resolveName, setSuffixLanguage, takeDocument, type DocRef } from "./files/docRef";
 import { pickFolder, revealOutput, saveOutput } from "./convert/native";
 import ConvertScreen from "./convert/ConvertScreen";
 import type { Tool } from "./tools/ToolsScreen";
@@ -21,7 +21,7 @@ import { skippedText, useConvert } from "./convert/useConvert";
 import { fmtOf, targetsFor } from "./convert/formats";
 import { asConvertError } from "./convert/errors";
 import { openPdf, PdfError, type PdfErrorCode } from "./pdf/openPdf";
-import { RecentStore, type RecentItem } from "./files/recent";
+import { findEntry, RecentStore, type RecentItem } from "./files/recent";
 import { cachedText } from "./files/searchAll";
 import { addTab, closeTab, type Tab } from "./files/tabs";
 import DocTabs from "./reader/DocTabs";
@@ -31,6 +31,7 @@ import { toastKind, type ToastKind } from "./shell/toast";
 import Toast from "./shell/ToastSlip";
 import Presence from "./ui/Presence";
 import { haptic } from "./ui/haptic";
+import { prefetch } from "./ui/idle";
 import RecentList from "./shell/RecentList";
 import PasswordPrompt from "./reader/PasswordPrompt";
 import { invoke } from "@tauri-apps/api/core";
@@ -56,8 +57,15 @@ async function folderPdfs(): Promise<{ name: string; items: RecentItem[] } | nul
 }
 
 // The editor and the tools are big (fontkit, pdf-lib) and not needed to show Home: load them on first use.
-const EditorScreen = lazy(() => import("./editor/EditorScreen"));
-const ToolsScreen = lazy(() => import("./tools/ToolsScreen"));
+const loadEditor = () => import("./editor/EditorScreen");
+const loadTools = () => import("./tools/ToolsScreen");
+const EditorScreen = lazy(loadEditor);
+const ToolsScreen = lazy(loadTools);
+/** Starts loading a screen's code as soon as the user heads for it (hover, focus, touch). */
+const intentFor = (r: Route | QuickAction) => {
+  if (r === "tools" || r === "merge" || r === "compress") void loadTools().catch(() => {});
+  else if (r === "editor" || r === "edit") void loadEditor().catch(() => {});
+};
 
 // id: one per open, so reopening the same file gets a fresh reader (no stale search text).
 type OpenDoc = { id: number; ref: DocRef; key: string; name: string; doc: PDFDocumentProxy; initialPage: number; locked?: boolean };
@@ -73,6 +81,9 @@ export function errorText(t: Strings, code: PdfErrorCode): string {
   };
   return t.errors[map[code]];
 }
+
+/** How long the reader has been open before the editor's code is fetched in the background. */
+const EDITOR_PREFETCH_MS = 4000;
 
 /** How long after opening a file the Recent thumbnail and the scan check start. */
 const AFTER_OPEN_MS = 1500;
@@ -127,7 +138,7 @@ export default function App() {
   const recentText = useMemo(
     () =>
       cachedText(async (item) => {
-        const doc = await openPdf(await readDocument(item.ref)).catch(() => null);
+        const doc = await openPdf(await readDocument(item.ref), undefined, { owned: true }).catch(() => null);
         if (!doc) return null;
         try {
           const pages: string[] = [];
@@ -159,6 +170,11 @@ export default function App() {
   }, [t, open, route]);
 
   useEffect(() => trackLastPress(), []);
+  // Reading a file, Edit is one tap away: its code loads once the pages are up and the app is quiet.
+  useEffect(() => (route === "reader" ? prefetch(loadEditor, EDITOR_PREFETCH_MS) : undefined), [route]);
+  // In the editor, the text shaper (fontkit, ~700 KB) that saving needs loads while the user works,
+  // so the first Save doesn't wait for it.
+  useEffect(() => (route === "editor" ? prefetch(() => import("@pdf-lib/fontkit"), EDITOR_PREFETCH_MS) : undefined), [route]);
   const themeApplied = useRef(false);
   useEffect(() => {
     // The first apply is instant (boot.js already painted it); later changes grow from the press point.
@@ -199,31 +215,73 @@ export default function App() {
     else run();
   }, []);
 
+  // Desktop: the file shown before the current one stays loaded while it is still a tab, so switching
+  // back to it (the usual back-and-forth between two files) shows it at once instead of reading and
+  // parsing it again. Phones keep only the file shown (pdf.js memory matters there).
+  const parked = useRef<OpenDoc | null>(null);
+  /** Puts the file being replaced aside if it is still a tab, else closes it (and any file parked before). */
+  const park = useCallback((prev: OpenDoc | null) => {
+    const old = parked.current;
+    const keep = prev && !isAndroid() && tabsRef.current.some((tab) => tab.key === prev.key) ? prev : null;
+    parked.current = keep;
+    if (old && old !== keep) old.doc.loadingTask.destroy().catch(() => {});
+    if (prev && prev !== keep) prev.doc.loadingTask.destroy().catch(() => {});
+  }, []);
+  /** A tab went away: its parked copy goes too. */
+  const unpark = useCallback((key: string) => {
+    if (parked.current?.key !== key) return;
+    parked.current.doc.loadingTask.destroy().catch(() => {});
+    parked.current = null;
+  }, []);
+
+  // A tab dropped to make room for a new one takes its parked file with it.
+  useEffect(() => {
+    const key = parked.current?.key;
+    if (key && !tabs.some((tab) => tab.key === key)) unpark(key);
+  }, [tabs, unpark]);
+
   const openDocument = useCallback(
     async (ref: DocRef, password?: string, temp?: { name: string }) => {
       // Only the latest open wins: a slow file opened earlier must not replace a newer one.
       const seq = ++openSeq.current;
       const stale = () => seq !== openSeq.current;
+      const back = parked.current;
+      if (back && !password && !temp && back.key === docKey(ref)) {
+        parked.current = null;
+        const prev = openRef.current;
+        openRef.current = { ...back, id: seq };
+        setOpen(openRef.current);
+        setLocked(null);
+        go("reader");
+        park(prev);
+        recentStore.touch(back.ref, back.name, back.doc.numPages).then(refreshRecent, () => {});
+        return;
+      }
       setOpening(seq);
+      // Work that doesn't need the parsed file runs while it is read and parsed: the Android name
+      // lookup (a round trip to the system) and reading Recent for the page to resume at.
+      const realName = ref.kind === "uri" ? resolveName(ref).catch(() => undefined) : undefined;
+      const known = temp ? null : recentStore.list().catch(() => [] as RecentItem[]);
       try {
-        const bytes = await readDocument(ref);
-        const doc = await openPdf(bytes, password);
+        const doc = await openPdf(await takeDocument(ref), password, { owned: true });
         if (stale()) {
           doc.loadingTask.destroy().catch(() => {});
           return;
         }
         // Android URIs are often opaque: ask the system for the file's real name, then the PDF's title.
-        const real = ref.kind === "uri" ? await resolveName(ref) : undefined;
+        const real = await realName;
         const title =
           ref.kind === "uri" && !/\.pdf$/i.test(real ?? "")
             ? await doc.getMetadata().then((m) => (m.info as { Title?: string } | undefined)?.Title).catch(() => undefined)
             : undefined;
         const name = temp?.name ?? (real && /\.pdf$/i.test(real) ? real : displayName(ref, title));
-        // A converted temporary PDF (opened from a non-PDF) doesn't go into Recent.
-        const item = temp ? null : await recentStore.touch(ref, name, doc.numPages).catch(() => null);
-        if (!temp) refreshRecent();
         const prev = openRef.current;
-        const initialPage = loadResume() ? Math.min(item?.lastPage ?? 1, doc.numPages) : 1;
+        const lastPage = known ? findEntry(await known, ref, name)?.lastPage : undefined;
+        const initialPage = loadResume() ? Math.min(lastPage ?? 1, doc.numPages) : 1;
+        // A converted temporary PDF (opened from a non-PDF) doesn't go into Recent. The write runs
+        // behind the reader: the file shows without waiting for the settings store.
+        const touched = temp ? Promise.resolve(null) : recentStore.touch(ref, name, doc.numPages).catch(() => null);
+        if (!temp) touched.then(refreshRecent);
         if (stale()) {
           doc.loadingTask.destroy().catch(() => {});
           return;
@@ -235,7 +293,8 @@ export default function App() {
         // Page 1 as a small picture for Recent; a password-protected file keeps the plain icon.
         // Side work waits until the first pages are drawn, so it doesn't slow the opening down.
         const later = (f: () => void) => setTimeout(() => !stale() && f(), AFTER_OPEN_MS);
-        if (item) {
+        touched.then((item) => {
+          if (!item) return;
           const key = item.key;
           const fp = doc.fingerprints[0] ?? undefined;
           if (password) recentStore.setLocked(key).then(refreshRecent).catch(() => {});
@@ -247,9 +306,9 @@ export default function App() {
                 .then(refreshRecent)
                 .catch(() => {}),
             );
-        }
+        });
         go("reader");
-        prev?.doc.loadingTask.destroy().catch(() => {});
+        park(prev);
         // Say up front when there's no text to search or copy (a scan).
         later(() =>
           import("./pdf/scanned")
@@ -274,7 +333,7 @@ export default function App() {
         setOpening((o) => (o === seq ? null : o));
       }
     },
-    [t, recentStore, refreshRecent, go, showToast],
+    [t, recentStore, refreshRecent, go, showToast, park],
   );
 
   // Browser preview: ?open=/fixtures/arabic-book.pdf
@@ -314,6 +373,8 @@ export default function App() {
       if (!toQueue && named.length === 1) {
         // Unknown types can't be read or converted: say so instead of offering choices that fail.
         if (!fmtOf(named[0].name)) return showToast(skippedText(t, [{ name: named[0].name, unknown: true }]));
+        // "Read it as a PDF" converts it first: that code (and the engines) loads while the sheet is read.
+        void import("./convert/openAsPdf").catch(() => {});
         return setNotPdf({ ...named[0], busy: false });
       }
       const skipped = await conv.add(refs);
@@ -485,9 +546,12 @@ export default function App() {
     go("tools");
   };
 
-  const editDocument = async (ref: DocRef, name?: string, start?: EditSource["start"]) => {
+  /** `loaded`: the file is open in the reader, so its bytes come from pdf.js, not from disk again. */
+  const editDocument = async (ref: DocRef, name?: string, start?: EditSource["start"], loaded?: PDFDocumentProxy) => {
+    // The editor's code loads while the file is read and checked, not after.
+    void loadEditor().catch(() => {});
     try {
-      const bytes = await readDocument(ref);
+      const bytes = loaded ? await loaded.getData().catch(() => readDocument(ref)) : await readDocument(ref);
       const pdf = await (await import("./tools/pages")).loadPdf(bytes); // refuses protected files early
       setEdit({ src: { ref, name: name ?? (await resolveName(ref)), bytes, pdf, start }, from: route === "editor" ? "tools" : route });
       go("editor");
@@ -502,6 +566,7 @@ export default function App() {
     (key: string, page: number) => {
       const cur = openRef.current;
       if (cur?.key === key) cur.initialPage = page; // coming back to the reader resumes here
+      if (parked.current?.key === key) parked.current.initialPage = page; // its last page, flushed as it was put aside
       recentStore.setLastPage(key, page).catch(() => {});
     },
     [recentStore],
@@ -514,6 +579,8 @@ export default function App() {
     // Closing a file that has other tabs open shows the next one instead of going Home.
     if (prev) {
       const { tabs: rest, next } = closeTab(tabsRef.current, prev.key, prev.key);
+      // Now, not at the next render: the closed file must not be put aside as a tab.
+      tabsRef.current = rest;
       setTabs(rest);
       if (next) return void openDocument(next.ref);
     }
@@ -521,8 +588,9 @@ export default function App() {
     setOpen(null);
     go("home");
     prev?.doc.loadingTask.destroy().catch(() => {});
+    if (parked.current) unpark(parked.current.key);
     refreshRecent();
-  }, [refreshRecent, go, openDocument]);
+  }, [refreshRecent, go, openDocument, unpark]);
 
   // App-wide keys (desktop): Ctrl+O opens a file anywhere; in the reader Ctrl+W closes the file
   // and Ctrl+Tab / Ctrl+PageDown (Shift or PageUp: back) moves between the open files.
@@ -565,6 +633,7 @@ export default function App() {
       <Layout
         route={route}
         onRoute={go}
+        onIntent={intentFor}
         readerAvailable={!!open}
         updates={updates}
         office={isAndroid() || !inTauri() ? null : conv.office}
@@ -651,12 +720,13 @@ export default function App() {
                   onPick={(tab) => openDocument(tab.ref)}
                   onClose={(tab) => {
                     if (tab.key === open.key) return onClose();
+                    unpark(tab.key);
                     setTabs((ts) => closeTab(ts, tab.key, open.key).tabs);
                   }}
                 />
               )
             }
-            onEdit={(start) => editDocument(open.ref, open.name, start && { page: start.page - 1, marks: start.marks })}
+            onEdit={(start) => editDocument(open.ref, open.name, start && { page: start.page - 1, marks: start.marks }, open.doc)}
             onReveal={
               open.ref.kind === "path" && !open.ref.path.startsWith("dev:")
                 ? () => open.ref.kind === "path" && revealOutput({ path: open.ref.path, name: open.name }).catch(() => showToast(t.actionFailed))
@@ -701,6 +771,7 @@ export default function App() {
           <Home
             onOpen={onPick}
             onQuick={onQuick}
+            onIntent={intentFor}
             dragOver={dragOver}
             recent={
               <RecentList
@@ -715,6 +786,7 @@ export default function App() {
                 folderFiles={!isAndroid() && inTauri() ? folderPdfs : undefined}
                 onStar={(item) => recentStore.setStarred(item.key, !item.starred).then(refreshRecent, () => showToast(t.recentFailed))}
                 items={recent}
+                onPress={(item) => readEarly(item.ref)}
                 onOpen={(item) => {
                   setOpeningName(item.name);
                   openDocument(item.ref);

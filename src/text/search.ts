@@ -267,7 +267,33 @@ export function buildPageText(items: GlyphItem[]): string {
   return buildPageLayout(items).text;
 }
 
-export async function pageLayout(doc: PDFDocumentProxy, pageIndex: number): Promise<PageLayout> {
+/**
+ * The last pages' text, per document: a file's first pages are read for its direction, then for the
+ * scan check, the search, read aloud and "copy page text"; each read is a trip to pdf.js's worker.
+ * Small, so a whole book's text is never held twice (the search keeps its own copy).
+ */
+const LAYOUTS_KEPT = 24;
+const layoutCache = new WeakMap<PDFDocumentProxy, Map<number, Promise<PageLayout>>>();
+
+/** The text of a page with each character's box. Callers share the result: never change it. */
+export function pageLayout(doc: PDFDocumentProxy, pageIndex: number): Promise<PageLayout> {
+  let kept = layoutCache.get(doc);
+  if (!kept) layoutCache.set(doc, (kept = new Map()));
+  const hit = kept.get(pageIndex);
+  if (hit) {
+    // Most recently used goes last, so the oldest is the one dropped.
+    kept.delete(pageIndex);
+    kept.set(pageIndex, hit);
+    return hit;
+  }
+  const p = readLayout(doc, pageIndex);
+  kept.set(pageIndex, p);
+  p.catch(() => kept.delete(pageIndex));
+  if (kept.size > LAYOUTS_KEPT) kept.delete(kept.keys().next().value!);
+  return p;
+}
+
+async function readLayout(doc: PDFDocumentProxy, pageIndex: number): Promise<PageLayout> {
   const page = await doc.getPage(pageIndex + 1);
   const tc = await page.getTextContent();
   page.cleanup(); // the search scan visits every page; don't keep them all alive

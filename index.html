@@ -10,11 +10,17 @@
     <style>
       html { background: #f2f1ee; }
       html[data-theme="dark"] { background: #0f1117; }
+      /* Until the app's first render replaces it: the mark, only if loading takes a noticeable moment
+         (a slow phone's first start), so a quick start never flashes it. */
+      .boot { position: fixed; inset: 0; display: grid; place-items: center; }
+      .boot img { width: 64px; height: 64px; opacity: 0; animation: boot-in 0.4s ease-out 0.35s forwards; }
+      @keyframes boot-in { to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .boot img { animation-duration: 1ms; } }
     </style>
     <script src="/boot.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" aria-hidden="true"><img src="/logo.svg" alt="" /></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

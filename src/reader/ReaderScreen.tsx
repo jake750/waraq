@@ -21,6 +21,7 @@ import { startLayout } from "../ui/breakpoints";
 import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle, Pencil, ClipboardCopy } from "lucide-react";
 import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
 import { useWakeLock } from "../ui/wakeLock";
+import { whenIdle } from "../ui/idle";
 import { loadPanelOpen, loadPanelTab, loadSearchOptions, saveSearchOptions, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
 import { bookmarkLabel, bookmarksText, renameBookmark, toggleBookmark, type Bookmark } from "./bookmarks";
 import { loadPageLabels } from "./pageLabels";
@@ -59,6 +60,9 @@ type Props = {
   /** A short message at the bottom of the screen (the app's toast). */
   onNotice?(msg: string, undo?: () => void): void;
 };
+
+/** Side work on a newly opened file (signatures, comments) waits this long, so page 1 comes first. */
+const AFTER_FIRST_PAGES_MS = 1200;
 
 const isPhone = () => window.matchMedia?.("(max-width: 719px)").matches ?? false;
 
@@ -100,17 +104,24 @@ export default function ReaderScreen(p: Props) {
   // The document's digital signatures, checked once per document; the bar can be put away.
   const [sigs, setSigs] = useState<SigInfo[]>([]);
   const [sigBar, setSigBar] = useState(true);
+  // Checked once the first pages are drawn: it copies the whole file back from pdf.js's worker and
+  // scans it, which on a big book would hold page 1 back.
   useEffect(() => {
     let live = true;
     setSigs([]);
     setSigBar(true);
-    doc
-      .getData()
-      .then((bytes) => (hasSignatures(bytes) ? checkSignatures(bytes) : []))
-      .then((s) => live && setSigs(s))
-      .catch(() => {});
+    const cancel = whenIdle(
+      () =>
+        void doc
+          .getData()
+          .then((bytes) => (live && hasSignatures(bytes) ? checkSignatures(bytes) : []))
+          .then((s) => live && setSigs(s))
+          .catch(() => {}),
+      AFTER_FIRST_PAGES_MS,
+    );
     return () => {
       live = false;
+      cancel();
     };
   }, [doc]);
   // Read aloud: one narrator per document; it turns the pages as it reads.
@@ -276,9 +287,11 @@ export default function ReaderScreen(p: Props) {
     setPrintClean(false);
     if (!canPrint || isAndroid()) return;
     let cancelled = false;
-    hasComments(doc).then((yes) => !cancelled && setPrintClean(yes), () => {});
+    // Reads every page's annotations (up to 400 pages): not while the first pages are being drawn.
+    const cancel = whenIdle(() => void hasComments(doc, 400, () => cancelled).then((yes) => !cancelled && setPrintClean(yes), () => {}), AFTER_FIRST_PAGES_MS);
     return () => {
       cancelled = true;
+      cancel();
     };
   }, [doc, canPrint]);
 

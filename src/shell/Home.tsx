@@ -10,11 +10,13 @@ export type QuickAction = "convert" | "edit" | "merge" | "compress";
 type Props = {
   onOpen(): void;
   onQuick(a: QuickAction): void;
+  /** The pointer or focus reached a quick action: its screen's code can start loading. */
+  onIntent?(a: QuickAction): void;
   dragOver: boolean;
   recent: ReactNode;
 };
 
-export default function Home({ onOpen, onQuick, dragOver, recent }: Props) {
+export default function Home({ onOpen, onQuick, onIntent, dragOver, recent }: Props) {
   const t = useT();
   const quick: [QuickAction, string, ReactNode][] = [
     ["convert", t.quickConvert, <FileOutput size={ICON.md} />],
@@ -49,7 +51,7 @@ export default function Home({ onOpen, onQuick, dragOver, recent }: Props) {
         </section>
         <nav className="quick" aria-label={t.quickTitle} onKeyDown={onRovingKey}>
           {quick.map(([a, label, icon]) => (
-            <button key={a} className="quick-item" onClick={() => onQuick(a)}>
+            <button key={a} className="quick-item" onClick={() => onQuick(a)} onPointerEnter={() => onIntent?.(a)} onPointerDown={() => onIntent?.(a)} onFocus={() => onIntent?.(a)}>
               <span className="quick-icon" data-kind={a}>{icon}</span>
               <span>{label}</span>
             </button>

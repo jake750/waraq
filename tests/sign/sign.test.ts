@@ -97,3 +97,12 @@ test.each([
   bad[bad.length - 30] ^= 1;
   expect((await checkSignatures(bad))[0].status).toBe("invalid");
 });
+
+test("hasSignatures finds /ByteRange anywhere, and only the whole word", () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  expect(hasSignatures(enc("/ByteRange [0 1 2 3]"))).toBe(true);
+  expect(hasSignatures(enc("<< /Type /Sig /ByteRange"))).toBe(true);
+  expect(hasSignatures(enc("ByteRange /ByteRang /Byte Range B"))).toBe(false);
+  expect(hasSignatures(enc("B"))).toBe(false);
+  expect(hasSignatures(fx("signed-ec.pdf"))).toBe(true);
+});

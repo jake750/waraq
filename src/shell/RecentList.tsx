@@ -17,6 +17,8 @@ import FileName from "../ui/FileName";
 type Props = {
   items: RecentItem[];
   onOpen(item: RecentItem): void;
+  /** A file was pressed (pointer down): it can start loading before the click. */
+  onPress?(item: RecentItem): void;
   onRemove(item: RecentItem): void;
   onStar?(item: RecentItem): void;
   /** Desktop: shows the file in its folder. */
@@ -44,7 +46,7 @@ export function matchesName(name: string, query: string): boolean {
 // The filter (and searching inside the files) appears once there is more than one file.
 const FILTER_FROM = 2;
 
-export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles }: Props) {
+export default function RecentList({ items, onOpen, onPress, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
   const { lang } = useLang();
@@ -213,6 +215,7 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
             <button
               className="recent-open"
               onClick={() => onOpen(item)}
+              onPointerDown={(e) => e.button === 0 && onPress?.(item)}
               title={item.key}
               aria-keyshortcuts={onStar ? "Delete S" : "Delete"}
               onKeyDown={(e) => {

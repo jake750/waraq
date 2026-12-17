@@ -1,6 +1,6 @@
 // Open files as tabs: the files opened this session, in the order they were first opened. Only the
-// file shown is loaded (pdf.js memory matters on phones); picking another tab opens it again at
-// the page it was left on, which Recent keeps.
+// file shown is loaded (pdf.js memory matters on phones), plus on desktop the one shown before it
+// (App's `parked`); picking another tab opens it again at the page it was left on, which Recent keeps.
 
 import type { DocRef } from "./docRef";
 

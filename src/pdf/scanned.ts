@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { pageText } from "../text/search";
 
 /**
  * True when the first pages carry no text at all: a scan or photos of pages.
@@ -6,10 +7,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
  */
 export async function looksScanned(doc: PDFDocumentProxy, pages = 3): Promise<boolean> {
   const n = Math.min(pages, doc.numPages);
-  for (let i = 1; i <= n; i++) {
-    const page = await doc.getPage(i);
-    const text = await page.getTextContent();
-    if (text.items.some((it) => "str" in it && it.str.trim() !== "")) return false;
-  }
+  // The reader has just read these pages' text for their direction: pageText gives it back at once.
+  for (let i = 0; i < n; i++) if ((await pageText(doc, i)).trim() !== "") return false;
   return n > 0;
 }

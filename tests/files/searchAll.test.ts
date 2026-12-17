@@ -27,3 +27,25 @@ test("a file's text is read once while it is unchanged", async () => {
   await text(item("a", { openedAt: 2 }));
   expect(reads).toBe(2);
 });
+
+test("the next file is read while one is searched, and hits still come in order", async () => {
+  const started: string[] = [];
+  const done: Record<string, (t: string[]) => void> = {};
+  const textOf = (i: RecentItem) => {
+    started.push(i.name);
+    return new Promise<string[] | null>((r) => (done[i.name] = r));
+  };
+  const hits: string[] = [];
+  const run = searchFiles([item("a"), item("locked", { locked: true }), item("b"), item("c")], "word", textOf, (h) => hits.push(h.item.name));
+  await Promise.resolve();
+  expect(started).toEqual(["a", "b"]); // b (skipping the locked file) starts with a, c not yet
+  done.b(["word"]);
+  await new Promise((r) => setTimeout(r));
+  expect(hits).toEqual([]); // b found, but a comes first
+  done.a(["word"]);
+  await new Promise((r) => setTimeout(r));
+  expect(started).toEqual(["a", "b", "c"]);
+  done.c(["nothing"]);
+  expect(await run).toEqual({ searched: 3, failed: 1 });
+  expect(hits).toEqual(["a", "b"]);
+});

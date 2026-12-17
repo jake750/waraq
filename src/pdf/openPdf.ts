@@ -1,4 +1,4 @@
-import { getDocument, type PDFDocumentProxy } from "pdfjs-dist";
+import { getDocument, PDFWorker, type PDFDocumentProxy } from "pdfjs-dist";
 
 export type PdfErrorCode = "not-a-pdf" | "password-required" | "wrong-password" | "file-missing" | "read-failed" | "too-large";
 
@@ -25,13 +25,39 @@ export function setPdfAssetBase(base: string): void {
 }
 
 /**
+ * A pdf.js worker started ahead of time. Starting one (a new thread that loads and compiles the
+ * 1.5 MB worker script) is the slowest part of opening a small file; with a spare ready, the next
+ * file goes straight to parsing. Each document still gets a worker of its own, ended with it, so
+ * memory is given back exactly as before. Off until the app turns it on (not in Node tests).
+ */
+let spare: PDFWorker | null = null;
+let warmOn = false;
+const idle = (f: () => void) => ("requestIdleCallback" in globalThis ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 300));
+export function warmPdfWorker(): void {
+  warmOn = true;
+  idle(() => {
+    if (!spare || spare.destroyed) spare = new PDFWorker();
+  });
+}
+function takeWorker(): PDFWorker | undefined {
+  const w = spare && !spare.destroyed ? spare : undefined;
+  spare = null;
+  if (warmOn) warmPdfWorker(); // the next one, once the app is quiet again
+  return w;
+}
+
+/**
  * Opens a PDF. Page 1 is loaded eagerly so a broken file fails here, not later in the viewer.
  * `fontNames`: keep each font's own name (`commonObjs.get(id).name`), which the editor matches.
+ * `owned`: the caller never uses `bytes` again, so pdf.js may take the buffer as it is (no copy of
+ * the whole file on the main thread before parsing starts).
  */
-export async function openPdf(bytes: Uint8Array, password?: string, opts: { fontNames?: boolean } = {}): Promise<PDFDocumentProxy> {
+export async function openPdf(bytes: Uint8Array, password?: string, opts: { fontNames?: boolean; owned?: boolean } = {}): Promise<PDFDocumentProxy> {
   // pdf.js takes ownership of the buffer; copy so the caller can retry (e.g. with a password).
+  const worker = takeWorker();
   const task = getDocument({
-    data: bytes.slice(),
+    ...(worker && { worker }),
+    data: opts.owned ? bytes : bytes.slice(),
     password,
     verbosity: 0,
     ...(opts.fontNames && { fontExtraProperties: true }),
@@ -42,6 +68,11 @@ export async function openPdf(bytes: Uint8Array, password?: string, opts: { font
       standardFontDataUrl: `${assetBase}standard_fonts/`,
     }),
   });
+  if (worker) {
+    // pdf.js ends only the workers it started: this one goes with its document.
+    const destroy = task.destroy.bind(task);
+    task.destroy = () => destroy().finally(() => worker.destroy());
+  }
   let doc: PDFDocumentProxy;
   try {
     doc = await task.promise;

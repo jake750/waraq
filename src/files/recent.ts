@@ -36,6 +36,15 @@ function trim(items: RecentItem[], max: number): RecentItem[] {
   return items.filter((i) => i.starred || room-- > 0);
 }
 
+// Android gives the same file a new content:// URI each time another app shares it: one entry per name.
+const sameEntry = (ref: DocRef, name: string) => (i: RecentItem) =>
+  i.key === docKey(ref) || (ref.kind === "uri" && i.ref.kind === "uri" && i.name === name);
+
+/** The entry `touch(ref, name)` would update: the same key, else (Android) the same name. */
+export function findEntry(items: RecentItem[], ref: DocRef, name: string): RecentItem | undefined {
+  return items.find((i) => i.key === docKey(ref)) ?? items.find(sameEntry(ref, name));
+}
+
 export interface KV {
   get<T>(k: string): Promise<T | undefined>;
   set(k: string, v: unknown): Promise<void>;
@@ -84,9 +93,8 @@ export class RecentStore {
   private async doTouch(ref: DocRef, name: string, pages?: number): Promise<RecentItem> {
     const key = docKey(ref);
     const items = await this.read();
-    // Android gives the same file a new content:// URI each time another app shares it: one entry per name.
-    const same = (i: RecentItem) => i.key === key || (ref.kind === "uri" && i.ref.kind === "uri" && i.name === name);
-    const old = items.find((i) => i.key === key) ?? items.find(same);
+    const same = sameEntry(ref, name);
+    const old = findEntry(items, ref, name);
     const item: RecentItem = { key, name, ref, openedAt: this.now(), lastPage: old?.lastPage ?? 1, ...(old?.thumb ? { thumb: old.thumb, ...(old.thumbOf ? { thumbOf: old.thumbOf } : {}) } : {}), ...(old?.locked ? { locked: true } : {}), ...(old?.starred ? { starred: true } : {}), ...(pages ? { pages } : old?.pages ? { pages: old.pages } : {}) };
     await this.save(trim([item, ...items.filter((i) => !same(i))], this.max));
     return item;

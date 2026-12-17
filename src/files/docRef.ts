@@ -62,6 +62,31 @@ export async function readDocument(ref: DocRef): Promise<Uint8Array> {
   }
 }
 
+// A file pressed in Recent starts reading at once: the click lands when the finger or button comes
+// up, a tenth of a second or more later, and a big file's read is then already under way.
+let early: { key: string; bytes: Promise<Uint8Array>; timer: ReturnType<typeof setTimeout> } | null = null;
+/** Bytes read early are dropped after this long if the file wasn't opened (a long press, say). */
+export const EARLY_MS = 3000;
+
+/** Starts reading `ref` ahead of opening it (pointer down on it). */
+export function readEarly(ref: DocRef): void {
+  const key = docKey(ref);
+  if (early?.key === key) return;
+  if (early) clearTimeout(early.timer);
+  const bytes = readDocument(ref);
+  bytes.catch(() => {});
+  early = { key, bytes, timer: setTimeout(() => (early = null), EARLY_MS) };
+}
+
+/** readDocument, using the bytes read early for this file when there are some (each read is used once). */
+export function takeDocument(ref: DocRef): Promise<Uint8Array> {
+  const e = early;
+  if (!e || e.key !== docKey(ref)) return readDocument(ref);
+  clearTimeout(e.timer);
+  early = null;
+  return e.bytes;
+}
+
 export async function pickPdf(): Promise<DocRef | null> {
   const picked = await open({ multiple: false, directory: false, filters: [{ name: "PDF", extensions: ["pdf"] }] });
   return typeof picked === "string" ? toDocRef(picked) : null;

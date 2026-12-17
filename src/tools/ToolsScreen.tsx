@@ -707,7 +707,7 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
     for (const f of list) {
       if (counts[f.id] !== undefined) continue;
       readDocument(f.ref)
-        .then((b) => openPdf(b))
+        .then((b) => openPdf(b, undefined, { owned: true }))
         .then((d) => {
           const n = d.numPages;
           d.loadingTask.destroy().catch(() => {});
@@ -1461,7 +1461,7 @@ function A11yTool({ fail }: { fail(e: unknown): void }) {
       setSaved([]);
       const bytes = await readDocument(f.ref);
       // Scanned pages and the language come from the text pdf.js finds (the first 300 pages).
-      const doc = await openPdf(bytes.slice());
+      const doc = await openPdf(bytes);
       let textless = 0;
       let sample = "";
       const pages = Math.min(doc.numPages, 300);

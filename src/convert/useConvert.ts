@@ -18,6 +18,9 @@ export type OfficePrompt =
   | { stage: "installing" }
   | { stage: "failed"; code?: ConvertErrorCode };
 
+/** The conversion code (mammoth, pdf-lib, docx…): loaded with the first file queued, not with the app. */
+const loadEngines = () => Promise.all([import("./run"), import("./fromHtml")]);
+
 const platform = () => (isAndroid() ? "android" : "desktop");
 
 export type Skipped = { name: string; unknown: boolean };
@@ -67,7 +70,7 @@ export function useConvert() {
     const dir = mode.kind === "folder" ? mode.dir : folderOf(job.inputs[0].ref);
     // The engines (mammoth, pdf-lib, docx…) load with the first conversion, not with the app.
     const paper = paperPage(loadPaper());
-    Promise.all([import("./run"), import("./fromHtml")])
+    loadEngines()
       .then(([{ runJob }, { DEFAULT_PAGE }]) =>
         runJob(job, appDeps(() => officeReady.current), { dir, page: { ...DEFAULT_PAGE, ...paper } }, ac.signal, (value) => dispatch({ type: "progress", id: job.id, value })),
       )
@@ -83,6 +86,8 @@ export function useConvert() {
 
   /** Adds files; returns the ones skipped as not convertible (unknown = the type itself isn't recognised). */
   const add = useCallback(async (refs: DocRef[], opts?: { start?: boolean }): Promise<Skipped[]> => {
+    // The engines start loading with the first file queued, so pressing Convert doesn't wait for them.
+    void loadEngines().catch(() => {});
     const inputs: Input[] = await Promise.all(refs.map(async (ref) => ({ ref, name: await resolveName(ref) })));
     if (opts?.start) startWhenQueued.current = true;
     dispatch({ type: "add", inputs, platform: platform(), preferred: loadTargets() });
