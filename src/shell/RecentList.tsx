@@ -236,9 +236,12 @@ export default function RecentList({ items, onOpen, onRemove, onStar, onReveal, 
                 </span>
               )}
               <span className="recent-text">
-                <span className="recent-name">
+                {/* The lock sits on the UI's start side, apart from the name, whatever the name's own direction. */}
+                <span className="recent-name-row">
                   {item.locked && <Lock size={ICON.sm} className="recent-lock" aria-label={t.recentLocked} />}
-                  <FileName name={item.name} />
+                  <span className="recent-name">
+                    <FileName name={item.name} />
+                  </span>
                 </span>
                 <span className="recent-meta">
                   {[folder, item.pages ? t.recentPageOf(item.lastPage, item.pages) : t.recentPage(item.lastPage), when(item.openedAt)].filter(Boolean).join(" · ")}

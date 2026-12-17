@@ -103,7 +103,7 @@ select:focus-visible {
 .job-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--sp-0-5);
   min-width: 0;
 }
 

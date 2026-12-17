@@ -697,7 +697,8 @@ select:focus-visible {
 }
 .segmented button:hover:not([aria-pressed="true"]) {
   color: var(--text);
-  background: color-mix(in srgb, var(--surface) 50%, transparent);
+  /* Half way to the chosen option (lighter in dark too, where --surface is below the track). */
+  background: color-mix(in srgb, var(--segment-on) 50%, transparent);
 }
 .theme-choice .theme-swatch {
   transition:

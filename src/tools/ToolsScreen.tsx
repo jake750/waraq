@@ -91,7 +91,7 @@ import PdfThumb from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
 import { pickPdfs } from "./pickPdfs";
-import { matchTool, RECENT_TOOLS } from "./toolPicker";
+import { matchTool, RECENT_TOOLS, toolSub } from "./toolPicker";
 import { loadToolOpts, saveToolOpts } from "../prefs";
 import { pushRecent } from "../files/mru";
 import { appKV } from "../files/kv";
@@ -229,7 +229,7 @@ export default function ToolsScreen({ onToast, onEdit, initialTool, current = nu
       {/* A tool slides in from the reading side; the list comes back with a plain entrance. */}
       <div className="tools tool-open">
         <div className="tools-inner">
-          <ScreenHeader title={title} onBack={back} />
+          <ScreenHeader title={title} sub={toolSub(t, tool)} onBack={back} />
           {body}
         </div>
       </div>
@@ -474,6 +474,8 @@ function Pick({ label, multiple, onPicked }: { label: string; multiple: boolean;
       <button className={current ? "btn btn-ghost" : "btn btn-primary"} onClick={async () => onPicked(await pickPdfs(multiple))}>
         {current ? t.chooseAnother : label}
       </button>
+      {/* Mouse and trackpad only (tools.css): phones have no files to drag. */}
+      <p className="pick-drop-hint">{t.pickDropHint(multiple)}</p>
     </section>
   );
 }

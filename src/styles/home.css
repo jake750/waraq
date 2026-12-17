@@ -31,7 +31,10 @@
 }
 
 .dropzone.over {
-  border: 1.5px dashed var(--accent);
+  /* An outline drawn inside the edge, not a thicker border: the card's content doesn't shift. */
+  border-color: transparent;
+  outline: 1.5px dashed var(--accent);
+  outline-offset: -1.5px;
   background: var(--accent-soft);
 }
 
@@ -225,7 +228,8 @@
   display: block;
   height: 2px;
   border-radius: 1px;
-  background: var(--accent);
+  /* The paper stays light in both themes, so its lines keep the dark ink (the theme accent is pale in dark). */
+  background: var(--paper-ink);
   opacity: 0.55;
 }
 .recent-icon i:nth-child(2) {
@@ -242,7 +246,14 @@
   flex-direction: column;
 }
 
+.recent-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1-5);
+  min-width: 0;
+}
 .recent-name {
+  min-width: 0;
   unicode-bidi: plaintext; /* mixed-script names read right, aligned with the row */
   font-weight: 600;
   font-size: var(--fs-md);
@@ -302,6 +313,21 @@
   pointer-events: none;
   /* A file that opens at once shows nothing. */
   animation: fade var(--t-med) var(--ease-out) 150ms both;
+}
+.opening-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  max-width: calc(100% - var(--sp-8));
+  padding: var(--sp-5) var(--sp-7);
+  border: var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--elev-3), var(--sheen);
+}
+.opening-card .opening-name {
+  max-width: min(420px, 100%);
 }
 .opening-spin {
   width: 32px;
@@ -385,7 +411,8 @@
     grid-template-columns: repeat(2, 1fr);
   }
   .toast {
-    bottom: 84px;
+    /* Above the tab bar, which grows by the system's gesture area. */
+    bottom: calc(84px + env(safe-area-inset-bottom));
   }
 }
 
@@ -395,7 +422,7 @@
   gap: var(--sp-2-5);
   font-size: var(--fs-2xl);
   font-weight: 600;
-  margin-bottom: -6px;
+  margin-bottom: calc(-1 * var(--sp-1-5));
 }
 
 .home-brand img {

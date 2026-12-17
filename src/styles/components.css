@@ -58,6 +58,46 @@
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
+/* Text and number fields and radio rows: shared by the tools and the editor (both lazily loaded),
+   so they live here, not in either screen's stylesheet. Focus looks like every other field's. */
+.num-input,
+.text-input {
+  min-height: 38px;
+  padding-inline: var(--sp-2-5);
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+}
+.num-input {
+  width: 80px;
+}
+.text-input {
+  flex: 1;
+  min-width: 180px;
+}
+.text-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.num-input:focus-visible,
+.text-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.radio-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2-5);
+  min-height: 40px;
+}
+.radio-row input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
 .field > select.text-input {
   max-inline-size: none;
   inline-size: 100%;
@@ -171,7 +211,7 @@
 .crash svg { color: var(--danger); }
 .crash h2 { margin: 0; font-size: var(--fs-2xl); }
 .crash p { margin: 0; color: var(--text-2); line-height: 1.6; }
-.crash-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+.crash-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2-5); margin-top: var(--sp-2); }
 
 .screen-loading {
   display: grid;
@@ -188,8 +228,12 @@
 }
 /* A starred file keeps its star in sight, in the accent. */
 .recent-item.starred .recent-star {
-  color: var(--accent);
+  color: var(--accent-text);
   opacity: 1;
+}
+/* The filled star is the mark; a pressed-toggle tile behind it made the row look selected. */
+.recent-star[aria-pressed="true"]:not(:hover) {
+  background: transparent;
 }
 @media (hover: hover) {
   .recent-remove,
@@ -287,6 +331,17 @@
   font-weight: 600;
   color: var(--text);
 }
+/* A setting's checkbox reads at the sheet's body size (14px), and its hint sits under the label,
+   not under the box. */
+.sheet.settings .check {
+  font-size: var(--fs-base-sm);
+  color: var(--text);
+}
+.sheet.settings .check + .settings-hint {
+  margin-block-start: calc(-1 * var(--sp-1));
+  padding-inline-start: calc(18px + var(--sp-2));
+  font-size: var(--fs-sm);
+}
 
 /* Touch screens: every icon button gets a full 44px target (the icon itself stays the same size). */
 @media (pointer: coarse) {
@@ -336,8 +391,7 @@
 }
 
 .recent-lock {
-  vertical-align: -1px;
-  margin-inline-end: 5px;
+  flex: none;
   color: var(--text-3);
 }
 
@@ -559,9 +613,12 @@ svg.lucide {
   border: var(--hairline);
   border-radius: var(--r-md);
   cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
 }
+/* Lifts like the other cards you can press (quick actions, tools), not a sudden accent frame. */
 .recent-hit:hover {
-  border-color: var(--accent);
+  border-color: var(--stroke-strong);
+  box-shadow: var(--elev-2);
 }
 .recent-snippet {
   font-size: var(--fs-sm);
@@ -708,6 +765,10 @@ svg.lucide {
   inset: auto;
   z-index: var(--z-sheet);
   transform-origin: top left;
+}
+/* In Arabic the menu opens leftward from the point (MoreMenu), so it grows from its top right. */
+:root[dir="rtl"] .tone-menu.more-menu.more-at {
+  transform-origin: top right;
 }
 /* A row's menu (Recent, on touch screens) is a sheet from the bottom on every screen size. It is
    put under <body>, away from the list's clipping and transforms. */

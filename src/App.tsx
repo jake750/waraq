@@ -784,13 +784,16 @@ export default function App() {
       </Presence>
       <Presence show={opening !== null}>
         <div className="opening" role="status">
-          <span className="opening-spin" aria-hidden />
-          <span>{t.loading}</span>
-          {openingName && (
-            <span className="opening-name" dir="auto">
-              {openingName}
-            </span>
-          )}
+          {/* On a card of its own: over a busy screen (Recent, a page) the words must not mix with it. */}
+          <div className="opening-card">
+            <span className="opening-spin" aria-hidden />
+            <span>{t.loading}</span>
+            {openingName && (
+              <span className="opening-name" dir="auto">
+                {openingName}
+              </span>
+            )}
+          </div>
         </div>
       </Presence>
       <Presence show={!!toast}>

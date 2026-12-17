@@ -231,43 +231,7 @@
   border-radius: var(--r-md);
 }
 
-.radio-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2-5);
-  min-height: 40px;
-}
-
-.radio-row input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
-}
-
-.num-input,
-.text-input {
-  min-height: 38px;
-  padding-inline: var(--sp-2-5);
-  border: 1px solid var(--stroke-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  font: inherit;
-}
-
-.num-input {
-  width: 80px;
-}
-
-.text-input {
-  flex: 1;
-  min-width: 180px;
-}
-
-.text-input[aria-invalid="true"] {
-  border-color: var(--danger);
-}
+/* .radio-row, .num-input and .text-input: components.css (the editor uses them too). */
 
 .compress-presets {
   max-width: 480px;
@@ -613,4 +577,17 @@
   font-weight: 400;
   text-transform: none;
   letter-spacing: 0;
+}
+
+/* Picking a file: a quiet line under the button says files can be dropped on the card too. */
+.dropzone .pick-drop-hint {
+  display: none;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dropzone .pick-drop-hint {
+    display: block;
+  }
 }

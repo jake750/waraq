@@ -38,6 +38,8 @@
   --accent-wash: color-mix(in srgb, var(--accent) 14%, transparent); /* selected rows, current item */
   --accent-ring: color-mix(in srgb, var(--accent) 45%, transparent);
   --on-accent: #ffffff;
+  /* The chosen option of a segmented control: a sheet raised out of its track (lighter in both themes). */
+  --segment-on: var(--surface);
   /* Semantic: each with a soft fill for backgrounds; the strong colour is AA text on surfaces. */
   --danger: #b42323;
   --danger-soft: #fbe9e7;
@@ -49,6 +51,8 @@
   --info-soft: var(--accent-soft);
   --viewer-bg: #e5e3de;
   --paper: #ffffff;
+  /* Lines drawn on --paper (file icons): the paper is light in both themes, so the ink stays dark. */
+  --paper-ink: var(--ink-700);
   /* A PDF page itself (behind its canvas) is white in both themes; the reader's tones recolour it. */
   --page-bg: #ffffff;
   --page-bg-sepia: #f4e8ce;
@@ -214,6 +218,8 @@
   --accent-text: #a9bcf0;
   --accent-soft: #1f2840;
   --accent-hover: #a9bcf0;
+  /* Dark surfaces get lighter as they rise: the track is --surface-2, so the chosen option is above it. */
+  --segment-on: #2a3040;
   --accent-line: color-mix(in srgb, var(--accent) 50%, transparent);
   --on-accent: #0d1426;
   --danger: #ff8a80;
@@ -228,8 +234,9 @@
   --paper: #e4e7ee;
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.35);
   --elev-2: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
-  --elev-3: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(18, 23, 38, 0.12);
-  --elev-4: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35), 0 4px 16px rgba(18, 23, 38, 0.18);
+  /* Black throughout: the light theme's navy tint disappears on a dark desk. */
+  --elev-3: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --elev-4: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35), 0 4px 16px rgba(0, 0, 0, 0.4);
   --page-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), 0 10px 22px -8px rgba(0, 0, 0, 0.7);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
   --scrim: rgba(0, 0, 0, 0.66);
