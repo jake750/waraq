@@ -57,9 +57,12 @@ pub async fn html_to_pdf(app: &tauri::AppHandle, html_path: String, out_path: St
     Ok(())
 }
 
-/// Opens the system print screen for a PDF (a content:// URI or a path in the app's files).
+/// Opens the system print screen for a PDF behind a content:// URI (what the reader opens on Android).
 #[tauri::command]
 pub async fn android_print(app: tauri::AppHandle, uri: String, name: String) -> Result<(), String> {
+    if !outgoing_uri_ok(&uri) {
+        return Err("bad-input".into());
+    }
     let _: Value = call(&app, "printPdf", serde_json::json!({ "uri": uri, "name": name })).await?;
     Ok(())
 }
@@ -115,6 +118,30 @@ pub fn safe_mime(mime: &str) -> &str {
     }
 }
 
+/// Launcher shortcuts (res/xml/shortcuts.xml). Any app can send our activity an intent with a
+/// made-up shortcut action; only these reach the UI.
+pub const SHORTCUTS: [&str; 3] = ["open", "last", "convert"];
+
+/// A URI the app hands to another app (share, open with, print): content:// only. A `file://` URI
+/// would expose a path (and crash on Android 7+); anything else is not a file.
+pub fn outgoing_uri_ok(uri: &str) -> bool {
+    uri.get(..10).is_some_and(|s| s.eq_ignore_ascii_case("content://")) && uri.len() > 10
+}
+
+/// Outputs are documents: "share" and "open with" never hand another app a package to install
+/// (updates go through `android_install_apk`, which checks where the file came from).
+pub fn is_package_mime(mime: &str) -> bool {
+    mime.trim().eq_ignore_ascii_case("application/vnd.android.package-archive")
+}
+
+/// Screens showing a password-protected file are kept out of screenshots, screen recordings and the
+/// recent-apps preview (which Android stores on disk).
+#[tauri::command]
+pub async fn android_secure(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    let _: Value = call(&app, "secure", serde_json::json!({ "on": on })).await?;
+    Ok(())
+}
+
 /// A file another app hands us must come through a content provider that is not our own. A
 /// `file://` URI would be read with this app's permissions (its private files included), and a URI
 /// of our own FileProvider would make us re-share our own cache.
@@ -143,13 +170,19 @@ pub async fn android_install_apk(app: tauri::AppHandle, path: String) -> Result<
 
 #[tauri::command]
 pub async fn android_share(app: tauri::AppHandle, uri: String, mime: String) -> Result<(), String> {
-    let _: Value = call(&app, "share", serde_json::json!({ "uri": uri, "mime": mime })).await?;
+    if !outgoing_uri_ok(&uri) || is_package_mime(&mime) {
+        return Err("not-allowed".into());
+    }
+    let _: Value = call(&app, "share", serde_json::json!({ "uri": uri, "mime": safe_mime(&mime) })).await?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn android_view(app: tauri::AppHandle, uri: String, mime: String) -> Result<(), String> {
-    let _: Value = call(&app, "view", serde_json::json!({ "uri": uri, "mime": mime })).await?;
+    if !outgoing_uri_ok(&uri) || is_package_mime(&mime) {
+        return Err("not-allowed".into());
+    }
+    let _: Value = call(&app, "view", serde_json::json!({ "uri": uri, "mime": safe_mime(&mime) })).await?;
     Ok(())
 }
 
@@ -169,12 +202,25 @@ pub struct Incoming {
 pub async fn android_incoming(app: tauri::AppHandle) -> Result<Incoming, String> {
     let mut got: Incoming = call(&app, "incoming", serde_json::json!({})).await?;
     got.uris.retain(|u| incoming_uri_ok(u));
+    got.shortcut = got.shortcut.filter(|s| SHORTCUTS.contains(&s.as_str()));
     Ok(got)
 }
 
 #[tauri::command]
+/// Keeps access to a file another app gave us (or a private copy of it). Our own files and `file://`
+/// URIs never get a private copy (see `incoming_uri_ok`).
 pub async fn android_persist(app: tauri::AppHandle, uri: String) -> Result<(), String> {
+    if !incoming_uri_ok(&uri) {
+        return Ok(()); // nothing to keep: Recent reopens it the way it opened now
+    }
     let _: Value = call(&app, "persist", serde_json::json!({ "uri": uri })).await?;
+    Ok(())
+}
+
+/// Deletes the private copies of files that are no longer in Recent (`keep`: the Recent URIs).
+#[tauri::command]
+pub async fn android_prune_copies(app: tauri::AppHandle, keep: Vec<String>) -> Result<(), String> {
+    let _: Value = call(&app, "pruneCopies", serde_json::json!({ "keep": keep })).await?;
     Ok(())
 }
 
@@ -233,6 +279,29 @@ mod tests {
         assert!(!incoming_uri_ok("http://example.com/a.pdf"));
         assert!(!incoming_uri_ok("content:/"));
         assert!(!incoming_uri_ok("مممممم"));
+    }
+
+    #[test]
+    fn only_content_uris_leave_the_app() {
+        assert!(outgoing_uri_ok("content://media/external/downloads/12"));
+        assert!(outgoing_uri_ok("content://com.jake750.waraq.fileprovider/my_images/x.pdf"));
+        assert!(!outgoing_uri_ok("file:///data/data/com.jake750.waraq/files/recent/x"));
+        assert!(!outgoing_uri_ok("/data/data/com.jake750.waraq/files/x"));
+        assert!(!outgoing_uri_ok("content://"));
+        assert!(!outgoing_uri_ok("https://x"));
+    }
+
+    #[test]
+    fn packages_are_never_shared_or_opened() {
+        assert!(is_package_mime("application/vnd.android.package-archive"));
+        assert!(is_package_mime(" Application/VND.android.package-archive"));
+        assert!(!is_package_mime("application/pdf"));
+    }
+
+    #[test]
+    fn only_known_shortcuts_count() {
+        assert!(SHORTCUTS.contains(&"last"));
+        assert!(!SHORTCUTS.contains(&"../x"));
     }
 
     #[test]

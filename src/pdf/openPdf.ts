@@ -37,6 +37,8 @@ export function pdfjs(): Promise<PdfJs> {
   }
   return lib;
 }
+/** Largest picture inside a PDF that is decoded, in pixels (see `maxImageSize`). */
+export const MAX_IMAGE_PIXELS = 160_000_000;
 
 // Where pdf.js finds its decoders (JPEG 2000 / JBIG2 / CCITT wasm), CMaps and standard fonts.
 // Without these, most scanned books render as blank pages. Must end with "/".
@@ -87,6 +89,9 @@ export async function openPdf(bytes: Uint8Array, password?: string, opts: { font
     data: opts.owned ? bytes : bytes.slice(),
     password,
     verbosity: 0,
+    // A tiny stream can claim a picture of billions of pixels; past this pdf.js skips it instead of
+    // running out of memory (a page scanned at 600 dpi on A2 still fits).
+    maxImageSize: MAX_IMAGE_PIXELS,
     ...(opts.fontNames && { fontExtraProperties: true }),
     ...(assetBase && {
       wasmUrl: `${assetBase}wasm/`,

@@ -45,6 +45,9 @@ export default function PasswordPrompt({ name, wrong, tries = 0, onSubmit, onCan
               type={show ? "text" : "password"}
               value={pw}
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               aria-invalid={wrong}
               aria-describedby={wrong ? "pw-error" : undefined}
               onChange={(e) => setPw(e.target.value)}

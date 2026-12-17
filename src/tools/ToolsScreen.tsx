@@ -90,6 +90,7 @@ import { pageCanvas } from "../pdf/pageCanvas";
 import PdfThumb, { drawnThumbs } from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
+import { useSecureScreen } from "../ui/secureScreen";
 import { pickPdfs } from "./pickPdfs";
 import { matchTool, RECENT_TOOLS, toolSub } from "./toolPicker";
 import { loadToolOpts, saveToolOpts } from "../prefs";
@@ -2213,6 +2214,7 @@ function Protect({ fail }: { fail(e: unknown): void }) {
   const [pw, setPw] = useState("");
   const [again, setAgain] = useState("");
   const [show, setShow] = useState(false);
+  useSecureScreen(show); // Android: a password shown in clear stays out of screenshots and the recent-apps preview
   const [saved, setSaved] = useState<Saved[]>([]);
   // Ask for the password to open, or open freely with limits (the password lifts them).
   const [limit, setLimit] = useState(false);
@@ -2255,6 +2257,9 @@ function Protect({ fail }: { fail(e: unknown): void }) {
           type={show ? "text" : "password"}
           dir="auto"
           autoComplete={auto}
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={value}
           onChange={(e) => set(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && go()}
@@ -2331,6 +2336,7 @@ function SignTool({ fail }: { fail(e: unknown): void }) {
   const [cert, setCert] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [pw, setPw] = useState("");
   const [show, setShow] = useState(false);
+  useSecureScreen(show); // Android: a password shown in clear stays out of screenshots and the recent-apps preview
   const [reason, setReason] = useState("");
   const [place, setPlace] = useState("");
   const [error, setError] = useState<SignErrorCode | null>(null);
@@ -2416,6 +2422,9 @@ function SignTool({ fail }: { fail(e: unknown): void }) {
                 dir="auto"
                 autoComplete="off"
                 value={pw}
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
                 onChange={(e) => {
                   setPw(e.target.value);
                   setError(null);

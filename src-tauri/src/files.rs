@@ -185,6 +185,21 @@ pub fn inside(base: &Path, path: &str) -> Option<PathBuf> {
     (p.starts_with(&base) && p != base && p.is_file()).then_some(p)
 }
 
+/// Extensions that run code or point somewhere when opened (Windows, macOS, Linux). Outputs are
+/// documents and pictures, so a name ending in one of these is refused: a folder like Startup must
+/// never receive a program from the app, whatever the UI asks.
+const RUNNABLE_EXTS: [&str; 44] = [
+    "exe", "com", "scr", "pif", "cpl", "dll", "sys", "msi", "msp", "msc", "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "js", "jse",
+    "wsf", "wsh", "ws", "hta", "sct", "lnk", "url", "scf", "reg", "inf", "jar", "chm", "appref-ms", "application", "gadget",
+    "library-ms", "settingcontent-ms", "xll", "app", "command", "sh", "desktop", "pkg", "dmg", "apk",
+];
+
+/// Whether `name` (as `sanitize_file_name` will leave it) ends in a runnable extension.
+pub fn is_runnable_name(name: &str) -> bool {
+    let name = sanitize_file_name(name);
+    name.rsplit_once('.').is_some_and(|(_, ext)| RUNNABLE_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
 const OUTPUT_EXTS:[&str; 8] = ["pdf", "docx", "txt", "md", "html", "png", "jpg", "jpeg"];
 
 /// Outputs the app may hand to the OS to open: documents and images only, never programs.
@@ -217,6 +232,9 @@ fn default_out_dir(app: &tauri::AppHandle) -> Result<PathBuf, FileError> {
 #[tauri::command]
 pub async fn save_output(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
     let name = header(&request, "x-name").ok_or(FileError::WriteFailed)?;
+    if is_runnable_name(&name) {
+        return Err(FileError::NotAllowed.into());
+    }
     let dir = match header(&request, "x-dir").filter(|d| !d.trim().is_empty()) {
         Some(d) => out_dir(&d)?,
         None => default_out_dir(&app)?,
@@ -348,9 +366,15 @@ pub fn open_output(app: tauri::AppHandle, path: String) -> Result<(), String> {
 
 /// Shows an output file selected in Explorer.
 #[tauri::command]
+/// Only an absolute path to something that exists: a relative one would be read against the app's
+/// current folder.
 pub fn reveal_output(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    app.opener().reveal_item_in_dir(PathBuf::from(path)).map_err(|e| e.to_string())
+    let p = PathBuf::from(&path);
+    if !p.is_absolute() || !p.exists() {
+        return Err(FileError::NotAllowed.into());
+    }
+    app.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
 }
 
 /// Folders this deep below the chosen one are still searched; deeper ones are not.
@@ -391,6 +415,9 @@ pub fn pdfs_in(dir: &Path, max: usize) -> Vec<PathBuf> {
 /// The PDFs in a folder the user picked, to search inside them.
 #[tauri::command]
 pub async fn list_pdfs(dir: String) -> Result<Vec<String>, String> {
+    if !Path::new(&dir).is_absolute() {
+        return Err(FileError::NotAllowed.into()); // never the app's current folder
+    }
     tauri::async_runtime::spawn_blocking(move || pdfs_in(Path::new(&dir), FOLDER_MAX_FILES).into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
         .await
         .map_err(|e| e.to_string())
@@ -559,6 +586,16 @@ mod tests {
         assert_eq!(inside(&base, dir.path().join("secret.txt").to_str().unwrap()), None);
         assert_eq!(inside(&base, base.to_str().unwrap()), None); // the folder itself is not a file in it
         assert_eq!(inside(&base, base.join("missing.pdf").to_str().unwrap()), None);
+    }
+
+    #[test]
+    fn programs_are_never_written() {
+        for bad in ["x.exe", "a.BAT", "run.ps1", "s.lnk", "x.pdf.js", "x.hta", "a.url", "CON.cmd", "x.exe. . ", "dir/../x.Exe"] {
+            assert!(is_runnable_name(bad), "{bad}");
+        }
+        for ok in ["تقرير.pdf", "a.docx", "b.html", "c.png", "notes.txt", "noext", "x.exe.pdf", "book.epub"] {
+            assert!(!is_runnable_name(ok), "{ok}");
+        }
     }
 
     #[test]

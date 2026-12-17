@@ -122,6 +122,7 @@ pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: Str
     let _ = window.with_webview(move |wv| unsafe {
         if let Ok(core) = wv.controller().CoreWebView2() {
             block_network(&core, &wv.environment());
+            lock_down(&core);
             let _ = core.Navigate(&windows_core::HSTRING::from(page.as_str()));
         }
     });
@@ -143,6 +144,22 @@ pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: Str
         Err(e) => {
             let _ = std::fs::remove_file(&part);
             Err(e)
+        }
+    }
+}
+
+/// The page is a document, never a program: its own scripts don't run (our ExecuteScript checks in
+/// `wait_until_ready` still do), and it gets no message channel, host objects, dev tools or menus.
+#[cfg(windows)]
+fn lock_down(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) {
+    // SAFETY: COM calls on a live CoreWebView2, made on the thread that owns it (inside with_webview).
+    unsafe {
+        if let Ok(s) = core.Settings() {
+            let _ = s.SetIsScriptEnabled(false.into());
+            let _ = s.SetIsWebMessageEnabled(false.into());
+            let _ = s.SetAreHostObjectsAllowed(false.into());
+            let _ = s.SetAreDevToolsEnabled(false.into());
+            let _ = s.SetAreDefaultContextMenusEnabled(false.into());
         }
     }
 }

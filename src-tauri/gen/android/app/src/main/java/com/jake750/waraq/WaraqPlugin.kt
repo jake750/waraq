@@ -135,6 +135,22 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(result)
   }
 
+  /**
+   * Deletes the private copies of files that left Recent (the page sends the Recent URIs at start):
+   * a document the user removed from the list does not stay on the device.
+   */
+  @Command
+  fun pruneCopies(invoke: Invoke) {
+    val keep = invoke.getArgs().getJSONArray("keep")
+    val names = (0 until keep.length()).map { copyName(keep.getString(it)) }.toSet()
+    Thread {
+      File(activity.filesDir, "recent").listFiles()
+        ?.filter { !it.name.endsWith(".part") && it.name !in names }
+        ?.forEach { it.delete() }
+    }.start()
+    invoke.resolve()
+  }
+
   private fun copyName(uri: String): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(uri.toByteArray())
       .joinToString("") { "%02x".format(it) }.take(32)
@@ -269,6 +285,20 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /**
+   * Keeps the window out of screenshots, screen recordings and the recent-apps preview (which the
+   * system saves to disk) while a password-protected file is open.
+   */
+  @Command
+  fun secure(invoke: Invoke) {
+    val on = invoke.getArgs().getBoolean("on", false)
+    activity.runOnUiThread {
+      if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      invoke.resolve()
+    }
+  }
+
   /** Hides (or brings back) the status and navigation bars for full-screen reading. */
   @Command
   fun immersive(invoke: Invoke) {
@@ -305,13 +335,15 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /** Prints an HTML file to a PDF file with the system WebView (correct Arabic shaping, real text). */
-  /** Opens the system print screen for a PDF (a content:// URI or a file path), as it is. */
+  /** Opens the system print screen for a PDF (a content:// URI), as it is. */
   @Command
   fun printPdf(invoke: Invoke) {
     val args = invoke.getArgs()
     val src = args.getString("uri") ?: return invoke.reject("bad-input")
     val name = args.getString("name") ?: "Waraq"
-    val uri = if (src.startsWith("/")) Uri.fromFile(File(src)) else Uri.parse(src)
+    // Content URIs only (checked in mobile.rs too): a raw path would read the app's own private files.
+    if (!src.startsWith("content://")) return invoke.reject("bad-input")
+    val uri = Uri.parse(src)
     activity.runOnUiThread {
       try {
         val pm = activity.getSystemService(android.content.Context.PRINT_SERVICE) as PrintManager

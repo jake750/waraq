@@ -43,3 +43,12 @@ test("an untyped URI is sniffed once, then its name is remembered", async () => 
   expect(readFile).toHaveBeenCalledTimes(1);
   expect(invoke).toHaveBeenCalledTimes(1);
 });
+
+test("private copies are kept only for the files still in Recent", async () => {
+  const { pruneCopies } = await import("../src/files/docRef");
+  invoke.mockResolvedValue(undefined);
+  await pruneCopies([ref, { kind: "path", path: "C:\\a.pdf" }]);
+  expect(invoke).toHaveBeenCalledWith("android_prune_copies", { keep: [ref.uri] });
+  invoke.mockRejectedValue(new Error("unsupported"));
+  await expect(pruneCopies([])).resolves.toBeUndefined(); // never throws
+});

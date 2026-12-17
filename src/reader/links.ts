@@ -14,6 +14,8 @@ export function safeUrl(raw: unknown): string | null {
     const u = new URL(raw.trim());
     // "https://bank.example@evil.example/" shows one site and opens another: refuse sign-in parts.
     if (u.username || u.password) return null;
+    // Some mail apps attach the local file a mailto: link names (?attach=C:\…): such links are dropped.
+    if (u.protocol === "mailto:" && /[?&](attach|attachment)=/i.test(u.search)) return null;
     return u.protocol === "https:" || u.protocol === "http:" || u.protocol === "mailto:" ? u.href : null;
   } catch {
     return null;

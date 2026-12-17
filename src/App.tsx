@@ -7,7 +7,7 @@ import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
 import { printDocument } from "./reader/print";
-import { displayName, docKey, folderOf, keepAccess, pickFiles, readEarly, readShownOr, resolveName, setShownDocument, setSuffixLanguage, takeDocument, type DocRef } from "./files/docRef";
+import { displayName, docKey, folderOf, keepAccess, pickFiles, pruneCopies, readEarly, readShownOr, resolveName, setShownDocument, setSuffixLanguage, takeDocument, type DocRef } from "./files/docRef";
 import { pickFolder, revealOutput, saveOutput } from "./convert/native";
 import type { Tool } from "./tools/ToolsScreen";
 import { OPEN_DOC, TOOL_DROP } from "./shell/events";
@@ -31,6 +31,7 @@ import Toast from "./shell/ToastSlip";
 import Presence from "./ui/Presence";
 import { haptic } from "./ui/haptic";
 import { prefetch } from "./ui/idle";
+import { useSecureScreen } from "./ui/secureScreen";
 import RecentList from "./shell/RecentList";
 import PasswordPrompt from "./reader/PasswordPrompt";
 import { invoke } from "@tauri-apps/api/core";
@@ -138,6 +139,8 @@ export default function App() {
   const [toastLabel, setToastLabel] = useState<string | undefined>(undefined);
   // `tries` counts wrong passwords, so each new miss selects the field again.
   const [locked, setLocked] = useState<{ ref: DocRef; wrong: boolean; tries?: number; name?: string } | null>(null);
+  // Android: no screenshots or recent-apps preview of a file opened with a password (or of its password, shown).
+  useSecureScreen(!!open?.locked || !!locked);
   const [dragOver, setDragOver] = useState(false);
   const conv = useConvert();
   const updates = useUpdates();
@@ -176,7 +179,9 @@ export default function App() {
   );
   useEffect(() => {
     refreshRecent();
-  }, [refreshRecent]);
+    // Android: private copies of files that left Recent in an earlier run go.
+    if (isAndroid()) recentStore.list().then((items) => pruneCopies(items.map((i) => i.ref)), () => {});
+  }, [refreshRecent, recentStore]);
   const t = dict[lang];
 
   useEffect(() => {

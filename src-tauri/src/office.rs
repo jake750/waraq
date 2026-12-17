@@ -500,11 +500,18 @@ impl<'a> Cfb<'a> {
 ///   updated on load: a spreadsheet or text could otherwise pull in local files or reach the network
 ///   (Calc counts "never" as 1, Writer as 0).
 /// - Links from documents outside trusted locations are blocked.
-pub const SAFE_SETTINGS: [(&str, &str, &str); 6] = [
+/// - The Python runtime and OLE automation stay off (nothing a document asks for can start them).
+/// - Spreadsheets are never recalculated on load (1 = never): the saved results are converted, and
+///   functions such as WEBSERVICE or links to other files are not run again.
+pub const SAFE_SETTINGS: [(&str, &str, &str); 10] = [
     ("/org.openoffice.Office.Common/Security/Scripting", "MacroSecurityLevel", "3"),
     ("/org.openoffice.Office.Common/Security/Scripting", "DisableMacrosExecution", "true"),
     ("/org.openoffice.Office.Common/Security/Scripting", "DisableActiveContent", "true"),
     ("/org.openoffice.Office.Common/Security/Scripting", "BlockUntrustedRefererLinks", "true"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "DisablePythonRuntime", "true"),
+    ("/org.openoffice.Office.Common/Security/Scripting", "DisableOLEAutomation", "true"),
+    ("/org.openoffice.Office.Calc/Formula/Load", "OOXMLRecalcMode", "1"),
+    ("/org.openoffice.Office.Calc/Formula/Load", "ODFRecalcMode", "1"),
     ("/org.openoffice.Office.Calc/Content/Update", "Link", "1"),
     ("/org.openoffice.Office.Writer/Content/Update", "Link", "0"),
 ];
@@ -539,6 +546,9 @@ pub fn ensure_macros_off(profile: &Path) -> std::io::Result<()> {
 pub async fn office_convert(app: tauri::AppHandle, input: String, target: String, out_dir: String, out_name: String) -> Result<String, String> {
     use tauri::Manager;
     let out_dir = crate::files::out_dir(&out_dir)?; // never a relative (working-directory) folder
+    if crate::files::is_runnable_name(&out_name) {
+        return Err("not-allowed".into());
+    }
     let (soffice, _) = locate(&app).ok_or("office-missing")?;
     let ext = Path::new(&input).extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
     let filter = filter_for(&target, &ext).ok_or("unsupported")?;
@@ -560,6 +570,10 @@ pub async fn office_convert(app: tauri::AppHandle, input: String, target: String
         let _work_guard = Cleanup(Some(work.clone()));
         let out = work.join("out");
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        // A document file, not a folder, device or pipe (copying one could hang or never end).
+        if !std::fs::metadata(&input).is_ok_and(|m| m.is_file()) {
+            return Err("bad-input".to_string());
+        }
         let src = work.join(work_name(Path::new(&input)));
         std::fs::copy(&input, &src).map_err(|e| copy_error(&e).to_string())?;
         if file_encrypted(&src) {

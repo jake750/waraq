@@ -15,6 +15,9 @@ test("links that hide their real site behind a sign-in part are dropped", () => 
   expect(safeUrl("https://bank.example@evil.example/")).toBe(null);
   expect(safeUrl("https://user:pass@example.org/")).toBe(null);
   expect(safeUrl("https://example.org/@user")).toBe("https://example.org/@user");
+  expect(safeUrl("mailto:a@example.org?attach=C:\\Users\\me\\secret.pdf")).toBe(null);
+  expect(safeUrl("mailto:a@example.org?subject=x&Attachment=~/.ssh/id_rsa")).toBe(null);
+  expect(safeUrl("mailto:a@example.org?subject=Hi")).toBe("mailto:a@example.org?subject=Hi");
 });
 
 test("web links and links to pages are found; script links are not", async () => {

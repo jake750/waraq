@@ -2,6 +2,7 @@
 import { concatTransformationMatrix, drawObject, PDFDocument, popGraphicsState, pushGraphicsState, type PDFImage, type PDFPage } from "pdf-lib";
 import { jpegOrientation, orientMatrix, swapsSides } from "./exif";
 import type { PageOpts } from "./fromHtml";
+import { ConvertError } from "./errors";
 
 export type ImageInput = { bytes: Uint8Array; fmt: "png" | "jpg" };
 export type ImagesOpts = PageOpts & { fit: "page" | "image" };
@@ -16,9 +17,32 @@ function draw(page: PDFPage, img: PDFImage, o: number, x: number, y: number, w: 
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(...orientMatrix(o, x, y, w, h)), drawObject(name), popGraphicsState());
 }
 
+/**
+ * Largest picture taken, in pixels (about 160 megapixels, well past a 600 dpi A2 scan). A PNG of a
+ * few kilobytes can claim 50 000 × 50 000 pixels, and decoding it would take the app down.
+ */
+export const MAX_IMAGE_PIXELS = 160_000_000;
+
+/** Width × height from a PNG's IHDR or a JPEG's frame header, read before decoding; null when unreadable. */
+export function imagePixels(b: Uint8Array, fmt: "png" | "jpg"): number | null {
+  const u16 = (i: number) => (b[i]! << 8) | b[i + 1]!;
+  const u32 = (i: number) => (u16(i) * 65536 + u16(i + 2));
+  if (fmt === "png") return b.length >= 24 && b[12] === 0x49 && b[13] === 0x48 ? u32(16) * u32(20) : null;
+  let p = 2;
+  while (p + 9 <= b.length && b[p] === 0xff) {
+    const m = b[p + 1]!;
+    // SOF0–SOF15 carry the size (C4 = DHT, C8 = JPG, CC = DAC are not frames).
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return u16(p + 5) * u16(p + 7);
+    if (m === 0xd9 || m === 0xda) return null;
+    p += 2 + u16(p + 2);
+  }
+  return null;
+}
+
 export async function imagesToPdf(images: ImageInput[], opts: ImagesOpts, onImage?: (n: number) => void): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   for (const [i, img] of images.entries()) {
+    if ((imagePixels(img.bytes, img.fmt) ?? 0) > MAX_IMAGE_PIXELS) throw new ConvertError("too-large", `image ${i + 1}`);
     const embedded = img.fmt === "png" ? await pdf.embedPng(img.bytes) : await pdf.embedJpg(img.bytes);
     const o = img.fmt === "jpg" ? jpegOrientation(img.bytes) : 1;
     const [sw, sh] = swapsSides(o) ? [embedded.height, embedded.width] : [embedded.width, embedded.height];

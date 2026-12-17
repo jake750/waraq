@@ -123,6 +123,14 @@ export async function pickFiles(multiple = true): Promise<DocRef[]> {
   return keepAccess(list.map(toDocRef));
 }
 
+/**
+ * Android: private copies (kept so Recent can reopen a file after its grant ended) of files that are
+ * no longer in Recent are deleted. Called once at start, after any Undo of a removal has had its time.
+ */
+export function pruneCopies(recent: DocRef[], send = (uris: string[]) => invoke("android_prune_copies", { keep: uris })): Promise<unknown> {
+  return send(recent.flatMap((r) => (r.kind === "uri" ? [r.uri] : []))).catch(() => {});
+}
+
 /** Android: keep read access to picked files after a restart, so Recent can reopen them. */
 export function keepAccess(refs: DocRef[]): DocRef[] {
   for (const r of refs) if (r.kind === "uri") invoke("android_persist", { uri: r.uri }).catch(() => {});

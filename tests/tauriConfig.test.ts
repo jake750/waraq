@@ -22,3 +22,11 @@ test("the webview may open only web and mail links, and never write files", () =
   const names = caps.permissions.map((p: unknown) => (typeof p === "string" ? p : (p as { identifier: string }).identifier));
   expect(names.filter((n: string) => /^fs:.*(write|remove|rename|mkdir|create|default)/.test(n))).toEqual([]);
 });
+
+test("only Android reads files through the webview's fs plugin", () => {
+  const ids = (caps: { permissions: unknown[] }) => caps.permissions.map((p) => (typeof p === "string" ? p : (p as { identifier: string }).identifier));
+  expect(ids(read("capabilities/default.json")).filter((n: string) => n.startsWith("fs:"))).toEqual([]);
+  const android = read("capabilities/android.json");
+  expect(android.platforms).toEqual(["android"]);
+  expect(ids(android)).toEqual(["fs:allow-read-file"]);
+});

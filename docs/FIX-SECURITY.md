@@ -58,3 +58,53 @@ Tests sit next to the Rust code or mirror `src/` under `tests/`.
     `build-macos.yml` read-only (`.github/workflows/`).
 20. **Third-party actions that see the signing secrets ran from movable tags** (`tauri-action@v0`,
     `rust-toolchain@stable`, `rust-cache@v2`). Pinned to commit SHAs with the tag in a comment.
+
+## Batch 2
+
+1. **Outputs could be programs:** the webview chooses both the folder and the name of a new file, so a
+   `.exe`, `.bat`, `.lnk` or `.js` could be written into a folder such as Startup. Names ending in a
+   runnable extension are refused (`is_runnable_name`, `save_output` in `files.rs`, `office_convert`).
+2. **`reveal_output` and `list_pdfs` took relative paths,** read against the app's current folder. Both
+   need an absolute path now (`files.rs`).
+3. **The hidden Windows print window ran page scripts** and kept a message channel, host objects, dev
+   tools and menus. All off; the app's own readiness check (ExecuteScript) still runs (`lock_down`,
+   `print.rs`).
+4. **LibreOffice's Python runtime and OLE automation were available to documents.** Both off in the
+   private profile (`SAFE_SETTINGS`, `office.rs`).
+5. **Spreadsheets could be recalculated on load** (WEBSERVICE, links to other files). Pinned to "never"
+   for OOXML and ODF (`SAFE_SETTINGS`).
+6. **`android_share`/`android_view` passed any URI and type** with a read grant. Only `content://` URIs,
+   a plain MIME type, and never the APK type: share and "open with" can't start an install (`mobile.rs`).
+7. **`android_print` accepted raw paths,** which the plugin read with the app's own rights. `content://`
+   only, in Rust and in `WaraqPlugin.printPdf`.
+8. **`android_persist` copied whatever URI it got** into private storage, our own files and `file://`
+   included. Only other providers' content URIs get a private copy (`mobile.rs`).
+9. **Any app could send a made-up launcher shortcut** to the UI. Only `open`, `last` and `convert` pass
+   (`SHORTCUTS`, `mobile.rs`).
+10. **A password-protected file showed up in screenshots and the recent-apps preview** (which Android
+    saves to disk), as did its password while shown. `FLAG_SECURE` while such a file or its password
+    prompt is open (`useSecureScreen`, `src/ui/secureScreen.ts`; `secure` in `WaraqPlugin.kt`).
+11. **PDF image bombs:** a tiny stream can claim billions of pixels. pdf.js gets `maxImageSize`
+    (`MAX_IMAGE_PIXELS`, `src/pdf/openPdf.ts`).
+12. **Photo bombs in images → PDF:** a PNG of a few KB can claim 60 000 × 60 000 pixels. The size is read
+    from the PNG/JPEG header before decoding and refused past the limit (`imagePixels`,
+    `src/convert/imagesToPdf.ts`).
+13. **Shown passwords went to autocorrect, spell checkers and keyboard learning.** Password fields turn
+    those off (`PasswordPrompt.tsx`, protect and sign fields in `ToolsScreen.tsx`).
+14. **Not done here:** moving `fs:allow-read-file` to an Android-only capability was shipped at the same
+    time by another session (`capabilities/android.json`); this batch only adds the test that keeps it so
+    (`tests/tauriConfig.test.ts`).
+15. **Releases did not check for known holes in shipped dependencies.** The check job runs
+    `npm audit --omit=dev --audit-level=high` (`release.yml`).
+16. **Dependencies' install scripts ran next to the signing secrets.** Every `npm ci` uses
+    `--ignore-scripts` (no dependency needs one).
+17. **`mailto:` links with `attach=`** make some mail apps attach a local file. Such links are dropped
+    (`safeUrl`, `src/reader/links.ts`).
+18. **Private copies outlived Recent:** a file removed from Recent (or Recent cleared) kept its private
+    copy on the phone. At start, copies of files no longer in Recent are deleted (after Undo has had its
+    time) (`pruneCopies` in `src/files/docRef.ts` and `WaraqPlugin.kt`, `android_prune_copies`).
+19. **`office_convert` copied whatever path it got,** a folder, device or pipe included (a copy that can
+    hang or never end). Regular files only (`office.rs`).
+20. **A certificate or protect/unlock password shown in clear** appeared in screenshots and the
+    recent-apps preview. Those tool screens secure the window while the password is shown
+    (`useSecureScreen(show)`, `ToolsScreen.tsx`).
