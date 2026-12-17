@@ -281,8 +281,11 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
   }
 }
 
-/** Wraps the page's existing content in q/Q so our drawing starts from a clean graphics state. */
-function isolate(pdf: PDFDocument, page: PDFPage) {
+/**
+ * Wraps the page's existing content in q/Q so our drawing starts from a clean graphics state (a
+ * page that leaves its scale or colour changed at the end would otherwise move or tint what we add).
+ */
+export function isolate(pdf: PDFDocument, page: PDFPage) {
   const ctx = pdf.context;
   const raw = page.node.get(PDFName.of("Contents"));
   if (!raw) return; // an empty page: nothing to wrap
@@ -319,6 +322,22 @@ export async function outlineFonts(base: Fonts, pair: FontPair): Promise<Fonts> 
 }
 
 type Piece = { text: string; font: PDFFont; rtl: boolean; fk?: Fk };
+
+/** Characters drawn as their mirror image in right-to-left text (Unicode Bidi_Mirrored, the common ones). */
+const MIRROR: Record<string, string> = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<", "«": "»", "»": "«", "‹": "›", "›": "‹" };
+/** Whether the shaper (fontkit) lays `text` out right to left: it does when its first script is Arabic or Hebrew. */
+const shapedRtl = (text: string) => /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/u.test(text);
+
+/**
+ * `text` (one piece, logical order) as it must be handed to the shaper so its glyphs come out in
+ * visual order: mirrored brackets when right to left, and reversed when the shaper wouldn't turn
+ * it itself (brackets and punctuation in Arabic, which the Latin font draws; Arabic-Indic digits,
+ * which read left to right though the shaper takes them for Arabic).
+ */
+export function shaperText(text: string, rtl: boolean): string {
+  const t = rtl ? Array.from(text, (c) => MIRROR[c] ?? c).join("") : text;
+  return shapedRtl(t) === rtl ? t : [...t].reverse().join("");
+}
 
 const pieceWidth = (p: Piece, text: string, size: number) =>
   p.fk ? (p.fk.layout(text).advanceWidth * size) / p.fk.unitsPerEm : p.font.widthOfTextAtSize(text, size);
@@ -434,6 +453,7 @@ export function drawTextBox(page: PDFPage, m: Extract<Mark, { kind: "text" }>, f
       const draw = (text: string, p: Piece) => {
         const [x, y] = at(lx, ly);
         if (!text.trim()) return;
+        text = shaperText(text, p.rtl);
         if (m.invisible) {
           page.drawText(text, { x, y, size: m.size, font: p.font, opacity: 0, rotate });
           return;
@@ -541,8 +561,9 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       const img = m.fmt === "png" ? await pdf.embedPng(m.bytes) : await pdf.embedJpg(m.bytes);
       resources.XObject = { Im0: img.ref };
     }
+    // Compressed: a page of pen strokes is thousands of numbers.
     const form = ctx.register(
-      ctx.stream(ap.content, { Type: "XObject", Subtype: "Form", BBox: ap.bbox, Resources: ctx.obj(resources as never) }),
+      ctx.flateStream(ap.content, { Type: "XObject", Subtype: "Form", BBox: ap.bbox, Resources: ctx.obj(resources as never) }),
     );
     if (m.kind === "image" && m.behind) {
       // Under the page's own words: drawn before the page's content.
@@ -565,9 +586,12 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       Type: "Annot",
       Subtype: subtype,
       Rect: ap.bbox,
-      F: 4,
+      // A note's icon is printed, and stays upright and the same size however the page is turned or
+      // zoomed (no zoom 8, no rotate 16), as Acrobat writes its own.
+      F: subtype === "Text" || subtype === "FileAttachment" ? 28 : 4,
       NM: PDFString.of(m.id),
-      M: PDFString.fromDate(new Date()),
+      M: PDFString.fromDate(new Date(m.date ?? Date.now())),
+      ...(m.author ? { T: PDFHexString.fromText(m.author) } : {}),
       ...("color" in m ? { C: [...m.color] } : {}),
       ...("color" in m && opts.colorNames?.[hexOf(m.color)] ? { Subj: PDFHexString.fromText(opts.colorNames[hexOf(m.color)]) } : {}),
       AP: { N: form },
@@ -595,7 +619,7 @@ export async function writeMarks(input: Uint8Array, marks: Mark[], fonts: Editor
       const thread = (extra: Record<string, unknown>) =>
         page.node.addAnnot(ctx.register(ctx.obj({ Type: "Annot", Subtype: "Text", Rect: ap.bbox, IRT: ref, NM: PDFString.of(newId()), Name: "Comment", Open: false, ...extra } as never)));
       for (const r of m.replies ?? [])
-        thread({ F: 4, RT: "R", Contents: PDFHexString.fromText(r.text), ...(r.date ? { M: PDFString.fromDate(new Date(r.date)) } : {}) });
+        thread({ F: 4, RT: "R", Contents: PDFHexString.fromText(r.text), ...(r.date ? { M: PDFString.fromDate(new Date(r.date)) } : {}), ...(r.author ? { T: PDFHexString.fromText(r.author) } : {}) });
       // Hidden (2), printed (4), no zoom (8), no rotate (16): a state carries no icon of its own.
       if (m.status) thread({ F: 30, StateModel: PDFString.of("Review"), State: PDFString.of(STATE_NAMES[m.status]), Contents: PDFHexString.fromText(STATE_NAMES[m.status]) });
     }

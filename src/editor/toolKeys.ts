@@ -30,3 +30,16 @@ export function toolForKey(code: string, mods: { ctrl: boolean; meta: boolean; a
 
 /** A tool's tooltip: its name, and its key when it has one ("Pen (P)"). */
 export const toolTitle = (label: string, tool: Tool): string => (TOOL_KEYS[tool] ? `${label} (${TOOL_KEYS[tool]})` : label);
+
+/**
+ * The letter or bracket a Ctrl/⌘ shortcut stands for, lower case: the key typed on a Latin layout,
+ * or else the key's place (an Arabic layout types "ئ" on Z and "د" on ], so Ctrl+Z read by
+ * `key` alone would do nothing).
+ */
+export function shortcutKey(e: { key: string; code: string }): string {
+  if (/^[a-z[\]]$/i.test(e.key)) return e.key.toLowerCase();
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3).toLowerCase();
+  if (e.code === "BracketLeft") return "[";
+  if (e.code === "BracketRight") return "]";
+  return e.key.toLowerCase();
+}

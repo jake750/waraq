@@ -60,6 +60,32 @@ function unpresent(c: string): string {
   return PRESENTATION.test(c) ? c.normalize("NFKC").replace(/^ (?=\p{Mn})/u, "") : c;
 }
 
+const LTR_UNIT = /^[\p{L}\p{Nd}]/u;
+const NUMBER_SEP = /^[.,:/،٫٬]$/;
+
+/**
+ * An RTL item's units (logical order, as pdf.js gives them) back in drawing order. pdf.js reversed
+ * the item but kept runs that read left to right (numbers, Latin words) in their order, so those
+ * are turned once more: "رقم ١٢٣" was drawn with its digits as "١٢٣", not "٣٢١".
+ */
+export function drawingOrder(units: string[]): string[] {
+  units.reverse();
+  const ltr = (i: number) => RTL_CHAR.test(units[i]?.[0] ?? "") ? /^\p{Nd}/u.test(units[i]) : LTR_UNIT.test(units[i] ?? "");
+  const digit = (i: number) => /^\p{Nd}/u.test(units[i] ?? "");
+  for (let i = 0; i < units.length; ) {
+    if (!ltr(i)) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    // A run goes on through a separator inside a number (1.5, 10:30) or a space between Latin words.
+    while (j < units.length && (ltr(j) || (ltr(j + 1) && ((NUMBER_SEP.test(units[j]) && digit(j - 1) && digit(j + 1)) || (units[j] === " " && !digit(j - 1) && !digit(j + 1)))))) j++;
+    units.splice(i, j - i, ...units.slice(i, j).reverse());
+    i = j;
+  }
+  return units;
+}
+
 function explode(items: GlyphItem[]): Glyph[] {
   const out: Glyph[] = [];
   for (const it of items) {
@@ -75,7 +101,7 @@ function explode(items: GlyphItem[]): Glyph[] {
       else units.push(ch);
     }
     // pdf.js reversed RTL items into logical order; turn them back into drawing order.
-    if (it.dir === "rtl") units.reverse();
+    if (it.dir === "rtl") drawingOrder(units);
     const [a, b, c, d, x, y] = it.transform;
     const size = Math.hypot(c, d) || Math.hypot(a, b) || it.height || 10;
     const step = units.length ? it.width / units.length : 0;
@@ -213,8 +239,11 @@ function logical(clusters: Cluster[]): Cluster[] {
     }
     seq = out;
   }
-  return seq.map((e) => e.c);
+  // L4: a bracket in right-to-left text is drawn as its mirror image; read it as the one it stands for.
+  return seq.map((e) => (e.lv % 2 && BIDI_MIRROR[e.c.text] ? { ...e.c, text: BIDI_MIRROR[e.c.text] } : e.c));
 }
+
+const BIDI_MIRROR: Record<string, string> = { "(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<", "«": "»", "»": "«", "‹": "›", "›": "‹" };
 
 /** Where a character sits on the page, in PDF user space (y up). */
 export type Box = { x: number; y: number; w: number; h: number };

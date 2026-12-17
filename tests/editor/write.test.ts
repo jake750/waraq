@@ -22,6 +22,8 @@ const subtypes = async (b: Uint8Array) => {
 };
 
 const base = { page: 0, color: [1, 0.85, 0.2] as [number, number, number] };
+/** An appearance stream's content, uncompressed. */
+const apText = (s: PDFRawStream) => new TextDecoder().decode(decodePDFRawStream(s).decode());
 const all: Mark[] = [
   { ...base, id: "h", kind: "highlight", rects: [{ x: 50, y: 700, w: 100, h: 14 }], text: "x" },
   { ...base, id: "u", kind: "underline", rects: [{ x: 50, y: 680, w: 100, h: 14 }] },
@@ -91,7 +93,7 @@ test("a sideways-stored phone photo is drawn turned upright into its box", async
   const page = (await PDFDocument.load(out)).getPage(0);
   const annot = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray)!.lookup(0, PDFDict);
   const ap = annot.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N")) as PDFRawStream;
-  expect(new TextDecoder().decode(ap.getContents())).toContain("0 -40 60 0 300 340 cm");
+  expect(apText(ap)).toContain("0 -40 60 0 300 340 cm");
 });
 
 test("pen strokes are saved as the same smooth curve the editor shows", async () => {
@@ -100,7 +102,7 @@ test("pen strokes are saved as the same smooth curve the editor shows", async ()
   const page = (await PDFDocument.load(out)).getPage(0);
   const annot = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray)!.lookup(0, PDFDict);
   const ap = annot.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N")) as PDFRawStream;
-  const content = new TextDecoder().decode(ap.getContents());
+  const content = apText(ap);
   expect(content).toMatch(/^.*10 10 m .* c .* 130 70 c S/);
   expect(content).not.toMatch(/ l S/);
 });
@@ -111,7 +113,7 @@ test("fill, dashes and opacity reach the appearance and the annotation", async (
   const page = (await PDFDocument.load(out)).getPage(0);
   const annot = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray)!.lookup(0, PDFDict);
   const ap = annot.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N")) as PDFRawStream;
-  const content = new TextDecoder().decode(ap.getContents());
+  const content = apText(ap);
   expect(content).toMatch(/^q \/GSF gs .* re f Q \/GS0 gs \[6 4\] 0 d .* re S$/);
   const s = annot.toString();
   expect(s).toMatch(/\/IC \[/);
@@ -191,4 +193,27 @@ test("a thin or thick text markup keeps its size in the file and reads back with
   const out = await writeMarks(await blank(), [thin], fonts, { flatten: false });
   const back = (await importAnnots(out)).marks;
   expect(back.map((m) => (m as { weight?: number }).weight)).toEqual([1.5]);
+});
+
+test("brackets in arabic are drawn mirrored and arabic-indic digits left to right", async () => {
+  const out = await writeMarks(await blank(), [text("قال (مرحبا) لي"), { ...text("رقم ١٢٣ هنا"), at: [50, 700] }], fonts, { flatten: false });
+  const doc = await openPdf(out);
+  const items = ((await (await doc.getPage(1)).getTextContent()).items as { str: string; transform: number[] }[]).filter((i) => i.str.trim());
+  const xOf = (s: string) => items.find((i) => i.str === s)!.transform[4];
+  // On the page, from the left: "لي", "(", "مرحبا", ")", "قال" — the opening bracket (right) faces left.
+  expect(xOf("(")).toBeLessThan(xOf(")"));
+  expect(items.some((i) => i.str.includes("١٢٣"))).toBe(true);
+  expect(await pageText(doc, 0)).toBe("قال (مرحبا) لي\nرقم ١٢٣ هنا");
+});
+
+test("a note's icon stays upright and unzoomed like Acrobat's; appearances are compressed", async () => {
+  const out = await writeMarks(await blank(90), all, fonts, { flatten: false });
+  const page = (await PDFDocument.load(out)).getPage(0);
+  const annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray)!;
+  const dicts = annots.asArray().map((r) => page.doc.context.lookup(r) as PDFDict);
+  const flags = (sub: string) => String(dicts.find((d) => String(d.get(PDFName.of("Subtype"))) === `/${sub}`)!.get(PDFName.of("F")));
+  expect(flags("Text")).toBe("28");
+  expect(flags("Ink")).toBe("4");
+  const ap = dicts.find((d) => String(d.get(PDFName.of("Subtype"))) === "/Ink")!.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N")) as PDFRawStream;
+  expect(String(ap.dict.get(PDFName.of("Filter")))).toBe("/FlateDecode");
 });

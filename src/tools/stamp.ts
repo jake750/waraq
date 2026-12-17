@@ -1,7 +1,9 @@
 // Small whole-document edits: page numbers on every page, and stripping identifying metadata.
 
-import { PDFDict, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
+import { PDFDict, PDFName, PDFString, StandardFonts, degrees, rgb } from "pdf-lib";
 import { loadPdf } from "./pages";
+import { displayedToUser } from "./watermark";
+import { isolate } from "../editor/write";
 
 export type NumberPos = "center" | "outer";
 /**
@@ -54,7 +56,10 @@ export function labelRanges(count: number, o: NumberOpts): [number, { S?: "r" | 
   return out;
 }
 
-/** Adds page numbers at the bottom of each page (centred, or on the outer edge: right on odd pages, left on even). */
+/**
+ * Adds page numbers at the bottom of each page as it is shown (centred, or on the outer edge: right
+ * on odd pages, left on even), upright on a page turned by its /Rotate.
+ */
 export async function numberPages(bytes: Uint8Array, o: NumberOpts): Promise<Uint8Array> {
   const doc = await loadPdf(bytes);
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -64,12 +69,16 @@ export async function numberPages(bytes: Uint8Array, o: NumberOpts): Promise<Uin
     const label = pageLabel(i, pages.length, o);
     if (!label) return;
     const box = page.getCropBox();
+    const rot = page.getRotation().angle;
+    const [W, H] = rot % 180 ? [box.height, box.width] : [box.width, box.height];
     const w = font.widthOfTextAtSize(label, size);
-    const margin = Math.max(18, Math.min(36, box.height * 0.04));
+    const margin = Math.max(18, Math.min(36, H * 0.04));
     const odd = (i + 1) % 2 === 1;
-    const x =
-      o.pos === "center" ? box.x + (box.width - w) / 2 : odd ? box.x + box.width - margin - w : box.x + margin;
-    page.drawText(label, { x, y: box.y + margin * 0.75, size, font, color: rgb(0.25, 0.25, 0.28) });
+    // Where the label starts on the page as shown (from its top-left), then in the page's own space.
+    const dx = o.pos === "center" ? (W - w) / 2 : odd ? W - margin - w : margin;
+    const [x, y] = displayedToUser(box, rot, dx, H - margin * 0.75);
+    isolate(doc, page);
+    page.drawText(label, { x, y, size, font, color: rgb(0.25, 0.25, 0.28), rotate: degrees(rot) });
   });
   // Readers then show the same numbers (front pages as i, ii) in their page box.
   if (o.roman || o.skipFirst || o.start !== 1 || o.prefix) {

@@ -12,7 +12,8 @@ const blank = async () => {
   pdf.addPage([600, 800]);
   return pdf.save();
 };
-const strip = (m: Mark) => ({ ...m, id: "" });
+// Read back, a mark also has the date it was saved (its /M).
+const strip = (m: Mark) => ({ ...m, id: "", date: undefined });
 const annotCount = async (b: Uint8Array) => {
   const a = (await PDFDocument.load(b)).getPage(0).node.lookup(PDFName.of("Annots"));
   return a instanceof PDFArray ? a.size() : 0;
@@ -201,4 +202,23 @@ it("writes a colour's meaning as the comment's subject", async () => {
   const page = (await PDFDocument.load(out)).getPage(0);
   const d = page.doc.context.lookup((page.node.lookup(PDFName.of("Annots")) as PDFArray).get(0)) as import("pdf-lib").PDFDict;
   expect((d.lookup(PDFName.of("Subj")) as import("pdf-lib").PDFHexString).decodeText()).toBe("حوار");
+});
+
+test("who wrote a comment and each reply (/T) survives opening and saving again", async () => {
+  const note: Mark = { id: "n", page: 0, kind: "note", at: [100, 700], text: "راجع هذا", color: [1, 0.8, 0], author: "سارة", replies: [{ text: "تم", author: "Omar" }] };
+  const mark: Mark = { id: "h", page: 0, kind: "highlight", rects: [{ x: 50, y: 600, w: 100, h: 14 }], color: [1, 0.85, 0.2], author: "Lina" };
+  const { marks: back } = await importAnnots(await writeMarks(await blank(), [note, mark], fonts, { flatten: false }));
+  expect(back.find((m) => m.kind === "note")).toMatchObject({ author: "سارة", replies: [{ text: "تم", author: "Omar" }] });
+  expect(back.find((m) => m.kind === "highlight")).toMatchObject({ author: "Lina" });
+});
+
+test("a comment keeps the date it came with until it is changed", async () => {
+  const { historyReduce, emptyHistory } = await import("../../src/editor/history");
+  const old = Date.UTC(2025, 2, 4, 10, 0);
+  const note: Mark = { id: "n", page: 0, kind: "note", at: [100, 700], text: "قديم", color: [1, 0.8, 0], date: old };
+  const { marks: back } = await importAnnots(await writeMarks(await blank(), [note], fonts, { flatten: false }));
+  expect(back[0].date).toBe(old);
+  // Changed here: the date goes, and the next save writes the time of saving.
+  const h = historyReduce(historyReduce(emptyHistory, { type: "reset", marks: back }), { type: "update", id: back[0].id, patch: { text: "جديد" } });
+  expect(h.present[0].date).toBeUndefined();
 });

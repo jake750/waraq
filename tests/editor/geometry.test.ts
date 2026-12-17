@@ -1,4 +1,4 @@
-import { charIndexAt, selectText, moveMark, fitBox, resizeBox, simplify, smoothCurve, svgStroke, scalePaths, hasText, markBounds, spanRect, duplicateMark, resizeTextBox, snapBox, constrainAngle, squareCorner, erases, marksIn, markArea } from "../../src/editor/geometry";
+import { screenToUser, charIndexAt, selectText, moveMark, fitBox, resizeBox, simplify, smoothCurve, svgStroke, scalePaths, hasText, markBounds, spanRect, duplicateMark, resizeTextBox, snapBox, constrainAngle, squareCorner, erases, marksIn, markArea } from "../../src/editor/geometry";
 import type { PageLayout } from "../../src/text/search";
 import type { Mark, Pt } from "../../src/editor/marks";
 
@@ -205,4 +205,14 @@ test("form marks: a tick is two strokes, a cross two crossing lines, a dot one r
   const w = (s: number) => Math.abs(fillMark("cross", [0, 0], s).paths[0][1][0] - fillMark("cross", [0, 0], s).paths[0][0][0]);
   expect(w(6)).toBeGreaterThan(w(3));
   expect(w(3)).toBeGreaterThan(w(1.5));
+});
+
+test("arrow keys move a mark the way they point on a turned page", () => {
+  // [right, up] on screen, in the page's own space (/Rotate turns the page clockwise for showing).
+  const want: Record<number, [number[], number[]]> = { 0: [[1, 0], [0, 1]], 90: [[0, 1], [-1, 0]], 180: [[-1, 0], [0, -1]], 270: [[0, -1], [1, 0]] };
+  for (const [rot, [right, up]] of Object.entries(want)) {
+    expect(screenToUser(1, 0, Number(rot)).map((v) => v + 0)).toEqual(right);
+    expect(screenToUser(0, 1, Number(rot)).map((v) => v + 0)).toEqual(up);
+  }
+  expect(screenToUser(3, -2, -90)).toEqual(screenToUser(3, -2, 270));
 });

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
-import { PDFDocument, PDFName, PDFString } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, degrees } from "pdf-lib";
 import { listFields, fillFields } from "../../src/editor/forms";
 import type { EditorFonts } from "../../src/editor/write";
 import { openPdf } from "../../src/pdf/openPdf";
@@ -111,4 +111,61 @@ test("emptying a form leaves read-only and calculated fields alone", async () =>
   expect(
     clearedValues([f("a", "text"), f("b", "check"), f("c", "list"), f("d", "radio"), f("e", "text", { readOnly: true }), f("g", "text", { calc: { op: "sum", of: ["a"] } })] as never),
   ).toEqual({ a: "", b: false, c: [], d: "" });
+});
+
+/** The normal appearance content of a field's first widget in `bytes`. */
+async function apOf(bytes: Uint8Array, name: string): Promise<string> {
+  const { PDFRawStream, decodePDFRawStream } = await import("pdf-lib");
+  const doc = await PDFDocument.load(bytes);
+  const w = doc.getForm().getField(name).acroField.getWidgets()[0];
+  const ap = doc.context.lookup(w.getNormalAppearance() as never);
+  return ap instanceof PDFRawStream ? new TextDecoder("latin1").decode(ap.dict.get(PDFName.of("Filter")) ? decodePDFRawStream(ap).decode() : ap.contents) : "";
+}
+
+async function special(): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([600, 800]);
+  const f = pdf.getForm();
+  const id = f.createTextField("id");
+  id.setMaxLength(6);
+  id.enableCombing();
+  id.addToPage(page, { x: 50, y: 700, width: 120, height: 24 });
+  const blue = f.createTextField("blue");
+  blue.addToPage(page, { x: 50, y: 650, width: 200, height: 24 });
+  blue.acroField.setDefaultAppearance("/Helv 10 Tf 0 0 1 rg");
+  const auto = f.createTextField("auto");
+  auto.addToPage(page, { x: 50, y: 600, width: 60, height: 20 });
+  auto.acroField.setDefaultAppearance("/Helv 0 Tf 0 g");
+  const list = f.createOptionList("list");
+  list.addOptions(["Red", "Green", "Blue"]);
+  list.addToPage(page, { x: 50, y: 500, width: 120, height: 60 });
+  const turned = f.createTextField("turned");
+  turned.addToPage(page, { x: 300, y: 500, width: 24, height: 150, rotate: degrees(90) });
+  return pdf.save();
+}
+
+test("other readers see filled fields drawn the way the form asks", async () => {
+  const out = await fillFields(await special(), { id: "123", blue: "Hello", auto: "A rather long value for a small box", list: ["Green"], turned: "Up" }, fonts, { flatten: false });
+  // Comb: one character in each of the six cells (20pt wide), centred.
+  const xs = [...(await apOf(out, "id")).matchAll(/1 0 0 1 ([\d.]+) [\d.]+ Tm/g)].map((m) => Number(m[1]));
+  expect(xs).toHaveLength(3);
+  expect(xs.map((x) => Math.floor(x / 20))).toEqual([0, 1, 2]);
+  // The field's own colour.
+  expect(await apOf(out, "blue")).toMatch(/BT 0 0 1 rg/);
+  // "Auto" size: the long value shrinks under 12pt to fit 56pt.
+  const size = Number(/\/F\w+ ([\d.]+) Tf/.exec(await apOf(out, "auto"))![1]);
+  expect(size).toBeLessThan(7);
+  // A list box shows its new choice on a band.
+  expect(await apOf(out, "list")).toMatch(/0\.6 0\.75 0\.85 rg .* re f/);
+  // A widget turned a quarter turn is drawn turned.
+  expect(await apOf(out, "turned")).toMatch(/q 0 1 -1 0 [\d.]+ 0 cm/);
+});
+
+test("default appearance colours: rgb, grey, cmyk", async () => {
+  const { daColor } = await import("../../src/editor/forms");
+  expect(daColor("/Helv 12 Tf 0 0 1 rg")).toEqual([0, 0, 1]);
+  expect(daColor("0.5 g /Helv 0 Tf")).toEqual([0.5, 0.5, 0.5]);
+  expect(daColor("/F1 9 Tf 0 0 0 1 k")).toEqual([0, 0, 0]);
+  expect(daColor("/F1 9 Tf 1 0 0 0 k")).toEqual([0, 1, 1]);
+  expect(daColor("")).toEqual([0, 0, 0]);
 });

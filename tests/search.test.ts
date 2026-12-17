@@ -214,3 +214,12 @@ test("a fold cache gives the same hits and keeps one way of folding", () => {
   expect(findMatches(pages, "ISTANBUL", { loose: false, caseSensitive: true }, cache)).toEqual([{ page: 1, start: 16, end: 24 }]);
   expect(cache.size).toBe(1);
 });
+
+test("digits and latin words inside one pdf.js rtl item keep the order they were drawn in", () => {
+  expect(buildPageText([item("رقم ١٢٣ هنا", 0, 110, 700, "rtl")])).toBe("رقم ١٢٣ هنا");
+  expect(buildPageText([item("السعر 10.5 دينار", 0, 160, 700, "rtl")])).toBe("السعر 10.5 دينار");
+  expect(buildPageText([item("افتح ملف PDF file الآن", 0, 220, 700, "rtl")])).toBe("افتح ملف PDF file الآن");
+});
+
+test("brackets in arabic, drawn mirrored, read as the ones they stand for", () =>
+  expect(buildPageText([item("يل", 0, 20), item(" ", 20, 5), item("(", 25, 5), item("ابحرم", 30, 50), item(")", 80, 5), item(" لاق", 85, 40)])).toBe("قال (مرحبا) لي"));

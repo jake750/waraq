@@ -145,6 +145,7 @@ test("the marks list copies as lines", async () => {
   const t = dict.en;
   const note = { id: "a", page: 2, kind: "note" as const, at: [0, 0] as [number, number], text: "check  the total", color: [1, 1, 0] as [number, number, number] };
   expect(marksText(t, [note] as never)).toBe(`${t.edPage(3)} · ${t.edKinds.note} · check the total`);
+  expect(marksText(t, [{ ...note, author: "Sara" }] as never)).toBe(`${t.edPage(3)} · ${t.edKinds.note} · Sara · check the total`);
 });
 
 test("markExcerpt quotes a markup's words before its comment or replacement", async () => {

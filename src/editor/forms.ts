@@ -18,12 +18,15 @@ import {
   PDFRef,
   PDFTextField,
   type PDFField,
+  type PDFFont,
   type PDFWidgetAnnotation,
 } from "pdf-lib";
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl } from "./bidi";
-import { embedFonts, lineLayout, wrap, type EditorFonts, type Fonts } from "./write";
+import { embedFonts, lineLayout, shaperText, wrap, type EditorFonts, type Fonts } from "./write";
 import { parseCalc, parseFormat, type Calc, type NumberFormat } from "./calc";
+import { rgbOfArray } from "./annots";
+import type { Rgb } from "./marks";
 
 export type FieldKind = "text" | "check" | "radio" | "dropdown" | "list";
 export type FieldValue = string | boolean | string[];
@@ -137,39 +140,126 @@ export async function listFields(bytes: Uint8Array, parsed?: PDFDocument): Promi
 
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString();
 
+/** How a field's text is set: its default appearance's size (0 = fit the box) and colour, comb cells, the widget's turn. */
+type TextLook = { multiline: boolean; align: 0 | 1 | 2; size: number; color?: Rgb; comb?: number; rotate?: number };
+
+/**
+ * The widget's turn (/MK /R) as a matrix put before the content, and the box the content is laid
+ * out in (width and height swapped for a quarter turn), as other readers draw a turned field.
+ */
+function turned(w: number, h: number, rotate = 0): { cm: string; w: number; h: number } {
+  const r = ((Math.round(rotate / 90) * 90) % 360 + 360) % 360;
+  if (r === 90) return { cm: `0 1 -1 0 ${fmt(w)} 0 cm `, w: h, h: w };
+  if (r === 180) return { cm: `-1 0 0 -1 ${fmt(w)} ${fmt(h)} cm `, w, h };
+  if (r === 270) return { cm: `0 -1 1 0 0 ${fmt(h)} cm `, w: h, h: w };
+  return { cm: "", w, h };
+}
+
+/** The colour of a default appearance string ("0 0 1 rg", "0.5 g", "0 0 0 1 k"), black when it has none. */
+export function daColor(da: string): Rgb {
+  const n = "([-\\d.]+)";
+  const rg = new RegExp(`${n}\\s+${n}\\s+${n}\\s+rg(?:\\s|$)`).exec(da);
+  if (rg) return [Number(rg[1]), Number(rg[2]), Number(rg[3])];
+  const k = new RegExp(`${n}\\s+${n}\\s+${n}\\s+${n}\\s+k(?:\\s|$)`).exec(da);
+  if (k) return rgbOfArray([Number(k[1]), Number(k[2]), Number(k[3]), Number(k[4])])!;
+  const g = new RegExp(`${n}\\s+g(?:\\s|$)`).exec(da);
+  return g ? [Number(g[1]), Number(g[1]), Number(g[1])] : [0, 0, 0];
+}
+
+const colorOps = (c: Rgb | undefined) => (c ? `${c.map(fmt).join(" ")} rg` : "0 g");
+
 /** A /Tx appearance stream for `text` inside a w×h widget. */
-function textAppearance(pdf: PDFDocument, fonts: Fonts, text: string, w: number, h: number, o: { multiline: boolean; align: 0 | 1 | 2; size: number }): PDFRef {
+function textAppearance(pdf: PDFDocument, fonts: Fonts, text: string, bw: number, bh: number, o: TextLook): PDFRef {
+  const { cm, w, h } = turned(bw, bh, o.rotate);
   const pad = 2;
   const inner = w - pad * 2;
   // A DA size of 0 means "auto"; some writers (pdf-lib among them) store a size fitted to the
   // widget height, which is far too big for wrapped text, so cap it to what fits.
   const fit = o.multiline ? 16 : Math.max(6, h * 0.7);
-  const size = Math.min(o.size || (o.multiline ? 11 : Math.min(12, h * 0.62)), fit);
-  const lh = size * 1.3;
+  let size = Math.min(o.size || (o.multiline ? 11 : Math.min(12, h * 0.62)), fit);
   const keys = new Map([
     [fonts.arabic, "FAr"],
     [fonts.latin, "FLa"],
   ]);
   const ops: string[] = [];
-  const paras = o.multiline ? text.split("\n") : [text.replace(/\n/g, " ")];
-  let row = 0;
-  for (const para of paras) {
-    const rtl = paragraphRtl(para);
-    const lines = o.multiline ? wrap(para, inner, size, fonts, rtl) : [para];
-    for (const line of lines) {
-      const { ps, widths, width } = lineLayout(line, rtl, size, fonts);
-      const start = o.align === 1 ? (inner - width) / 2 : o.align === 2 || (o.align === 0 && rtl) ? inner - width : 0;
-      let x = pad + (o.multiline ? Math.max(0, start) : start);
-      const y = o.multiline ? h - pad - size - row * lh : (h - size) / 2 + size * 0.22;
-      ps.forEach((p, i) => {
-        ops.push(`/${keys.get(p.font)} ${fmt(size)} Tf 1 0 0 1 ${fmt(x)} ${fmt(y)} Tm ${p.font.encodeText(p.text).toString()} Tj`);
-        x += widths[i];
-      });
-      row++;
+  const show = (p: { font: PDFFont; text: string; rtl: boolean }, x: number, y: number) =>
+    ops.push(`/${keys.get(p.font)} ${fmt(size)} Tf 1 0 0 1 ${fmt(x)} ${fmt(y)} Tm ${p.font.encodeText(shaperText(p.text, p.rtl)).toString()} Tj`);
+  const oneLine = text.replace(/\n/g, " ");
+  if (o.comb && !o.multiline) {
+    // A comb field: one character in the middle of each of its cells, from the left.
+    const cell = w / o.comb;
+    size = Math.min(size, cell * 1.2);
+    const y = (h - size) / 2 + size * 0.22;
+    [...oneLine].slice(0, o.comb).forEach((ch, i) => {
+      const { ps, width } = lineLayout(ch, false, size, fonts);
+      if (ps[0]) show(ps[0], i * cell + (cell - width) / 2, y);
+    });
+  } else {
+    // A one-line field sized "auto" shrinks its text until it fits the width.
+    if (!o.multiline && !o.size) {
+      const width = lineLayout(oneLine, paragraphRtl(oneLine), size, fonts).width;
+      if (width > inner) size = Math.max(4, (size * inner) / width);
+    }
+    const lh = size * 1.3;
+    const paras = o.multiline ? text.split("\n") : [oneLine];
+    let row = 0;
+    for (const para of paras) {
+      const rtl = paragraphRtl(para);
+      const lines = o.multiline ? wrap(para, inner, size, fonts, rtl) : [para];
+      for (const line of lines) {
+        const { ps, widths, width } = lineLayout(line, rtl, size, fonts);
+        const start = o.align === 1 ? (inner - width) / 2 : o.align === 2 || (o.align === 0 && rtl) ? inner - width : 0;
+        let x = pad + (o.multiline ? Math.max(0, start) : start);
+        const y = o.multiline ? h - pad - size - row * lh : (h - size) / 2 + size * 0.22;
+        ps.forEach((p, i) => {
+          show(p, x, y);
+          x += widths[i];
+        });
+        row++;
+      }
     }
   }
-  const content = `/Tx BMC q ${pad} ${pad} ${fmt(w - pad * 2)} ${fmt(h - pad * 2)} re W n BT 0 g ${ops.join(" ")} ET Q EMC`;
-  const stream = pdf.context.stream(content, {
+  const content = `/Tx BMC q ${cm}${pad} ${pad} ${fmt(w - pad * 2)} ${fmt(h - pad * 2)} re W n BT ${colorOps(o.color)} ${ops.join(" ")} ET Q EMC`;
+  return formStream(pdf, fonts, content, bw, bh);
+}
+
+/**
+ * A list box's appearance: its options a row each, the chosen ones on a blue band, scrolled so the
+ * first chosen one shows (pdf-lib leaves a list's old picture when its choice changes).
+ */
+function listAppearance(pdf: PDFDocument, fonts: Fonts, options: string[], chosen: string[], bw: number, bh: number, o: TextLook): PDFRef {
+  const { cm, w, h } = turned(bw, bh, o.rotate);
+  const pad = 2;
+  const size = Math.min(o.size || 11, 16);
+  const lh = size * 1.3;
+  const rows = Math.max(1, Math.floor((h - pad * 2) / lh));
+  const first = options.findIndex((s) => chosen.includes(s));
+  const top = first < rows ? 0 : Math.min(first, Math.max(0, options.length - rows));
+  const keys = new Map([
+    [fonts.arabic, "FAr"],
+    [fonts.latin, "FLa"],
+  ]);
+  const bands: string[] = [];
+  const ops: string[] = [];
+  options.slice(top, top + rows + 1).forEach((opt, i) => {
+    const yTop = h - pad - i * lh;
+    if (chosen.includes(opt)) bands.push(`${fmt(pad)} ${fmt(yTop - lh)} ${fmt(w - pad * 2)} ${fmt(lh)} re`);
+    const rtl = paragraphRtl(opt);
+    const { ps, widths, width } = lineLayout(opt, rtl, size, fonts);
+    let x = pad + 1 + (rtl ? Math.max(0, w - pad * 2 - 2 - width) : 0);
+    const y = yTop - lh + (lh - size) / 2 + size * 0.22;
+    ps.forEach((p, k) => {
+      ops.push(`/${keys.get(p.font)} ${fmt(size)} Tf 1 0 0 1 ${fmt(x)} ${fmt(y)} Tm ${p.font.encodeText(shaperText(p.text, p.rtl)).toString()} Tj`);
+      x += widths[k];
+    });
+  });
+  const band = bands.length ? `0.6 0.75 0.85 rg ${bands.join(" ")} f ` : "";
+  const content = `/Tx BMC q ${cm}${pad} ${pad} ${fmt(w - pad * 2)} ${fmt(h - pad * 2)} re W n ${band}BT ${colorOps(o.color)} ${ops.join(" ")} ET Q EMC`;
+  return formStream(pdf, fonts, content, bw, bh);
+}
+
+function formStream(pdf: PDFDocument, fonts: Fonts, content: string, w: number, h: number): PDFRef {
+  const stream = pdf.context.flateStream(content, {
     Type: "XObject",
     Subtype: "Form",
     BBox: [0, 0, w, h],
@@ -178,18 +268,34 @@ function textAppearance(pdf: PDFDocument, fonts: Fonts, text: string, w: number,
   return pdf.context.register(stream);
 }
 
-function daSize(f: PDFTextField | PDFDropdown): number {
-  const m = /(\d+(?:\.\d+)?)\s+Tf/.exec(f.acroField.getDefaultAppearance() ?? "");
-  return m ? Number(m[1]) : 0;
+/** A widget's look from its default appearance (its own, or its field's) and its turn. */
+function lookOf(f: PDFTextField | PDFDropdown | PDFOptionList, w: PDFWidgetAnnotation): Pick<TextLook, "size" | "color" | "rotate"> {
+  let da = "";
+  try {
+    da = w.getDefaultAppearance() ?? f.acroField.getDefaultAppearance() ?? "";
+  } catch {
+    // a malformed DA: the defaults below
+  }
+  const m = /(\d+(?:\.\d+)?)\s+Tf/.exec(da);
+  return { size: m ? Number(m[1]) : 0, color: daColor(da), rotate: w.getAppearanceCharacteristics()?.getRotation() ?? 0 };
 }
 
 function drawAppearance(pdf: PDFDocument, fonts: Fonts, f: PDFTextField | PDFDropdown, text: string) {
   const multiline = f instanceof PDFTextField && f.isMultiline();
   const q = f instanceof PDFTextField ? f.acroField.getQuadding() ?? 0 : 0;
+  const max = f instanceof PDFTextField ? f.getMaxLength() : undefined;
+  const comb = f instanceof PDFTextField && f.isCombed() && max ? max : undefined;
   for (const w of f.acroField.getWidgets()) {
     const r = w.getRectangle();
-    const ap = textAppearance(pdf, fonts, text, r.width, r.height, { multiline, align: (q as 0 | 1 | 2) ?? 0, size: daSize(f) });
+    const ap = textAppearance(pdf, fonts, text, r.width, r.height, { multiline, align: (q as 0 | 1 | 2) ?? 0, comb, ...lookOf(f, w) });
     w.setNormalAppearance(ap);
+  }
+}
+
+function drawList(pdf: PDFDocument, fonts: Fonts, f: PDFOptionList) {
+  for (const w of f.acroField.getWidgets()) {
+    const r = w.getRectangle();
+    w.setNormalAppearance(listAppearance(pdf, fonts, f.getOptions(), f.getSelected(), r.width, r.height, { multiline: false, align: 0, ...lookOf(f, w) }));
   }
 }
 
@@ -243,6 +349,7 @@ export async function fillFields(
       const list = (Array.isArray(v) ? v : [String(v)]).filter((s) => f.getOptions().includes(s));
       if (list.length) f.select(list);
       else f.clear();
+      drawList(pdf, await textFonts(), f);
     }
   }
   if (opts.flatten) {
@@ -252,6 +359,7 @@ export async function fillFields(
         if (hasAppearance(f, w)) continue;
         if (f instanceof PDFTextField) drawAppearance(pdf, await textFonts(), f, f.getText() ?? "");
         else if (f instanceof PDFDropdown) drawAppearance(pdf, await textFonts(), f, f.getSelected()[0] ?? "");
+        else if (f instanceof PDFOptionList) drawList(pdf, await textFonts(), f);
         if (!hasAppearance(f, w)) {
           const r = w.getRectangle();
           w.setNormalAppearance(pdf.context.register(pdf.context.formXObject([], { BBox: [0, 0, r.width, r.height] })));

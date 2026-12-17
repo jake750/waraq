@@ -8,6 +8,7 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, rgb, type PDFDocument, type PDFP
 import { loadPdf } from "../tools/pages";
 import { openPdf } from "../pdf/openPdf";
 import { drawnObjects, pageContent, removePageText } from "./unprint";
+import { isolate } from "./write";
 import type { Rect } from "./marks";
 
 const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -86,6 +87,8 @@ export async function redactPdf(bytes: Uint8Array, areas: Map<number, Rect[]>, r
     const page = pages[i];
     if (!page || !list.length) continue;
     dropAnnots(page, list);
+    // A page's stored thumbnail is a small picture of it as it was, words under the boxes included.
+    page.node.delete(PDFName.of("Thumb"));
     try {
       removePageText(doc, page, list);
     } catch {
@@ -93,6 +96,8 @@ export async function redactPdf(bytes: Uint8Array, areas: Map<number, Rect[]>, r
     }
     const src = pageContent(doc, page);
     if (src === null || drawnObjects(src).some((o) => !o.box || list.some((r) => meets(r, o.box!)))) unsafe.add(i);
+    // The boxes go where the editor showed them, whatever state the page's own drawing leaves behind.
+    isolate(doc, page);
     for (const r of list) page.drawRectangle({ x: r.x, y: r.y, width: r.w, height: r.h, color: rgb(0, 0, 0) });
   }
   let out = await doc.save();

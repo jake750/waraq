@@ -8,7 +8,11 @@ export type Rgb = [number, number, number]; // 0..1
 /** x, y = bottom-left corner. */
 export type Rect = { x: number; y: number; w: number; h: number };
 
-type Base = { id: string; page: number };
+/**
+ * `author`: who wrote it (the annotation's /T), kept for comments that came with the file.
+ * `date`: when it was last changed (its /M, in ms), kept until it is changed here.
+ */
+type Base = { id: string; page: number; author?: string; date?: number };
 /**
  * Optional look of drawn marks: `opacity` 0..1 (1 when missing; the highlighter pen is ink at 0.4),
  * `dash` a dashed stroke, and for boxes and ellipses `fill`, how strongly the inside is painted
@@ -116,6 +120,12 @@ function lengthLabel(points: number, unit: Unit): string {
   return `${(inches * 2.54).toFixed(1)} cm`;
 }
 
+/** `m` changed by `patch` now: the date it came with no longer holds. */
+export function changed(m: Mark, patch: Partial<Mark>): Mark {
+  const { date: _, ...next } = { ...m, ...patch } as Mark;
+  return next as Mark;
+}
+
 /** A text markup (highlight, underline, strike, wavy underline). */
 export type Markup = Extract<Mark, { kind: "highlight" | "underline" | "strike" | "squiggly" }>;
 export const isMarkup = (m: Mark): m is Markup => m.kind === "highlight" || m.kind === "underline" || m.kind === "strike" || m.kind === "squiggly";
@@ -132,7 +142,7 @@ export function replaceCaretAt(m: Pick<Markup, "rects" | "text">): Pt {
 }
 
 /** A reply under a note; `date` in ms. */
-export type Reply = { text: string; date?: number };
+export type Reply = { text: string; date?: number; author?: string };
 /** A note's review state (PDF /StateModel /Review). */
 export type NoteStatus = "accepted" | "rejected" | "done";
 /** Review states as written in a PDF, and back. */

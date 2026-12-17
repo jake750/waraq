@@ -5,7 +5,7 @@
 
 import { degrees } from "pdf-lib";
 import { loadPdf } from "./pages";
-import { writeMarks } from "../editor/write";
+import { isolate, writeMarks } from "../editor/write";
 import { editorFonts } from "../editor/fonts";
 import { newId, type Mark, type Pt, type Rgb } from "../editor/marks";
 
@@ -90,6 +90,7 @@ export async function watermarkPdf(bytes: Uint8Array, img: WatermarkImage, o: Wa
     const height = width * (img.h / img.w);
     const angle = angleOnPage + rot;
     const [x, y] = centredAt([box.x + box.width / 2, box.y + box.height / 2], width, height, angle);
+    isolate(doc, page);
     page.drawImage(png, { x, y, width, height, rotate: degrees(angle), opacity: o.opacity });
   }
   return doc.save();

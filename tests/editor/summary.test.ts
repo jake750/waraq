@@ -45,5 +45,7 @@ test("a markup is listed with its words in quotes, then its comment or replaceme
   expect(entryText(hl, 1, s)).toBe("1. highlight\n«the opening line»\nStrong start\n— Agreed");
   const rp: Mark = { id: "r", page: 0, kind: "strike", rects: [{ x: 0, y: 0, w: 10, h: 10 }], color: [1, 0, 0], text: "teh", replace: "the" };
   expect(entryText(rp, 2, s)).toBe("2. strike\n«teh»\n→ the");
+  // Who wrote it, when the file says.
+  expect(entryText({ ...hl, author: "Sara", replies: [{ text: "Agreed", author: "Omar" }] }, 1, s)).toBe("1. highlight · Sara\n«the opening line»\nStrong start\n— Omar: Agreed");
   expect(commentsOf([hl, rp])).toHaveLength(2);
 });

@@ -31,9 +31,9 @@ type Props = {
   onColorNames?(n: ColorNames): void;
 };
 
-/** The marks as text, one a line: "Page 3 · Highlight · the words". */
+/** The marks as text, one a line: "Page 3 · Highlight · Sara · the words" (who wrote it when the file says). */
 export const marksText = (t: Strings, list: Mark[], names: ColorNames = {}): string =>
-  list.map((m) => [t.edPage(m.page + 1), kindLabel(t, m), meaningOf(m, names), markExcerpt(m, 400)].filter(Boolean).join(" · ")).join("\n");
+  list.map((m) => [t.edPage(m.page + 1), kindLabel(t, m), meaningOf(m, names), m.author, markExcerpt(m, 400)].filter(Boolean).join(" · ")).join("\n");
 
 /** The words a mark carries, if any: a note's or text box's text, the text under a highlight. */
 export function markExcerpt(m: Mark, max = 80): string {
@@ -275,6 +275,12 @@ export default function MarksPanel({ marks, selected, onPick, onDelete, onClose,
                     <span>
                       {kindLabel(t, m)}
                       {meaningOf(m, colorNames) && <span className="ed-meaning-tag">{meaningOf(m, colorNames)}</span>}
+                      {m.author && (
+                        <span className="ed-muted">
+                          {" · "}
+                          <bdi>{m.author}</bdi>
+                        </span>
+                      )}
                     </span>
                     {ex && (
                       <span className="ed-muted" dir="auto">

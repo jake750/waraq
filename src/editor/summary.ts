@@ -21,16 +21,16 @@ export function commentsOf(marks: Mark[]): Mark[] {
   });
 }
 
-/** What a comment says, as lines of the list: "3. Note", its text, then its replies and state. */
+/** What a comment says, as lines of the list: "3. Note · Sara" (who wrote it, when known), its text, then its replies and state. */
 export function entryText(m: Mark, k: number, s: SummaryStrings): string {
-  const lines = [`${k}. ${s.label(m)}`];
+  const lines = [`${k}. ${s.label(m)}${m.author ? ` · ${m.author}` : ""}`];
   if (isMarkup(m)) {
     // The marked words in quotes, then what the reviewer says: a comment, or the replacement.
     if (m.text?.trim()) lines.push(`«${m.text.trim()}»`);
     if (m.kind === "strike" && m.replace !== undefined) lines.push(`→ ${m.replace.trim()}`);
     else if (m.comment?.trim()) lines.push(m.comment.trim());
   } else if ("text" in m && m.text?.trim()) lines.push(m.text.trim());
-  if (m.kind === "note" || isMarkup(m)) for (const r of m.replies ?? []) lines.push(`— ${r.text}`);
+  if (m.kind === "note" || isMarkup(m)) for (const r of m.replies ?? []) lines.push(`— ${r.author ? `${r.author}: ` : ""}${r.text}`);
   const st = s.status(m);
   if (st) lines.push(`[${st}]`);
   return lines.join("\n");

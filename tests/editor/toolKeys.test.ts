@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOOL_KEYS, toolForKey, toolTitle } from "../../src/editor/toolKeys";
+import { TOOL_KEYS, shortcutKey, toolForKey, toolTitle } from "../../src/editor/toolKeys";
 
 const none = { ctrl: false, meta: false, alt: false };
 
@@ -25,4 +25,19 @@ describe("toolTitle", () => {
     expect(toolTitle("Pen", "ink")).toBe("Pen (P)");
     expect(toolTitle("Cloud", "cloud")).toBe("Cloud");
   });
+});
+
+describe("shortcutKey", () => {
+  it("reads the typed letter on a Latin layout (AZERTY's Z is where QWERTY's W is)", () => {
+    expect(shortcutKey({ key: "z", code: "KeyZ" })).toBe("z");
+    expect(shortcutKey({ key: "Z", code: "KeyZ" })).toBe("z");
+    expect(shortcutKey({ key: "z", code: "KeyW" })).toBe("z");
+  });
+  it("falls back to the key's place on an Arabic layout", () => {
+    expect(shortcutKey({ key: "ئ", code: "KeyZ" })).toBe("z");
+    expect(shortcutKey({ key: "ؤ", code: "KeyC" })).toBe("c");
+    expect(shortcutKey({ key: "ج", code: "BracketLeft" })).toBe("[");
+    expect(shortcutKey({ key: "د", code: "BracketRight" })).toBe("]");
+  });
+  it("leaves other keys as they are", () => expect(shortcutKey({ key: "Enter", code: "Enter" })).toBe("enter"));
 });

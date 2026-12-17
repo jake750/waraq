@@ -77,7 +77,7 @@ import type { Saved } from "../convert/queue";
 import { Results } from "../tools/ToolsScreen";
 import { emptyHistory, historyReduce } from "./history";
 import { COLORS, MID_WEIGHT, css, hexOf, isMarkup, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
-import { duplicateMark, fitBox, moveMark, spanRect } from "./geometry";
+import { duplicateMark, fitBox, moveMark, screenToUser, spanRect } from "./geometry";
 import { clearedValues, listFields, fillFields, type Field, type FieldValue } from "./forms";
 import { runCalcs } from "./calc";
 import { MEMORY_KEY, quickFill, remember, type FormMemory } from "./formMemory";
@@ -106,7 +106,7 @@ import { todayLabel } from "./date";
 import "./editor.css";
 import { ICON } from "../shell/icons";
 import FileName from "../ui/FileName";
-import { TOOL_KEYS, toolForKey, toolTitle } from "./toolKeys";
+import { TOOL_KEYS, shortcutKey, toolForKey, toolTitle } from "./toolKeys";
 import ShortcutsDialog, { editorShortcuts, toolKeyRows } from "../shell/Shortcuts";
 
 /** `pdf`: `bytes` already parsed by pdf-lib (the opener checks them), used once instead of a new parse. */
@@ -222,6 +222,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const t = useT();
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<{ w: number; h: number }[]>([]);
+  /** Each loaded page's turn (/Rotate), so arrow keys move marks the way they point on screen. */
+  const turns = useRef<number[]>([]);
   const [hist, dispatch] = useReducer(historyReduce, emptyHistory);
   const [tool, setTool] = useState<Tool>("select");
   // The tool each folded button (highlight, pen, shapes) last stood for, kept between visits.
@@ -734,7 +736,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const removeMark = useCallback((id: string) => dispatch({ type: "remove", id }), []);
   const removeMarks = useCallback((ids: string[]) => dispatch({ type: "removeMany", ids }), []);
   /** A page's real size, once it has loaded (pages start at page 1's size). */
-  const pageSize = useCallback((i: number, w: number, h: number) => {
+  const pageSize = useCallback((i: number, w: number, h: number, rotate: number) => {
+    turns.current[i] = rotate;
     setSizes((old) => {
       if (!old[i] || (Math.abs(old[i].w - w) < 0.5 && Math.abs(old[i].h - h) < 0.5)) return old;
       const next = old.slice();
@@ -786,8 +789,12 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
 
   // Arrow keys nudge the selected mark (one point, ten with Shift).
   const nudge = (dx: number, dy: number) => {
-    if (groupMarks.length) moveMany(group, dx, dy);
-    else if (sel) dispatch({ type: "update", id: sel.id, patch: moveMark(sel, dx, dy) });
+    const page = groupMarks[0]?.page ?? sel?.page;
+    if (page === undefined) return;
+    // dx, dy are on screen; a turned page's own axes point another way.
+    const [ux, uy] = screenToUser(dx, dy, turns.current[page] ?? 0);
+    if (groupMarks.length) moveMany(group, ux, uy);
+    else if (sel) dispatch({ type: "update", id: sel.id, patch: moveMark(sel, ux, uy) });
   };
 
   // Keyboard: undo/redo, delete, escape, nudge.
@@ -805,6 +812,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       if (target.closest("input, textarea, select, [contenteditable]")) return;
       if (keys.current.blocked) return;
       const mod = e.ctrlKey || e.metaKey;
+      const k = shortcutKey(e);
       const picked = toolForKey(e.code, { ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey });
       if (mod && e.code === "KeyS") {
         e.preventDefault();
@@ -827,26 +835,26 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       } else if (picked && !keys.current.editing) {
         e.preventDefault();
         keys.current.pickTool(picked);
-      } else if (mod && e.key.toLowerCase() === "z") {
+      } else if (mod && k === "z") {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? "redo" : "undo" });
-      } else if (mod && e.key.toLowerCase() === "y") {
+      } else if (mod && k === "y") {
         e.preventDefault();
         dispatch({ type: "redo" });
-      } else if (mod && e.key.toLowerCase() === "a") {
+      } else if (mod && k === "a") {
         e.preventDefault();
         keys.current.selectPage(keys.current.page());
-      } else if (mod && e.key.toLowerCase() === "d") {
+      } else if (mod && k === "d") {
         e.preventDefault();
         if (keys.current.grouped) keys.current.duplicateGroup();
         else keys.current.duplicate(keys.current.sel);
-      } else if (mod && e.key.toLowerCase() === "c" && keys.current.hasSel) {
+      } else if (mod && k === "c" && keys.current.hasSel) {
         keys.current.copySel();
-      } else if (mod && e.key.toLowerCase() === "x" && keys.current.hasSel) {
+      } else if (mod && k === "x" && keys.current.hasSel) {
         // Cut: copied, then taken off the page (Undo brings it back).
         e.preventDefault();
         if (keys.current.copySel()) keys.current.remove();
-      } else if (mod && e.key.toLowerCase() === "v" && clip.current) {
+      } else if (mod && k === "v" && clip.current) {
         e.preventDefault();
         keys.current.paste(keys.current.page());
       } else if (!mod && e.key === "Tab" && !keys.current.editing && (target === document.body || target.closest(".ed-pages"))) {
@@ -855,9 +863,9 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
       } else if (!mod && (e.key === "Home" || e.key === "End") && !keys.current.hasSel) {
         e.preventDefault();
         keys.current.goPage(e.key === "Home" ? -Infinity : Infinity);
-      } else if (mod && (e.key === "]" || e.key === "[") && keys.current.sel) {
+      } else if (mod && (k === "]" || k === "[") && keys.current.sel) {
         e.preventDefault();
-        dispatch({ type: "reorder", id: keys.current.sel.id, to: e.key === "]" ? "front" : "back" });
+        dispatch({ type: "reorder", id: keys.current.sel.id, to: k === "]" ? "front" : "back" });
       } else if (e.key === "Enter" && keys.current.sel) {
         e.preventDefault();
         keys.current.editSelected();

@@ -71,7 +71,9 @@ export function markOf(d: PDFDict, page: number): Mark | null {
   const dash = style instanceof PDFName && style.decodeText() === "D";
   const ca = num(d.lookup(PDFName.of("CA")));
   const look = { ...(dash ? { dash: true } : {}), ...(ca !== undefined && ca < 1 ? { opacity: ca } : {}) };
-  const base = { id: newId(), page };
+  const author = text(d.lookup(PDFName.of("T")));
+  const date = pdfDate(text(d.lookup(PDFName.of("M"))));
+  const base = { id: newId(), page, ...(author ? { author } : {}), ...(date ? { date } : {}) };
   const contents = text(d.lookup(PDFName.of("Contents")));
 
   switch (kind) {
@@ -231,7 +233,8 @@ export async function importAnnots(input: Uint8Array, parsed?: PDFDocument): Pro
         else delete parent.status;
       } else {
         const date = pdfDate(text(d.lookup(PDFName.of("M"))));
-        parent.replies = [...(parent.replies ?? []), { text: text(d.lookup(PDFName.of("Contents"))), ...(date ? { date } : {}) }];
+        const author = text(d.lookup(PDFName.of("T")));
+        parent.replies = [...(parent.replies ?? []), { text: text(d.lookup(PDFName.of("Contents"))), ...(date ? { date } : {}), ...(author ? { author } : {}) }];
       }
       drop.add(ref);
       const pop = d.get(PDFName.of("Popup"));

@@ -47,8 +47,8 @@ type Props = {
   index: number;
   /** Page size at scale 1 (rotation applied); a guess until the page has loaded. */
   size: { w: number; h: number };
-  /** The page's real size at scale 1, reported once it has loaded. */
-  onSize: (index: number, w: number, h: number) => void;
+  /** The page's real size at scale 1, and its turn (/Rotate, degrees), reported once it has loaded. */
+  onSize: (index: number, w: number, h: number, rotate: number) => void;
   scale: number;
   marks: Mark[];
   tool: Tool;
@@ -267,7 +267,7 @@ function EditorPage(p: Props) {
         if (!alive) return;
         setPage(pg);
         const v = pg.getViewport({ scale: 1 });
-        onSize(p.index, v.width, v.height);
+        onSize(p.index, v.width, v.height, pg.rotate);
       })
       .catch(() => {});
     return () => {

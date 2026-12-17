@@ -85,3 +85,31 @@ test("the numbers preview shows the first labels", async () => {
   expect(numbersPreview(12, { start: 1, pos: "center", skipFirst: true, format: "n-of" })).toBe("— · 1 / 11 · 2 / 11 …");
   expect(numbersPreview(2, { start: 5, pos: "center", skipFirst: false, format: "n", prefix: "A-", digits: 3 })).toBe("A-005 · A-006");
 });
+
+const numberItem = async (bytes: Uint8Array) => {
+  const doc = await openPdf(bytes);
+  const items = (await (await doc.getPage(1)).getTextContent()).items as { str: string; transform: number[] }[];
+  return items.find((i) => i.str.trim() === "1")!.transform;
+};
+
+test("on a turned page the number sits at the bottom of the page as shown, upright", async () => {
+  const { degrees } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.addPage([400, 600]).setRotation(degrees(90));
+  const [a, b, , , x, y] = await numberItem(await numberPages(await pdf.save(), { pos: "center", start: 1, skipFirst: false, format: "n" }));
+  // /Rotate 90: the shown page is 600 wide, its bottom edge is x = 400 in the page's own space.
+  expect(Math.abs(a)).toBeLessThan(0.01);
+  expect(b).toBeGreaterThan(0);
+  expect(x).toBeGreaterThan(360);
+  expect(Math.abs(y - 300)).toBeLessThan(10);
+});
+
+test("a page that leaves its drawing scaled doesn't move the number", async () => {
+  const { concatTransformationMatrix } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  pdf.addPage([400, 600]).pushOperators(concatTransformationMatrix(2, 0, 0, 2, 0, 0));
+  const [a, , , , x, y] = await numberItem(await numberPages(await pdf.save(), { pos: "center", start: 1, skipFirst: false, format: "n" }));
+  expect(a).toBeCloseTo(10);
+  expect(Math.abs(x - 197)).toBeLessThan(6);
+  expect(y).toBeLessThan(40);
+});

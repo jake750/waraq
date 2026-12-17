@@ -1,4 +1,4 @@
-import { PDFDocument, degrees } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, degrees } from "pdf-lib";
 import { assemble, parseRanges, splitGroups } from "../../src/tools/pages";
 import { fx } from "../helpers";
 
@@ -132,4 +132,36 @@ test("split parts preview as page ranges", async () => {
   expect(groupsPreview([[0, 1, 2], [3, 4, 5], [6]])).toBe("1–3, 4–6, 7");
   expect(groupsPreview([[0, 1, 5]])).toBe("1–2+6");
   expect(groupsPreview([[0], [1], [2]], 2)).toBe("1, 2, …");
+});
+
+/** A file of `n` heavy pages, each with a link to the next one (the last to the first). */
+async function linked(n: number): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < n; i++) doc.addPage([600, 800]).drawText(`page ${i} ${"x".repeat(4000)}`);
+  const pages = doc.getPages();
+  pages.forEach((p, i) => p.node.addAnnot(doc.context.register(doc.context.obj({ Type: "Annot", Subtype: "Link", Rect: [0, 0, 50, 50], Dest: [pages[(i + 1) % n].ref, "Fit"] }))));
+  return doc.save();
+}
+const linkTargets = async (b: Uint8Array) => {
+  const doc = await PDFDocument.load(b);
+  const refs = doc.getPages().map((p) => p.ref.toString());
+  return doc.getPages().map((p) =>
+    (p.node.Annots()?.asArray() ?? []).map((r) => refs.indexOf(String((doc.context.lookup(r) as PDFDict).lookup(PDFName.of("Dest"), PDFArray).get(0)))),
+  );
+};
+
+test("a page taken out alone doesn't bring the pages its links point at", async () => {
+  const src = await linked(20);
+  const one = await assemble([src], [{ src: 0, index: 0, rotate: 0 }]);
+  expect(one.length).toBeLessThan(src.length / 4);
+  expect(await linkTargets(one)).toEqual([[]]); // its link went to a page that isn't there
+});
+
+test("links between pages kept in the new file point at their copies", async () => {
+  const src = await linked(3);
+  const out = await assemble([src], [2, 0, 1].map((index) => ({ src: 0, index, rotate: 0 })));
+  // Page 3 → 1, 1 → 2, 2 → 3, now at positions 0, 1, 2.
+  expect(await linkTargets(out)).toEqual([[1], [2], [0]]);
+  // The source keeps its own links.
+  expect(await linkTargets(src)).toEqual([[1], [2], [0]]);
 });

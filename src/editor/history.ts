@@ -1,5 +1,5 @@
 // Undo/redo for the whole editing session: every change pushes the previous mark list.
-import type { Mark } from "./marks";
+import { changed, type Mark } from "./marks";
 
 export type History = { past: Mark[][]; present: Mark[]; future: Mark[][] };
 export type HistoryAction =
@@ -21,14 +21,27 @@ export const emptyHistory: History = { past: [], present: [], future: [] };
 
 const commit = (h: History, present: Mark[]): History => ({ past: [...h.past, h.present], present, future: [] });
 
+/** Whether `patch` would change `m` (values compared as they are: a new array counts as a change). */
+const changes = (m: Mark, patch: Partial<Mark>) => Object.entries(patch).some(([k, v]) => (m as Record<string, unknown>)[k] !== v);
+
+/** `patches` that change an existing mark: a step made only of the rest would leave Undo with nothing to undo. */
+function effective(marks: Mark[], patches: { id: string; patch: Partial<Mark> }[]) {
+  const byId = new Map(marks.map((m) => [m.id, m]));
+  return patches.filter((p) => {
+    const m = byId.get(p.id);
+    return m !== undefined && changes(m, p.patch);
+  });
+}
+
 export function historyReduce(h: History, a: HistoryAction): History {
   switch (a.type) {
     case "add":
       return commit(h, [...h.present, a.mark]);
     case "update":
+      if (!effective(h.present, [a]).length) return h;
       return commit(
         h,
-        h.present.map((m) => (m.id === a.id ? ({ ...m, ...a.patch } as Mark) : m)),
+        h.present.map((m) => (m.id === a.id ? changed(m, a.patch) : m)),
       );
     case "remove":
       return h.present.some((m) => m.id === a.id) ? commit(h, h.present.filter((m) => m.id !== a.id)) : h;
@@ -36,9 +49,10 @@ export function historyReduce(h: History, a: HistoryAction): History {
       return a.marks.length ? commit(h, [...h.present, ...a.marks]) : h;
     case "updateMany": {
       // `marks`: new ones added in the same step (find and replace).
-      if (!a.patches.length && !a.marks?.length) return h;
-      const by = new Map(a.patches.map((p) => [p.id, p.patch]));
-      return commit(h, [...h.present.map((m) => (by.has(m.id) ? ({ ...m, ...by.get(m.id) } as Mark) : m)), ...(a.marks ?? [])]);
+      const patches = effective(h.present, a.patches);
+      if (!patches.length && !a.marks?.length) return h;
+      const by = new Map(patches.map((p) => [p.id, p.patch]));
+      return commit(h, [...h.present.map((m) => (by.has(m.id) ? changed(m, by.get(m.id)!) : m)), ...(a.marks ?? [])]);
     }
     case "removeMany": {
       const next = h.present.filter((m) => !a.ids.includes(m.id));

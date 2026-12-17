@@ -9,3 +9,14 @@ test("updateMany can add new marks in the same undoable step", () => {
   h = historyReduce(h, { type: "undo" });
   expect(h.present.map((m) => (m as { text: string }).text)).toEqual(["x"]);
 });
+
+test("a change that changes nothing, or a mark that isn't there, adds no undo step", () => {
+  const note = { id: "n", page: 0, kind: "note" as const, at: [10, 10] as [number, number], text: "hi", color: [1, 0, 0] as [number, number, number] };
+  const h = historyReduce(emptyHistory, { type: "add", mark: note });
+  expect(historyReduce(h, { type: "update", id: "n", patch: { text: "hi" } })).toBe(h);
+  expect(historyReduce(h, { type: "update", id: "gone", patch: { text: "x" } })).toBe(h);
+  expect(historyReduce(h, { type: "updateMany", patches: [{ id: "gone", patch: { text: "x" } }] })).toBe(h);
+  const changed = historyReduce(h, { type: "updateMany", patches: [{ id: "n", patch: { text: "bye" } }, { id: "gone", patch: { text: "x" } }] });
+  expect(changed.past).toHaveLength(2);
+  expect(changed.present).toEqual([{ ...note, text: "bye" }]);
+});

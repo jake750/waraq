@@ -1,7 +1,7 @@
 // PDF page tools as one model: an output is a list of pages taken from source PDFs (or blank).
 // Merge, split, extract, delete, rotate, reorder and insert are all "build this list".
 
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, degrees, EncryptedPDFError, type PDFObject } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, PDFString, degrees, EncryptedPDFError, type PDFObject, type PDFPage } from "pdf-lib";
 import { ConvertError } from "../convert/errors";
 
 export type PageSpec = { src: number; index: number; rotate: number } | { blank: [number, number] };
@@ -56,9 +56,31 @@ export async function loadPdf(bytes: Uint8Array): Promise<PDFDocument> {
   }
 }
 
-/** Builds a new PDF from `pages`. Each source is parsed once (or passed in parsed); pages keep their own size. */
+/** The destination array of a link annotation (/Dest, or a GoTo action's /D), if it is an explicit one. */
+function linkDest(a: PDFDict): PDFArray | undefined {
+  const d = a.lookup(PDFName.of("Dest"));
+  if (d instanceof PDFArray) return d;
+  const act = a.lookup(PDFName.of("A"));
+  if (!(act instanceof PDFDict) || act.lookup(PDFName.of("S")) !== PDFName.of("GoTo")) return undefined;
+  const to = act.lookup(PDFName.of("D"));
+  return to instanceof PDFArray ? to : undefined;
+}
+
+const annotDicts = (page: PDFPage): PDFDict[] =>
+  (page.node.Annots()?.asArray() ?? []).map((r) => page.doc.context.lookup(r)).filter((d): d is PDFDict => d instanceof PDFDict);
+
+/** Stands in for a link's target page while pages are copied: "waraq-page:<source>:<index>". */
+const LINK_MARK = "waraq-page:";
+
+/**
+ * Builds a new PDF from `pages`. Each source is parsed once (or passed in parsed); pages keep their own size.
+ * Links to other pages point at their copy in the new file, or are dropped when that page isn't in it
+ * (copied as they are, a link would bring its target page along, and through it the whole document).
+ */
 export async function assemble(sources: (Uint8Array | PDFDocument)[], pages: PageSpec[]): Promise<Uint8Array> {
   const docs = new Map<number, PDFDocument>();
+  const pageAt = new Map<number, Map<PDFRef, number>>();
+  const placed = new Map<string, PDFRef>();
   const out = await PDFDocument.create();
   for (const spec of pages) {
     if ("blank" in spec) {
@@ -70,10 +92,40 @@ export async function assemble(sources: (Uint8Array | PDFDocument)[], pages: Pag
       const s = sources[spec.src];
       src = s instanceof PDFDocument ? s : await loadPdf(s);
       docs.set(spec.src, src);
+      pageAt.set(spec.src, new Map(src.getPages().map((p, i) => [p.ref, i])));
     }
-    const [page] = await out.copyPages(src, [spec.index]);
+    // Links' target pages are swapped for a marker while the page is copied, then put back.
+    const swapped: [PDFArray, PDFObject][] = [];
+    for (const a of annotDicts(src.getPage(spec.index))) {
+      const dest = linkDest(a);
+      const first = dest?.get(0);
+      if (!dest || !(first instanceof PDFRef)) continue;
+      dest.set(0, PDFString.of(`${LINK_MARK}${spec.src}:${pageAt.get(spec.src)!.get(first) ?? -1}`));
+      swapped.push([dest, first]);
+    }
+    let page: PDFPage;
+    try {
+      [page] = await out.copyPages(src, [spec.index]);
+    } finally {
+      for (const [dest, first] of swapped) dest.set(0, first);
+    }
     if (spec.rotate) page.setRotation(degrees((((page.getRotation().angle + spec.rotate) % 360) + 360) % 360));
     out.addPage(page);
+    const key = `${spec.src}:${spec.index}`;
+    if (!placed.has(key)) placed.set(key, page.ref);
+  }
+  for (const page of out.getPages()) {
+    const annots = page.node.Annots();
+    if (!annots) continue;
+    for (let k = annots.size() - 1; k >= 0; k--) {
+      const a = annots.lookup(k);
+      const dest = a instanceof PDFDict ? linkDest(a) : undefined;
+      const first = dest?.get(0);
+      if (!(first instanceof PDFString) || !first.asString().startsWith(LINK_MARK)) continue;
+      const to = placed.get(first.asString().slice(LINK_MARK.length));
+      if (to) dest!.set(0, to);
+      else annots.remove(k);
+    }
   }
   return out.save({ useObjectStreams: true });
 }

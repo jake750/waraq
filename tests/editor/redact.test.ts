@@ -68,3 +68,12 @@ test("text found inside a box is reported", () => {
   expect(textInAreas([item], [{ x: 110, y: 95, w: 5, h: 15 }])).toBe(true);
   expect(textInAreas([item], [{ x: 200, y: 95, w: 5, h: 15 }])).toBe(false);
 });
+
+test("a redacted page loses its stored thumbnail (a picture of it as it was)", async () => {
+  const { PDFName } = await import("pdf-lib");
+  const doc = await PDFDocument.load(await twoLines());
+  const thumb = doc.context.register(doc.context.flateStream(new Uint8Array(30), { Width: 10, Height: 1, ColorSpace: "DeviceRGB", BitsPerComponent: 8 }));
+  doc.getPage(0).node.set(PDFName.of("Thumb"), thumb);
+  const { bytes } = await redactPdf(await doc.save(), new Map([[0, [{ x: 30, y: 190, w: 300, h: 30 }]]]), rasterize);
+  expect((await PDFDocument.load(bytes)).getPage(0).node.get(PDFName.of("Thumb"))).toBeUndefined();
+});

@@ -55,6 +55,23 @@ export function selectText(layout: PageLayout, a: Pt, b: Pt): { start: number; e
 
 const add = ([x, y]: Pt, dx: number, dy: number): Pt => [x + dx, y + dy];
 
+/**
+ * A move on screen (`dx` to the right, `dy` up) as a move in the user space of a page shown
+ * turned `rotate` degrees clockwise (its /Rotate).
+ */
+export function screenToUser(dx: number, dy: number, rotate: number): Pt {
+  switch (((rotate % 360) + 360) % 360) {
+    case 90:
+      return [-dy, dx];
+    case 180:
+      return [-dx, -dy];
+    case 270:
+      return [dy, -dx];
+    default:
+      return [dx, dy];
+  }
+}
+
 export function moveMark(m: Mark, dx: number, dy: number): Mark {
   switch (m.kind) {
     case "highlight":
@@ -79,7 +96,9 @@ export function moveMark(m: Mark, dx: number, dy: number): Mark {
 
 /** A copy of `m` with a new id on `page`, nudged down and to the right so it doesn't hide the original. */
 export function duplicateMark(m: Mark, id: string, page = m.page, offset = 12): Mark {
-  return { ...moveMark(m, offset, -offset), id, page };
+  // A copy is new: the date the original came with isn't its own.
+  const { date: _, ...copy } = moveMark(m, offset, -offset);
+  return { ...copy, id, page } as Mark;
 }
 
 /** A text box's width dragged from its start (`edge` -1, left) or end (1, right) by `dx` points. */
