@@ -61,3 +61,24 @@ test("separate lines of a LibreOffice PDF stay separate paragraphs", async () =>
   expect(paras).toContain("● First point");
   expect(paras).toContain("ورق 10 50");
 });
+
+test("a line's width, size and table cells come from its own boxes only", () => {
+  const box = (x: number, w = 6) => ({ x, y: 100, w, h: 11 });
+  const layout = {
+    text: "ab c\n\nxy",
+    boxes: [box(10), box(16), box(22, 40), box(62), { x: 0, y: 0, w: 0, h: 0 }, { x: 0, y: 0, w: 0, h: 0 }, box(200), box(206)],
+  };
+  const [a, b] = linesOf(layout);
+  expect(a).toMatchObject({ text: "ab c", width: 58, cells: true, parts: ["ab", "c"] });
+  expect(a.size).toBeCloseTo(10);
+  expect(b).toMatchObject({ text: "xy", width: 12, cells: false });
+});
+
+test("a change of direction still splits paragraphs", () => {
+  const line = (text: string, baseline: number) => ({ text, size: 12, baseline, width: 100, cells: false });
+  const paras = paragraphsOf([line("سطر عربي", 700), line("English line", 686), line("more English", 672)], 12);
+  expect(paras.map((p) => [p.text, p.rtl])).toEqual([
+    ["سطر عربي", true],
+    ["English line more English", false],
+  ]);
+});

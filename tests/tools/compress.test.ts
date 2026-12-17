@@ -113,3 +113,18 @@ test("toRgba spreads gray and RGB pixels into opaque RGBA", async () => {
   expect([...toRgba(new Uint8Array([0, 128]), 2, 1, 1)]).toEqual([0, 0, 0, 255, 128, 128, 128, 255]);
   expect([...toRgba(new Uint8Array([1, 2, 3, 250, 251, 252]), 1, 2, 3)]).toEqual([1, 2, 3, 255, 250, 251, 252, 255]);
 });
+
+test("fitWithin shrinks to the longest side and never grows", async () => {
+  const { fitWithin } = await import("../../src/tools/compress");
+  expect(fitWithin(6000, 8000, 1800)).toEqual({ width: 1350, height: 1800, scaled: true });
+  expect(fitWithin(800, 600, 1800)).toEqual({ width: 800, height: 600, scaled: false });
+  expect(fitWithin(10000, 1, 100)).toEqual({ width: 100, height: 1, scaled: true });
+});
+
+test("the re-encoder is told the picture's size from the PDF", async () => {
+  const sizes: unknown[] = [];
+  const spy: Reencode = async (_j, _m, _q, size) => (sizes.push(size), null);
+  await compressPdf(await withJpeg(1), { maxDim: 1600, quality: 0.7 }, { jpeg: spy });
+  const img = await PDFDocument.create().then((d) => d.embedJpg(fx("office/sample.jpg")));
+  expect(sizes).toEqual([{ width: img.width, height: img.height }]);
+});

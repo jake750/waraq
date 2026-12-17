@@ -41,6 +41,7 @@ import { secretSession, secretTap, type TapStreak } from "./secretInk";
 import ShortcutsDialog, { readerShortcuts } from "../shell/Shortcuts";
 import { atScrollEdge, canPan, placeInPage, rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, rowIndexAt, rowIndex, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { drawnPages, readingOrderSelection, type HighlightRect } from "./PageView";
+import { drawnThumbs } from "../pdf/PdfThumb";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
 import Presence, { EXIT_MS } from "../ui/Presence";
@@ -154,7 +155,7 @@ export default function Reader(p: Props) {
 
   const [box, setBox] = useState<Size>({ w: 800, h: 600 });
   // Drawn pages kept for this document go when it closes (after its pages have put theirs back).
-  useEffect(() => () => void setTimeout(() => drawnPages.clear()), [doc]);
+  useEffect(() => () => void setTimeout(() => (drawnPages.clear(), drawnThumbs.clear())), [doc]);
   const [sizes, setSizes] = useState<Size[] | null>(null);
   const turnNow = useRef(0);
   // Auto scroll: 0 off, 1–4 slow to fast; any touch, wheel or key of the user's stops it.

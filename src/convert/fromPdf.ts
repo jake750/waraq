@@ -15,17 +15,31 @@ export function linesOf(layout: PageLayout): Line[] {
   let start = 0;
   const parts = layout.text.split("\n");
   for (const text of parts) {
-    const all = layout.boxes.slice(start, start + text.length);
-    const boxes = all.filter((b) => b.h > 0);
+    const at = start;
     start += text.length + 1; // + the "\n" box
+    // Blank lines and page numbers are skipped before their boxes are looked at.
     if (!text.trim() || /^[\d٠-٩\s\-–—|]+$/.test(text)) continue;
-    const sizes = boxes.map((b) => b.h / 1.1).sort((a, b) => a - b);
+    // One pass over the line's boxes (no copies, no spread into Math.max, which overflows on huge lines).
+    const sizes: number[] = [];
+    let left = Infinity;
+    let right = -Infinity;
+    let first: PageLayout["boxes"][number] | undefined;
+    for (let i = at; i < at + text.length && i < layout.boxes.length; i++) {
+      const b = layout.boxes[i];
+      if (!(b.h > 0)) continue;
+      first ??= b;
+      sizes.push(b.h / 1.1);
+      if (b.x < left) left = b.x;
+      if (b.x + b.w > right) right = b.x + b.w;
+    }
+    sizes.sort((a, b) => a - b);
     const size = sizes[Math.floor(sizes.length / 2)] ?? 12;
-    const baseline = boxes.length ? boxes[0].y + 0.22 * size : 0;
-    const width = boxes.length ? Math.max(...boxes.map((b) => b.x + b.w)) - Math.min(...boxes.map((b) => b.x)) : 0;
+    const baseline = first ? first.y + 0.22 * size : 0;
+    const width = first ? right - left : 0;
     // A space that spans a wide gap separates table cells or tab columns.
-    const wide = (c: string, i: number) => c === " " && (all[i]?.w ?? 0) > size * 1.5;
-    const cells = text.split("").some(wide);
+    const wide = (c: string, i: number) => c === " " && (layout.boxes[at + i]?.w ?? 0) > size * 1.5;
+    let cells = false;
+    for (let i = 0; i < text.length && !cells; i++) cells = wide(text[i], i);
     const parts: string[] = [];
     if (cells) {
       let from = 0;
@@ -58,19 +72,24 @@ export function paragraphsOf(lines: Line[], bodySize: number): Para[] {
     paras.push({ text, heading: cur[0].size >= bodySize * 1.25, rtl: detectRtl(text) });
     cur = [];
   };
-  const full = Math.max(0, ...lines.map((l) => l.width ?? 0));
+  let full = 0;
+  for (const l of lines) if ((l.width ?? 0) > full) full = l.width ?? 0;
+  // Each line's direction is worked out once, not once as itself and once as the line before.
+  let prevRtl = false;
   for (const l of lines) {
     const prev = cur[cur.length - 1];
+    const rtl = detectRtl(l.text);
     if (prev) {
       const gap = Math.abs(prev.baseline - l.baseline);
       const sizeChange = Math.abs(prev.size - l.size) > Math.max(1, prev.size * 0.15);
       const short = full > 0 && prev.width !== undefined && prev.width < full * 0.8;
-      const turn = detectRtl(prev.text) !== detectRtl(l.text);
+      const turn = prevRtl !== rtl;
       const row = prev.cells || l.cells;
       if (sizeChange || gap > Math.max(prev.size, l.size) * 1.5 || l.baseline > prev.baseline || short || turn || row || LIST_MARK.test(l.text))
         flush();
     }
     cur.push(l);
+    prevRtl = rtl;
   }
   flush();
   return paras;

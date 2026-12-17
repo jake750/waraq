@@ -11,7 +11,7 @@ import { paragraphsToHtml, pdfLines, pdfParagraphs, pdfToDocx, pdfToMarkdown, pd
 import { imagesToPdf, type ImageInput } from "./imagesToPdf";
 import type { Input, Job, Saved } from "./queue";
 import { toHtml } from "./toHtml";
-import { encodeTiff, type TiffPage } from "./tiff";
+import { tiffWriter } from "./tiff";
 
 // The ODT, EPUB and spreadsheet writers (and jszip under them) load only when one is written.
 const htmlToOdt = async (title: string, body: string) => (await import("./toOdt")).htmlToOdt(title, body);
@@ -26,6 +26,7 @@ export type RunDeps = {
   printPdf(html: string, opts: PageOpts, signal: AbortSignal): Promise<Uint8Array>;
   /** Writes a new file (never overwrites); `dir` "" = the platform default (Android: Downloads/Waraq). */
   save(bytes: Uint8Array, name: string, dir: string, mime: string): Promise<Saved>;
+  /** Opens bytes read for this job only: they are the opener's to keep (no copy needed). */
   openPdf(bytes: Uint8Array): Promise<PDFDocumentProxy>;
   renderPage(doc: PDFDocumentProxy, index: number, fmt: "png" | "jpg", dpi: number): Promise<Uint8Array>;
   /** One page's pixels (RGBA on white), for TIFF. */
@@ -120,13 +121,14 @@ export async function runJob(
           case "tiff": {
             // Fax and archive resolution: 200 dpi keeps a many-page TIFF a sensible size.
             const dpi = Math.min(opts.dpi ?? 200, 300);
-            const pages: TiffPage[] = [];
+            // Each page is packed as soon as it is drawn: only one page's pixels are held at a time.
+            const tiff = tiffWriter();
             for (let i = 0; i < doc.numPages; i++) {
               check();
-              pages.push({ ...(await deps.renderPixels(doc, i, dpi)), dpi });
+              await tiff.add({ ...(await deps.renderPixels(doc, i, dpi)), dpi });
               onProgress(((i + 1) / doc.numPages) * 0.9);
             }
-            return await save(await encodeTiff(pages));
+            return await save(tiff.finish());
           }
           case "png":
           case "jpg": {

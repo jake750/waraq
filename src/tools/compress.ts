@@ -10,8 +10,24 @@
 import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFObject } from "pdf-lib";
 import { loadPdf } from "./pages";
 
-/** JPEG → smaller JPEG (longest side ≤ maxDim), or null to leave it. Browser: a canvas. */
-export type Reencode = (jpeg: Uint8Array, maxDim: number, quality: number) => Promise<{ bytes: Uint8Array; width: number; height: number } | null>;
+/**
+ * JPEG → smaller JPEG (longest side ≤ maxDim), or null to leave it. Browser: a canvas. `size`: the
+ * picture's size as the PDF states it, so it can be decoded straight to the size it is shrunk to.
+ */
+export type Reencode = (
+  jpeg: Uint8Array,
+  maxDim: number,
+  quality: number,
+  size?: { width: number; height: number },
+) => Promise<{ bytes: Uint8Array; width: number; height: number } | null>;
+
+/** `width`×`height` scaled down (never up) so its longer side is at most `maxDim`; at least 1×1. */
+export function fitWithin(width: number, height: number, maxDim: number): { width: number; height: number; scaled: boolean } {
+  const k = Math.min(1, maxDim / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * k));
+  const h = Math.max(1, Math.round(height * k));
+  return { width: w, height: h, scaled: w !== width || h !== height };
+}
 /** Raw 8-bit pixels (1 channel gray or 3 RGB, rows top to bottom) → JPEG, longest side ≤ maxDim. */
 export type EncodePixels = (
   px: { data: Uint8Array; width: number; height: number; channels: 1 | 3 },
@@ -223,7 +239,10 @@ export async function compressPdf(input: Uint8Array, opts: CompressOpts, codecs:
     if (filter === "/DCTDecode") {
       // Canvas output is 8-bit RGB: leave CMYK/indexed/decoded images alone.
       if (d.get(PDFName.of("Decode")) || !components(d)) continue;
-      const out = await codecs.jpeg(obj.contents, opts.maxDim, opts.quality).catch(() => null);
+      const w = d.lookup(PDFName.of("Width"));
+      const h = d.lookup(PDFName.of("Height"));
+      const size = w instanceof PDFNumber && h instanceof PDFNumber ? { width: w.asNumber(), height: h.asNumber() } : undefined;
+      const out = await codecs.jpeg(obj.contents, opts.maxDim, opts.quality, size).catch(() => null);
       onImage?.(++n);
       if (out && out.bytes.length < obj.contents.length) swapIn(ref, d, out);
     } else if (filter === "/FlateDecode" && codecs.pixels) {

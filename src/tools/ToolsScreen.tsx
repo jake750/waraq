@@ -81,13 +81,13 @@ import { nearestInDirection } from "../ui/roving";
 import { assemble, groupsPreview, loadPdf, outlineGroups, pageWeights, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
-import { compressPdf, toRgba, type EncodePixels, type Reencode } from "./compress";
+import { compressPdf, fitWithin, toRgba, type EncodePixels, type Reencode } from "./compress";
 import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
 import { pageCanvas } from "../pdf/pageCanvas";
-import PdfThumb from "../pdf/PdfThumb";
+import PdfThumb, { drawnThumbs } from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
 import { useCountUp } from "../ui/useCountUp";
 import { pickPdfs } from "./pickPdfs";
@@ -133,6 +133,8 @@ const save = (bytes: Uint8Array, name: string, src: Source) => saveOutput(bytes,
 export default function ToolsScreen({ onToast, onEdit, initialTool, current = null }: Props) {
   const t = useT();
   const [tool, setTool] = useState<Tool | null>(initialTool ?? null);
+  // A tool's page pictures are kept while it is open (scrolling back shows them at once); they go with it.
+  useEffect(() => () => drawnThumbs.clear(), [tool]);
   const [query, setQuery] = useState("");
   // The last few tools opened, shown first (as the "All tools" panels of document apps do).
   const [recent, setRecent] = useState<Tool[]>([]);
@@ -910,13 +912,20 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
 
 const PRESETS = { strong: { maxDim: 1200, quality: 0.55 }, balanced: { maxDim: 1800, quality: 0.7 }, light: { maxDim: 2600, quality: 0.82 } };
 
-const reencodeJpeg: Reencode = async (jpeg, maxDim, quality) => {
+const reencodeJpeg: Reencode = async (jpeg, maxDim, quality, size) => {
   // PDF ignores EXIF: keep the pixels as stored, or a tagged photo comes out turned and squashed.
-  const bmp = await createImageBitmap(new Blob([jpeg as BlobPart], { type: "image/jpeg" }), { imageOrientation: "none" });
-  const k = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+  // With the picture's size known (from the PDF), a big scan is decoded straight to the size it is
+  // shrunk to, instead of to a full-size bitmap first (a 6000×8000 page alone is 192 MB of pixels).
+  const to = size && fitWithin(size.width, size.height, maxDim);
+  const blob0 = new Blob([jpeg as BlobPart], { type: "image/jpeg" });
+  const bmp = await createImageBitmap(
+    blob0,
+    to?.scaled ? { imageOrientation: "none", resizeWidth: to.width, resizeHeight: to.height, resizeQuality: "high" } : { imageOrientation: "none" },
+  );
+  const fit = to?.scaled ? to : fitWithin(bmp.width, bmp.height, maxDim);
   const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(bmp.width * k));
-  c.height = Math.max(1, Math.round(bmp.height * k));
+  c.width = fit.width;
+  c.height = fit.height;
   c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
   const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", quality));
@@ -928,14 +937,15 @@ const reencodeJpeg: Reencode = async (jpeg, maxDim, quality) => {
 /** Raw gray or RGB pixels → JPEG through a canvas, scaled down to `maxDim`. */
 const encodePixels: EncodePixels = async ({ data, width, height, channels }, maxDim, quality) => {
   const img = new ImageData(toRgba(data, width, height, channels), width, height);
-  const k = Math.min(1, maxDim / Math.max(width, height));
+  const fit = fitWithin(width, height, maxDim);
   const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(width * k));
-  c.height = Math.max(1, Math.round(height * k));
-  // Kept at its size, the pixels go straight in; only a picture scaled down needs a bitmap copy first.
-  if (c.width === width && c.height === height) c.getContext("2d")!.putImageData(img, 0, 0);
+  c.width = fit.width;
+  c.height = fit.height;
+  // Kept at its size, the pixels go straight in; one scaled down is made at its new size while it
+  // becomes a bitmap (not copied full size, then scaled).
+  if (!fit.scaled) c.getContext("2d")!.putImageData(img, 0, 0);
   else {
-    const bmp = await createImageBitmap(img);
+    const bmp = await createImageBitmap(img, { resizeWidth: fit.width, resizeHeight: fit.height, resizeQuality: "high" });
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
     bmp.close();
   }

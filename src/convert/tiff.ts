@@ -10,20 +10,39 @@ async function deflate(data: Uint8Array): Promise<Uint8Array | null> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** RGB samples of an RGBA picture, laid on white where it is see-through. */
+/** RGB samples of an RGBA picture, laid on white where it is see-through (opaque pixels copied as they are). */
 function rgbOf(p: TiffPage): Uint8Array {
   const out = new Uint8Array(p.w * p.h * 3);
-  for (let i = 0, j = 0; i < p.rgba.length; i += 4, j += 3) {
-    const a = p.rgba[i + 3] / 255;
-    out[j] = Math.round(p.rgba[i] * a + 255 * (1 - a));
-    out[j + 1] = Math.round(p.rgba[i + 1] * a + 255 * (1 - a));
-    out[j + 2] = Math.round(p.rgba[i + 2] * a + 255 * (1 - a));
+  const px = p.rgba;
+  for (let i = 0, j = 0; i < px.length; i += 4, j += 3) {
+    const alpha = px[i + 3];
+    if (alpha === 255) {
+      out[j] = px[i];
+      out[j + 1] = px[i + 1];
+      out[j + 2] = px[i + 2];
+      continue;
+    }
+    const a = alpha / 255;
+    out[j] = Math.round(px[i] * a + 255 * (1 - a));
+    out[j + 1] = Math.round(px[i + 1] * a + 255 * (1 - a));
+    out[j + 2] = Math.round(px[i + 2] * a + 255 * (1 - a));
   }
   return out;
 }
 
 /** The TIFF file of `pages`, in order. */
 export async function encodeTiff(pages: TiffPage[], compress = true): Promise<Uint8Array> {
+  const w = tiffWriter(compress);
+  for (const p of pages) await w.add(p);
+  return w.finish();
+}
+
+/**
+ * A TIFF written a page at a time: each page is turned into its (compressed) strip as it is added
+ * and its pixels can go. Gathering every page's RGBA first held the whole document as raw pixels
+ * (about 15 MB a page at 200 dpi: 1.5 GB for 100 pages) before anything was written.
+ */
+export function tiffWriter(compress = true): { add(p: TiffPage): Promise<void>; finish(): Uint8Array } {
   const parts: Uint8Array[] = [];
   let size = 8;
   const push = (b: Uint8Array) => {
@@ -41,7 +60,7 @@ export async function encodeTiff(pages: TiffPage[], compress = true): Promise<Ui
   header.set([0x49, 0x49]); // "II": little-endian
   hv.setUint16(2, 42, true);
   const ifdLinks: { buf: DataView; at: number }[] = [{ buf: hv, at: 4 }];
-  for (const p of pages) {
+  const add = async (p: TiffPage) => {
     const raw = rgbOf(p);
     const packed = compress ? await deflate(raw) : null;
     const strip = push(packed ?? raw);
@@ -84,13 +103,16 @@ export async function encodeTiff(pages: TiffPage[], compress = true): Promise<Ui
     const link = ifdLinks[ifdLinks.length - 1];
     link.buf.setUint32(link.at, ifdAt, true);
     ifdLinks.push({ buf: v, at: 2 + entries.length * 12 });
-  }
-  const out = new Uint8Array(size);
-  out.set(header, 0);
-  let at = 8;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
+  };
+  const finish = () => {
+    const out = new Uint8Array(size);
+    out.set(header, 0);
+    let at = 8;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  };
+  return { add, finish };
 }

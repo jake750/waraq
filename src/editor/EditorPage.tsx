@@ -18,8 +18,9 @@ import { FONT_UI, NASKH, fittedSize, fontNameIn } from "./retext";
 import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
-import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke } from "./geometry";
+import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke, liveStroke } from "./geometry";
 import { reducedMotion } from "../ui/motion";
+import { perFrame } from "../ui/pace";
 
 export type Tool = "select" | "retext" | "highlight" | "underline" | "strike" | "replace" | "squiggly" | "caret" | "cloud" | "ink" | "marker" | "eraser" | "rect" | "ellipse" | "line" | "arrow" | "text" | "note" | "date" | "redact" | "link" | "callout" | "measure" | "field" | "polygon" | "polyline" | FillKind;
 /** Tools that put a tick, cross or dot where the page is tapped, again on every tap. */
@@ -84,7 +85,8 @@ type Props = {
 
 type Draft =
   | { kind: "sel"; rects: Rect[]; text: string }
-  | { kind: "ink"; pts: Pt[] }
+  /** `pts` is the gesture's own (growing) list; `d` its path on screen. */
+  | { kind: "ink"; pts: Pt[]; d: string }
   | { kind: "shape"; a: Pt; b: Pt }
   /** A selected group being dragged, by this much (page points). */
   | { kind: "group"; dx: number; dy: number }
@@ -185,6 +187,8 @@ function EditorPage(p: Props) {
     ready?: Promise<void>;
     last?: Pt;
     pts?: Pt[];
+    /** The freehand stroke's path so far, extended a point at a time (see liveStroke). */
+    stroke?: (pts: Pt[]) => string;
   } | null>(null);
   const w = p.size.w * p.scale;
   const h = p.size.h * p.scale;
@@ -427,7 +431,11 @@ function EditorPage(p: Props) {
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     gesture.current = { start: at, screen: [e.clientX, e.clientY], pts: [at] };
-    if (FREEHAND.includes(p.tool)) setDraft({ kind: "ink", pts: [at] });
+    if (FREEHAND.includes(p.tool)) {
+      const g = gesture.current;
+      g.stroke = liveStroke(toView);
+      setDraft({ kind: "ink", pts: g.pts!, d: g.stroke(g.pts!) });
+    }
     if (p.tool === "eraser") erase(at, []);
     if (TEXT_TOOLS.includes(p.tool)) {
       const g = gesture.current;
@@ -461,7 +469,8 @@ function EditorPage(p: Props) {
       const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
       if (evs.length) for (const ev of evs) g.pts!.push(toPdf(ev));
       else g.pts!.push(at);
-      setDraft({ kind: "ink", pts: [...g.pts!] });
+      // The same list, not a copy of every point so far on each move; the path grows the same way.
+      setDraft({ kind: "ink", pts: g.pts!, d: (g.stroke ??= liveStroke(toView))(g.pts!) });
     } else if (SHAPES.includes(p.tool)) {
       // Shift: lines at 45° steps, square boxes and round circles.
       const b = !e.shiftKey ? at : p.tool === "line" || p.tool === "arrow" ? constrainAngle(g.start, at) : squareCorner(g.start, at);
@@ -616,7 +625,8 @@ function EditorPage(p: Props) {
     if (!h && p.group.includes(m.id)) {
       el.setPointerCapture(e.pointerId);
       let moved: { dx: number; dy: number } | null = null;
-      const onMove = (ev: PointerEvent) => {
+      // Worked out once a frame from the newest pointer position, however often the pointer reports.
+      const frame = perFrame((ev: PointerEvent) => {
         if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
         let [cx, cy] = [ev.clientX, ev.clientY];
         if (ev.shiftKey) {
@@ -626,8 +636,10 @@ function EditorPage(p: Props) {
         const at = toPdf({ clientX: cx, clientY: cy });
         moved = { dx: at[0] - start[0], dy: at[1] - start[1] };
         setDraft({ kind: "group", ...moved });
-      };
+      });
+      const onMove = (ev: PointerEvent) => frame.push(ev);
       const onUp = () => {
+        frame.flush();
         el.removeEventListener("pointermove", onMove as EventListener);
         el.removeEventListener("pointerup", onUp);
         el.removeEventListener("pointercancel", onUp);
@@ -653,7 +665,8 @@ function EditorPage(p: Props) {
         ys.push(b.y, b.y + b.h / 2, b.y + b.h);
       }
     let last: Mark | null = null;
-    const onMove = (ev: PointerEvent) => {
+    // Snapping and reshaping run once a frame, with the newest pointer position.
+    const frame = perFrame((ev: PointerEvent) => {
       // A small wobble while tapping to select isn't a move.
       if (!last && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
       let [cx, cy] = [ev.clientX, ev.clientY];
@@ -673,8 +686,10 @@ function EditorPage(p: Props) {
       }
       last = reshape(m, h, start, toPdf({ clientX: cx, clientY: cy }), cx - sx, ev.shiftKey);
       setDraft({ kind: "live", id: m.id, mark: last, gx: guides.gx, gy: guides.gy });
-    };
+    });
+    const onMove = (ev: PointerEvent) => frame.push(ev);
     const onUp = () => {
+      frame.flush();
       el.removeEventListener("pointermove", onMove as EventListener);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onUp);
@@ -1109,7 +1124,7 @@ function EditorPage(p: Props) {
               })}
             {draft?.kind === "ink" && (
               <path
-                d={svgStroke(draft.pts, toView)}
+                d={draft.d}
                 fill="none"
                 stroke={css(p.color)}
                 strokeWidth={sw(p.tool === "marker" ? markerWidth(p.stroke) : p.stroke)}

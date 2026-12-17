@@ -511,6 +511,15 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     },
     [doc],
   );
+  /**
+   * Every page's text, read one page after another. Asking for all of them at once sent pdf.js a
+   * text request per page together (a 1000-page file: 1000 pages parsed side by side in its worker).
+   */
+  const allLayouts = async (): Promise<PageLayout[]> => {
+    const out: PageLayout[] = [];
+    for (let i = 0; i < sizes.length; i++) out.push(await layout(i).catch(() => ({ text: "", boxes: [] })));
+    return out;
+  };
 
   // The page in the middle of the screen: images and signatures go there.
   const currentPage = () => {
@@ -1438,7 +1447,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 className="ed-find"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  const layouts = await Promise.all(sizes.map((_, i) => layout(i).catch(() => ({ text: "", boxes: [] }))));
+                  const layouts = await allLayouts();
                   const found = redactionsFor(layouts, findQ);
                   if (found.length) dispatch({ type: "addMany", marks: found });
                   onToast(found.length ? t.edFoundRedact(found.length) : t.edFoundNone);
@@ -1458,7 +1467,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                   if (replacing) return;
                   setReplacing(true);
                   try {
-                    const layouts = await Promise.all(sizes.map((_, i) => layout(i).catch(() => ({ text: "", boxes: [] }))));
+                    const layouts = await allLayouts();
                     const r = await replaceAll(layouts, marks, findQ.trim(), replQ, { matchCase: false, wholeWord }, {
                       page: async (i) => {
                         const pg = await doc.getPage(i + 1);

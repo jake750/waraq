@@ -20,6 +20,7 @@ import { startLayout } from "../ui/breakpoints";
 import { Bookmark as BookmarkIcon, X, Pause, Play, Volume2, LoaderCircle, Pencil, ClipboardCopy } from "lucide-react";
 import { canSpeak, deviceVoice, narrator, type NarratorStatus } from "./speech";
 import { useWakeLock } from "../ui/wakeLock";
+import { pacer } from "../ui/pace";
 import { whenIdle } from "../ui/idle";
 import { loadPanelOpen, loadPanelTab, loadSearchOptions, saveSearchOptions, loadSpeechRate, savePanelOpen, savePanelTab, saveSpeechRate, SPEECH_RATES } from "../prefs";
 import { bookmarkLabel, bookmarksText, renameBookmark, toggleBookmark, type Bookmark } from "./bookmarks";
@@ -222,6 +223,8 @@ export default function ReaderScreen(p: Props) {
       let anyText = false;
       const opts = { loose: !exact, caseSensitive: matchCase, wholeWord };
       const found: (Match & { page: number })[] = [];
+      // Results go out a few times a second (each copy re-outlines every hit so far), not per 10 pages.
+      const due = pacer(120);
       for (let i = 0; i < doc.numPages; i++) {
         if (cancelled) return;
         let layout = layouts.current.get(i);
@@ -231,7 +234,7 @@ export default function ReaderScreen(p: Props) {
         }
         if (layout.text.trim()) anyText = true;
         for (const m of findMatches([layout.text], q, opts, folds.current)) found.push({ ...m, page: i });
-        if (i % 10 === 9 || i === doc.numPages - 1) {
+        if (due(i === doc.numPages - 1)) {
           const done = i + 1;
           const snapshot = [...found];
           if (!cancelled)
@@ -301,9 +304,11 @@ export default function ReaderScreen(p: Props) {
     if (tab !== "comments" || comments) return;
     let cancelled = false;
     setComments({ list: [], done: 0, total: doc.numPages });
+    // A few updates a second, not one (and a copy of the whole list) per page.
+    const due = pacer(150);
     documentComments(
       doc,
-      (found, done) => !cancelled && setComments({ list: [...found], done, total: doc.numPages }),
+      (found, done) => !cancelled && due(done === doc.numPages) && setComments({ list: [...found], done, total: doc.numPages }),
       () => cancelled,
     ).catch(() => !cancelled && setComments((c) => c && { ...c, done: c.total }));
     return () => {

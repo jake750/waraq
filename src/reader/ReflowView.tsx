@@ -22,11 +22,32 @@ export function stepSize(size: number, dir: 1 | -1): number {
   return REFLOW_SIZES[Math.min(REFLOW_SIZES.length - 1, Math.max(0, at + dir))];
 }
 
-const median = (xs: number[]) => {
-  if (!xs.length) return 12;
-  const s = [...xs].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
-};
+/**
+ * The median of every line size read so far, kept as counts per 0.01 pt (sizes past 300 pt count as
+ * 300): adding a batch of pages costs its own lines, where sorting every size read so far again on
+ * each batch grew with the length of the book.
+ */
+export class SizeMedian {
+  private counts = new Uint32Array(30_001);
+  private n = 0;
+  add(sizes: number[]) {
+    for (const s of sizes) {
+      this.counts[Math.max(0, Math.min(30_000, Math.round(s * 100)))]++;
+      this.n++;
+    }
+  }
+  /** The size at the middle of the sorted sizes (12 when none yet). */
+  get value(): number {
+    if (!this.n) return 12;
+    const want = Math.floor(this.n / 2);
+    let seen = 0;
+    for (let i = 0; i < this.counts.length; i++) {
+      seen += this.counts[i];
+      if (seen > want) return i / 100;
+    }
+    return 300;
+  }
+}
 
 type Page = { page: number; paras: Para[] };
 
@@ -69,7 +90,7 @@ export default function ReflowView({ doc, start, labels, toneClass, onClose, onC
   const [pages, setPages] = useState<Page[]>([]);
   const [range, setRange] = useState({ first: start, last: start - 1 });
   const [busy, setBusy] = useState(false);
-  const sizes = useRef<number[]>([]);
+  const sizes = useRef(new SizeMedian());
   const scroller = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const reading = useRef(start);
@@ -80,8 +101,8 @@ export default function ReflowView({ doc, start, labels, toneClass, onClose, onC
     async (from: number, to: number): Promise<Page[]> => {
       const lines: { page: number; lines: Line[] }[] = [];
       for (let p = from; p <= to; p++) lines.push({ page: p, lines: linesOf(await pageLayout(doc, p - 1).catch(() => ({ text: "", boxes: [] }))) });
-      sizes.current.push(...lines.flatMap((l) => l.lines.map((x) => x.size)));
-      const body = median(sizes.current);
+      sizes.current.add(lines.flatMap((l) => l.lines.map((x) => x.size)));
+      const body = sizes.current.value;
       return lines.map((l) => ({ page: l.page, paras: paragraphsOf(l.lines, body) }));
     },
     [doc],
@@ -122,8 +143,18 @@ export default function ReflowView({ doc, start, labels, toneClass, onClose, onC
     return () => io.disconnect();
   }, [more]);
 
-  // Which page is being read: the last page heading that has passed the top.
+  // Which page is being read: the last page heading that has passed the top. Measured once a frame
+  // at most: each scroll event read the position of every page heading above the view.
+  const scrollFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
   const onScroll = () => {
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      readingPage();
+    });
+  };
+  const readingPage = () => {
     const el = scroller.current;
     if (!el) return;
     const top = el.getBoundingClientRect().top + 8;
@@ -133,6 +164,11 @@ export default function ReflowView({ doc, start, labels, toneClass, onClose, onC
       else break;
     }
     reading.current = page;
+  };
+  /** The page being read right now (a scroll not yet measured this frame counts). */
+  const pageNow = () => {
+    readingPage();
+    return reading.current;
   };
 
   const resize = (dir: 1 | -1 | 0) => {
@@ -145,7 +181,7 @@ export default function ReflowView({ doc, start, labels, toneClass, onClose, onC
   keyRef.current = (e) => {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0")) resize(e.key === "-" ? -1 : e.key === "0" ? 0 : 1);
-    else if (e.key === "Escape" && !menu && !(e.target as HTMLElement | null)?.closest?.("[role=dialog], [role=menu]")) onClose(reading.current);
+    else if (e.key === "Escape" && !menu && !(e.target as HTMLElement | null)?.closest?.("[role=dialog], [role=menu]")) onClose(pageNow());
     else return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -164,7 +200,7 @@ export default function ReflowView({ doc, start, labels, toneClass, onClose, onC
   return (
     <div className={`reflow${toneClass}`} role="region" aria-label={t.reflowOpen}>
       <div className="reflow-bar" role="toolbar" aria-label={t.reflowOpen} onKeyDown={onRovingKey}>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onClose(reading.current)}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onClose(pageNow())}>
           <X size={ICON.sm} aria-hidden />
           {t.reflowClose}
         </button>

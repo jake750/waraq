@@ -63,3 +63,44 @@ where, and the gain (measured, or reasoned from the code path).
 20. **A page's text content is let go once its text layer is built** (`PageView.tsx`): the full
     `getTextContent` result (every glyph run, marked content) stayed referenced for as long as the
     page was mounted, though the built layer is only rescaled afterwards.
+## Batch 2 (20 items)
+
+1. **TIFF pages are written as they come** (`tiff.ts` `tiffWriter`, `run.ts`): a multi-page TIFF kept
+   every page's raw pixels until the end; each page is now compressed into the file and let go, and
+   opaque pixels skip the see-through blend.
+2. **Conversions hand pdf.js the bytes they read** (`native.ts`): not done here; the speed batch
+   shipped the same change (`owned`) first.
+3. **A pen stroke being drawn grows its path, not rebuilds it** (`geometry.ts` `liveStroke`,
+   `EditorPage.tsx`): every pointer move rebuilt the whole SVG path from all its points.
+4. **The editor reads page layouts one at a time** (`EditorScreen.tsx` `allLayouts`): a find over a big
+   file asked pdf.js for every page's text at once.
+5. **Print waits for each page picture to load, not to decode** (`print.ts` `loaded`): `img.decode()`
+   decoded every page of a 500-page print into memory before the dialog opened.
+6. **Reflow's body size is a running histogram** (`ReflowView.tsx` `SizeMedian`): the median font size
+   was re-sorted from every line read so far for each new page.
+7. **Reflow works out the reading page once a frame** (`ReflowView.tsx`): every scroll event walked
+   the page headings.
+8. **Compress decodes big pictures straight to their new size** (`compress.ts` `fitWithin`, the
+   re-encoder gets the size from the PDF): a 40-megapixel scan was decoded full size, then shrunk.
+9. **Raw-pixel pictures become a bitmap at their reduced size** (`encodePixels`): the bitmap was a
+   full-size copy, scaled only when drawn.
+10. **Grayscale lets go of each page's canvas** (`grayscale.ts`): the OffscreenCanvas kept its pixels
+    until the garbage collector found it.
+11. **Thumbnails already drawn are kept, within a budget** (`PdfThumb.tsx` `drawnThumbs`): scrolling
+    back over the thumbnail strip or a tool's page grid drew every page again.
+12. **The comments list fills in a few times a second** (`ReaderScreen.tsx`, `pacer` in `ui/pace.ts`):
+    it copied the whole list and re-rendered for every page read.
+13. **Dragging marks works once a frame** (`EditorPage.tsx`, `perFrame`): snapping and reshaping ran
+    for every pointer report, several a frame with pens and fast screens.
+14. **Search results go out a few times a second** (`ReaderScreen.tsx`): every 10 pages each copy
+    re-outlined every hit so far; on a 1000-page book that was 100 rebuilds.
+15. **Conversion progress under 1% keeps the same queue** (`queue.ts`): a page-by-page report
+    re-rendered the whole queue list for each page.
+16. **PDF lines are measured in one pass** (`fromPdf.ts` `linesOf`): no copies of each line's boxes,
+    no spread into `Math.max` (which throws on a very long line), and skipped lines cost nothing.
+17. **A draft's size is measured once** (`drafts.ts`): each pause in editing stringified every kept
+    draft, images included, only to measure it.
+18. **Draft pictures decode with a plain loop** (`drafts.ts` `fromB64`).
+19. **Each line's direction is worked out once** (`fromPdf.ts` `paragraphsOf`).
+20. **A tool's file is parsed by pdf-lib and pdf.js at once** (`loadSource`): not done here; the
+    speed batch shipped the same change first.

@@ -43,3 +43,16 @@ test("drafts that would grow too big keep only the newest", async () => {
   expect(await s.get("c")).not.toBe(null);
   expect(await s.get("a")).toBe(null); // three 13 MB drafts don't fit; the newest always does
 });
+
+test("a kept draft's size is measured once and stored with it", async () => {
+  const kv = memKV();
+  const s = new DraftStore(kv);
+  await s.put("a", [note], {});
+  const [a] = (await kv.get<{ size: number }[]>("drafts"))!;
+  expect(a.size).toBe(JSON.stringify({ ...a, size: undefined }).length);
+  // The stored size is what counts: one that claims to be over the budget is let go.
+  await kv.set("drafts", [{ ...a, size: 25 * 1024 * 1024 }]);
+  await s.put("b", [note], {});
+  expect(await s.get("a")).toBe(null);
+  expect(await s.get("b")).not.toBe(null);
+});

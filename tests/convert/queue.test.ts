@@ -160,3 +160,13 @@ test("a save folder shows by its own name", () => {
   expect(folderLabel("/home/me/تقارير/")).toBe("تقارير");
   expect(folderLabel("C:\\")).toBe("C:");
 });
+
+test("progress steps under 1% keep the same queue (no re-render per page)", () => {
+  let q = run(emptyQueue, add("a.pdf"), { type: "run" });
+  const id = nextJob(q)!.id;
+  q = run(q, { type: "start", id }, { type: "progress", id, value: 0.5 });
+  expect(q.jobs[0].progress).toBe(0.5);
+  expect(run(q, { type: "progress", id, value: 0.505 })).toBe(q);
+  expect(run(q, { type: "progress", id, value: 0.52 }).jobs[0].progress).toBe(0.52);
+  expect(run(q, { type: "progress", id: 999, value: 0.9 })).toBe(q);
+});

@@ -97,8 +97,13 @@ export function reduce(q: Queue, a: Action): Queue {
       return q.jobs.some((j) => j.state === "queued") ? { ...q, running: true } : q;
     case "start":
       return update(q, a.id, (j) => (j.state === "queued" ? { ...j, state: "running", progress: 0 } : null));
-    case "progress":
-      return update(q, a.id, (j) => (j.state === "running" ? { ...j, progress: Math.max(0, Math.min(1, a.value)) } : null));
+    case "progress": {
+      // Engines report per page: a step under 1% keeps the same queue, so the list doesn't re-render.
+      const value = Math.max(0, Math.min(1, a.value));
+      const job = q.jobs.find((j) => j.id === a.id);
+      if (!job || job.state !== "running" || Math.abs(value - job.progress) < 0.01) return q;
+      return update(q, a.id, (j) => ({ ...j, progress: value }));
+    }
     case "done":
       return settle(update(q, a.id, (j) => (j.state === "running" ? { ...j, state: "done", progress: 1, output: a.output } : null)));
     case "fail":

@@ -192,6 +192,38 @@ export function svgStroke(pts: Pt[], map: (p: Pt) => Pt = (p) => p): string {
   return `M${n(start[0])} ${n(start[1])}` + curves.map((c) => " C" + c.map((p) => `${n(p[0])} ${n(p[1])}`).join(" ")).join("");
 }
 
+/**
+ * `svgStroke` for a stroke still being drawn, built a point at a time: every curve but the last is
+ * final once the next point exists, so its text is kept and only the last curve is written again.
+ * Rebuilding the whole path on every pointer move made a long stroke slower the longer it got.
+ * Returns the same string as `svgStroke(pts, map)` for points that only ever grow.
+ */
+export function liveStroke(map: (p: Pt) => Pt = (p) => p): (pts: Pt[]) => string {
+  const n = (v: number) => Math.round(v * 100) / 100;
+  const at = (p: Pt) => `${n(p[0])} ${n(p[1])}`;
+  const curve = (c: Cubic) => " C" + c.map(at).join(" ");
+  const seen: Pt[] = []; // mapped points so far
+  let head = ""; // "M…" plus the curves that can no longer change
+  let done = 0; // curves in `head`
+  return (pts) => {
+    while (seen.length < pts.length) seen.push(map(pts[seen.length]));
+    if (!seen.length) return "";
+    if (seen.length < 3) return svgStroke(pts, map);
+    if (!head) head = `M${at(seen[0])}`;
+    const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const quad = (p0: Pt, q: Pt, p2: Pt): Cubic => [
+      [p0[0] + (2 / 3) * (q[0] - p0[0]), p0[1] + (2 / 3) * (q[1] - p0[1])],
+      [p2[0] + (2 / 3) * (q[0] - p2[0]), p2[1] + (2 / 3) * (q[1] - p2[1])],
+      p2,
+    ];
+    const from = (i: number) => (i === 1 ? seen[0] : mid(seen[i - 1], seen[i]));
+    // Curves 1 … len-3 end at a midpoint and never change again.
+    for (let i = done + 1; i <= seen.length - 3; i++, done++) head += curve(quad(from(i), seen[i], mid(seen[i], seen[i + 1])));
+    const last = seen.length - 2;
+    return head + curve(quad(from(last), seen[last], seen[last + 1]));
+  };
+}
+
 /** Bounding box of a mark's geometry (without stroke width). */
 export function markBounds(m: Mark): Rect {
   let pts: Pt[];

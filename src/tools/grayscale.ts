@@ -186,5 +186,7 @@ export const canvasGrayJpeg: GrayJpeg = async (jpeg) => {
   g.drawImage(bmp, 0, 0);
   bmp.close();
   const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+  // Its bitmap goes now, not whenever the collector gets to it: a file of big scans made one per picture.
+  c.width = c.height = 0;
   return new Uint8Array(await blob.arrayBuffer());
 };

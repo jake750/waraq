@@ -59,6 +59,15 @@ export async function printDocument(
   return printPages(doc, onProgress);
 }
 
+/** Resolves once the picture's file is loaded (or failed to), without decoding it. */
+export function loaded(img: HTMLImageElement): Promise<void> {
+  if (img.complete) return Promise.resolve();
+  return new Promise((done) => {
+    img.addEventListener("load", () => done(), { once: true });
+    img.addEventListener("error", () => done(), { once: true });
+  });
+}
+
 async function printPages(doc: PDFDocumentProxy, onProgress?: (done: number, total: number) => void): Promise<void> {
   clearSheet();
   const el = document.createElement("div");
@@ -102,7 +111,9 @@ async function printPages(doc: PDFDocumentProxy, onProgress?: (done: number, tot
   await encoding;
   onProgress?.(doc.numPages, doc.numPages);
   document.body.append(el);
-  await Promise.all([...el.querySelectorAll("img")].map((img) => img.decode().catch(() => {})));
+  // Loaded, not decoded: decode() on every page at once held every page as a full bitmap together
+  // (about 9 MB each at 150 dpi). Printing decodes them a page at a time as it lays them out.
+  await Promise.all([...el.querySelectorAll("img")].map(loaded));
   window.addEventListener("afterprint", clearSheet, { once: true });
   if (isMac() && "__TAURI_INTERNALS__" in window) await invoke("print_window");
   else window.print();

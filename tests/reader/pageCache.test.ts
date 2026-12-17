@@ -45,3 +45,18 @@ test("the key changes with anything that changes the picture", () => {
   expect(pageKey("doc", 3, 1.5, 2, "d", 0, 0)).toBe(k);
   expect(new Set([pageKey("doc", 4, 1.5, 2, "d", 0, 0), pageKey("doc", 3, 1.6, 2, "d", 0, 0), pageKey("doc", 3, 1.5, 2, "n1", 0, 0), pageKey("doc", 3, 1.5, 2, "d", 90, 0), pageKey("doc", 3, 1.5, 2, "d", 0, 1)]).has(k)).toBe(false);
 });
+
+test("a thumbnail's cache key changes with everything that changes its picture", async () => {
+  const { thumbKey } = await import("../../src/pdf/PdfThumb");
+  const base = thumbKey("fp", 3, 132, 0, false, false);
+  expect(thumbKey("fp", 3, 132, 0, false, false)).toBe(base);
+  for (const other of [
+    thumbKey("fp2", 3, 132, 0, false, false),
+    thumbKey("fp", 4, 132, 0, false, false),
+    thumbKey("fp", 3, 168, 0, false, false),
+    thumbKey("fp", 3, 132, 90, false, false),
+    thumbKey("fp", 3, 132, 0, true, false),
+    thumbKey("fp", 3, 132, 0, false, { level: 1 } as never),
+  ])
+    expect(other).not.toBe(base);
+});

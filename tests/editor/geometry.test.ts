@@ -216,3 +216,14 @@ test("arrow keys move a mark the way they point on a turned page", () => {
   }
   expect(screenToUser(3, -2, -90)).toEqual(screenToUser(3, -2, 270));
 });
+
+test("liveStroke builds the same path as svgStroke, a point at a time", async () => {
+  const { liveStroke } = await import("../../src/editor/geometry");
+  const map = (p: [number, number]): [number, number] => [p[0] * 1.5 + 3, p[1] * 1.5 - 7];
+  const live = liveStroke(map);
+  const pts: [number, number][] = [];
+  for (let i = 0; i < 40; i++) {
+    pts.push([i * 3.3, Math.sin(i / 3) * 20]);
+    expect(live(pts)).toBe(svgStroke(pts, map));
+  }
+});

@@ -1,5 +1,5 @@
 import { inflateSync } from "node:zlib";
-import { encodeTiff } from "../../src/convert/tiff";
+import { encodeTiff, tiffWriter } from "../../src/convert/tiff";
 
 /** Reads back the tags of each page (IFD) of a little-endian TIFF. */
 function readTiff(b: Uint8Array) {
@@ -47,4 +47,18 @@ test("without compression the samples are stored as they are", async () => {
   const [p] = readTiff(b);
   expect(p[259]).toBe(1);
   expect([...b.slice(p[273], p[273] + 6)]).toEqual([99, 20, 30, 99, 20, 30]);
+});
+
+test("written a page at a time, the file is the same as from all pages at once", async () => {
+  const w = tiffWriter(false);
+  await w.add(page(4, 3, 200));
+  await w.add(page(2, 2, 10));
+  expect([...w.finish()]).toEqual([...(await encodeTiff([page(4, 3, 200), page(2, 2, 10)], false))]);
+});
+
+test("see-through pixels are laid on white; opaque ones are kept", async () => {
+  const rgba = new Uint8ClampedArray([10, 20, 30, 255, 0, 0, 0, 0, 100, 100, 100, 128]);
+  const b = await encodeTiff([{ rgba, w: 3, h: 1, dpi: 72 }], false);
+  const [p] = readTiff(b);
+  expect([...b.slice(p[273], p[273] + 9)]).toEqual([10, 20, 30, 255, 255, 255, 177, 177, 177]);
 });
