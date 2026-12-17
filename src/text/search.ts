@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { detectRtl, foldChar, isRemovable } from "./arabic";
+import { cleanupIfIdle } from "../reader/pageLease";
 
 // ---------------------------------------------------------------------------
 // Page text in reading order
@@ -296,7 +297,8 @@ export function pageLayout(doc: PDFDocumentProxy, pageIndex: number): Promise<Pa
 async function readLayout(doc: PDFDocumentProxy, pageIndex: number): Promise<PageLayout> {
   const page = await doc.getPage(pageIndex + 1);
   const tc = await page.getTextContent();
-  page.cleanup(); // the search scan visits every page; don't keep them all alive
+  // The search scan visits every page: don't keep them all alive, but leave the ones on screen.
+  cleanupIfIdle(doc, page, pageIndex + 1);
   return buildPageLayout(tc.items.filter((it) => "str" in it) as unknown as GlyphItem[]);
 }
 
@@ -322,13 +324,27 @@ function looseExtra(c: string): string {
   return c;
 }
 
+/** A page's text folded for searching, and for every folded char its index in the page's text. */
+type Folded = { text: string; map: Uint32Array };
 /**
- * Folded copy of `s` plus, for every folded char, its index in `s`. Any run of white space (a line
- * break included) is one space, so a phrase still matches where the page wraps it.
+ * Pages already folded, per way of folding (by the page's text): typing a query searches every
+ * page again, and folding a long book letter by letter on each key was most of that work.
+ * Holds one way of folding at a time.
  */
-function fold(s: string, opts: SearchOpts): { text: string; map: number[] } {
+export type FoldCache = Map<string, Map<string, Folded>>;
+
+/**
+ * Folded copy of `s` plus, for every folded char, its index in `s` (4 bytes each, not a JS number
+ * array). Any run of white space (a line break included) is one space, so a phrase still matches
+ * where the page wraps it.
+ */
+function fold(s: string, opts: SearchOpts, cache?: FoldCache): Folded {
+  const how = `${opts.loose ? "l" : ""}${opts.caseSensitive ? "c" : ""}`;
+  const known = cache?.get(how)?.get(s);
+  if (known) return known;
   let text = "";
-  const map: number[] = [];
+  let map = new Uint32Array(s.length + 8);
+  let n = 0;
   for (let i = 0; i < s.length; i++) {
     let c = s[i];
     if (/\s/.test(c)) {
@@ -337,18 +353,33 @@ function fold(s: string, opts: SearchOpts): { text: string; map: number[] } {
     }
     if (opts.loose) c = looseExtra(foldChar(c));
     if (!opts.caseSensitive) c = c.toLowerCase();
-    for (const _ of c) map.push(i);
+    if (n + c.length > map.length) {
+      const grown = new Uint32Array(map.length * 2 + c.length);
+      grown.set(map);
+      map = grown;
+    }
+    for (let k = 0; k < c.length; k++) map[n++] = i;
     text += c;
   }
-  return { text, map };
+  const out = { text, map: map.subarray(0, n) };
+  if (cache) {
+    let m = cache.get(how);
+    // One way of folding is kept: changing the search options lets the other go.
+    if (!m) {
+      cache.clear();
+      cache.set(how, (m = new Map()));
+    }
+    m.set(s, out);
+  }
+  return out;
 }
 
-export function findMatches(pages: string[], query: string, opts: SearchOpts): Match[] {
+export function findMatches(pages: string[], query: string, opts: SearchOpts, cache?: FoldCache): Match[] {
   const q = fold(query.trim(), opts).text;
   if (!q) return [];
   const out: Match[] = [];
   pages.forEach((page, p) => {
-    const { text, map } = fold(page, opts);
+    const { text, map } = fold(page, opts, cache);
     let from = 0;
     for (;;) {
       const at = text.indexOf(q, from);

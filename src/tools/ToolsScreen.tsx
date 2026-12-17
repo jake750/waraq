@@ -81,7 +81,7 @@ import { nearestInDirection } from "../ui/roving";
 import { assemble, groupsPreview, loadPdf, outlineGroups, pageWeights, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
-import { compressPdf, type EncodePixels, type Reencode } from "./compress";
+import { compressPdf, toRgba, type EncodePixels, type Reencode } from "./compress";
 import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
@@ -704,17 +704,22 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
   const [counts, setCounts] = useState<Record<number, number>>({});
   useEffect(() => {
     let alive = true;
-    for (const f of list) {
-      if (counts[f.id] !== undefined) continue;
-      readDocument(f.ref)
-        .then((b) => openPdf(b, undefined, { owned: true }))
-        .then((d) => {
-          const n = d.numPages;
-          d.loadingTask.destroy().catch(() => {});
-          if (alive) setCounts((c) => ({ ...c, [f.id]: n }));
-        })
-        .catch(() => alive && setCounts((c) => ({ ...c, [f.id]: 0 })));
-    }
+    // One file at a time, its bytes handed to pdf.js (no copy): picking twenty big files used to
+    // read and open all of them at once, holding every one in memory twice.
+    (async () => {
+      for (const f of list) {
+        if (!alive) return;
+        if (counts[f.id] !== undefined) continue;
+        const n = await readDocument(f.ref)
+          .then((b) => openPdf(b, undefined, { owned: true }))
+          .then((d) => {
+            d.loadingTask.destroy().catch(() => {});
+            return d.numPages;
+          })
+          .catch(() => 0);
+        if (alive) setCounts((c) => ({ ...c, [f.id]: n }));
+      }
+    })();
     return () => {
       alive = false;
     };
@@ -913,20 +918,18 @@ const reencodeJpeg: Reencode = async (jpeg, maxDim, quality) => {
 
 /** Raw gray or RGB pixels → JPEG through a canvas, scaled down to `maxDim`. */
 const encodePixels: EncodePixels = async ({ data, width, height, channels }, maxDim, quality) => {
-  const rgba = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0, j = 0; i < width * height; i++, j += channels) {
-    rgba[i * 4] = data[j];
-    rgba[i * 4 + 1] = data[channels === 3 ? j + 1 : j];
-    rgba[i * 4 + 2] = data[channels === 3 ? j + 2 : j];
-    rgba[i * 4 + 3] = 255;
-  }
-  const bmp = await createImageBitmap(new ImageData(rgba, width, height));
+  const img = new ImageData(toRgba(data, width, height, channels), width, height);
   const k = Math.min(1, maxDim / Math.max(width, height));
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(width * k));
   c.height = Math.max(1, Math.round(height * k));
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close();
+  // Kept at its size, the pixels go straight in; only a picture scaled down needs a bitmap copy first.
+  if (c.width === width && c.height === height) c.getContext("2d")!.putImageData(img, 0, 0);
+  else {
+    const bmp = await createImageBitmap(img);
+    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+  }
   const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", quality));
   const out = blob ? { bytes: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height } : null;
   c.width = c.height = 0;
@@ -1461,13 +1464,15 @@ function A11yTool({ fail }: { fail(e: unknown): void }) {
       setSaved([]);
       const bytes = await readDocument(f.ref);
       // Scanned pages and the language come from the text pdf.js finds (the first 300 pages).
-      const doc = await openPdf(bytes);
+      const doc = await openPdf(bytes); // a copy: the check below reads `bytes` too
       let textless = 0;
       let sample = "";
       const pages = Math.min(doc.numPages, 300);
       try {
         for (let n = 1; n <= pages; n++) {
-          const tc = await (await doc.getPage(n)).getTextContent();
+          const page = await doc.getPage(n);
+          const tc = await page.getTextContent();
+          page.cleanup(); // up to 300 pages: don't keep each one parsed until the check ends
           const s = tc.items.map((it) => ("str" in it ? it.str : "")).join("");
           if (s.replace(/\s/g, "").length < 20) textless++;
           if (sample.length < 2000) sample += s;

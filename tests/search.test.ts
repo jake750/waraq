@@ -202,3 +202,15 @@ describe("pageLayout cache", () => {
     expect(reads.filter((n) => n === 1)).toHaveLength(2);
   });
 });
+
+test("a fold cache gives the same hits and keeps one way of folding", () => {
+  const cache = new Map();
+  const pages = ["قال الْكِتَابُ مفيد", "Straße İstanbul ISTANBUL"];
+  expect(findMatches(pages, "الكتاب", L, cache)).toEqual(findMatches(pages, "الكتاب", L));
+  expect(findMatches(pages, "istanbul", L, cache)).toEqual(findMatches(pages, "istanbul", L));
+  expect(cache.size).toBe(1);
+  expect(cache.values().next().value.size).toBe(2);
+  // Other options: the old folds go, the hits stay right.
+  expect(findMatches(pages, "ISTANBUL", { loose: false, caseSensitive: true }, cache)).toEqual([{ page: 1, start: 16, end: 24 }]);
+  expect(cache.size).toBe(1);
+});

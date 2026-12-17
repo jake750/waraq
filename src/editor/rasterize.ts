@@ -7,7 +7,7 @@ const DPI = 200;
 const MAX_PIXELS = 24e6;
 
 export async function rasterizePage(bytes: Uint8Array, pageIndex: number): Promise<Uint8Array> {
-  const doc = await openPdf(bytes.slice());
+  const doc = await openPdf(bytes); // openPdf copies: the caller's bytes stay whole
   try {
     const page = await doc.getPage(pageIndex + 1);
     const base = page.getViewport({ scale: 1, rotation: 0 });

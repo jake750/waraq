@@ -115,3 +115,28 @@ test("placeInPage: the view's top as a share of its page", async () => {
   expect(placeInPage(1333.33, 1000, 1000)).toBe(0.333);
   expect(placeInPage(10, 0, 0)).toBe(0);
 });
+
+test("rowIndexAt finds the row under a position by binary search", async () => {
+  const { rowIndexAt } = await import("../src/reader/layout");
+  const tops = pageOffsets(Array.from({ length: 5000 }, () => 100), 10);
+  expect(rowIndexAt(-50, tops)).toBe(0);
+  expect(rowIndexAt(0, tops)).toBe(0);
+  expect(rowIndexAt(109, tops)).toBe(0);
+  expect(rowIndexAt(110, tops)).toBe(1);
+  expect(rowIndexAt(110 * 4321 + 5, tops)).toBe(4321);
+  expect(rowIndexAt(1e9, tops)).toBe(4999);
+  expect(rowIndexAt(5, [])).toBe(0);
+  // rowAt agrees with a plain walk.
+  for (const y of [0, 55, 110, 3333, 549_999]) {
+    let r = 0;
+    while (r + 1 < tops.length && tops[r + 1] <= y) r++;
+    expect(rowAt(y, tops, tops.map(() => 100)).row).toBe(r);
+  }
+});
+
+test("rowIndex maps every page to its row", async () => {
+  const { rowIndex } = await import("../src/reader/layout");
+  const m = rowIndex(spreadGroups(5, true));
+  expect([1, 2, 3, 4, 5].map((p) => m.get(p))).toEqual([0, 1, 1, 2, 2]);
+  expect(m.get(6)).toBeUndefined();
+});

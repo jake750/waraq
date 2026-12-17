@@ -59,9 +59,12 @@ export default function Thumbnails({ doc, ratio, current, night = false, turn = 
   const [big, setBig] = useState(() => loadThumbSize() === "large");
   const width = Math.round(useThumbWidth() * (big ? 1.4 : 1));
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-thumb="${current}"]`)
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-thumb="${current}"]`);
+    if (!el) return;
+    // Smooth only for a short way: gliding to a far page went past every thumbnail between, and
+    // each one drew its page as it passed (then threw it away). A long jump lands at once.
+    const far = Math.abs(el.getBoundingClientRect().top) > window.innerHeight * 2;
+    el.scrollIntoView({ block: "nearest", behavior: far ? "auto" : "smooth" });
   }, [current]);
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const at = Number((document.activeElement as HTMLElement | null)?.dataset.thumb);

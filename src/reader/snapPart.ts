@@ -33,15 +33,22 @@ export async function renderPart(doc: PDFDocumentProxy, n: number, part: Part, t
   const rotation = (page.rotate + turn) % 360;
   const unit = page.getViewport({ scale: 1, rotation });
   const vp = page.getViewport({ scale: snapScale(unit.width, unit.height, part), rotation });
-  const full = pageCanvas();
-  full.width = Math.ceil(vp.width);
-  full.height = Math.ceil(vp.height);
-  await page.render({ canvas: full, viewport: vp }).promise;
-  const [sx, sy, sw, sh] = [part.fx * full.width, part.fy * full.height, part.fw * full.width, part.fh * full.height].map(Math.round);
-  const out = document.createElement("canvas");
-  out.width = Math.max(1, sw);
-  out.height = Math.max(1, sh);
-  out.getContext("2d")!.drawImage(full, sx, sy, sw, sh, 0, 0, out.width, out.height);
-  full.width = full.height = 0;
-  return new Promise((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error("png"))), "image/png"));
+  // Only the part is drawn (the page shifted under it), not the whole page at this scale and then
+  // cut: a small part of a big page used to cost a bitmap of up to 40 MP.
+  const r = partPixels(vp.width, vp.height, part);
+  const out = pageCanvas();
+  out.width = r.w;
+  out.height = r.h;
+  try {
+    await page.render({ canvas: out, viewport: vp, transform: [1, 0, 0, 1, -r.x, -r.y] }).promise;
+    return await new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error("png"))), "image/png"));
+  } finally {
+    out.width = out.height = 0;
+  }
+}
+
+/** Where `part` sits in a page drawn `w`×`h` pixels: whole pixels, at least one each way. */
+export function partPixels(w: number, h: number, part: Part): { x: number; y: number; w: number; h: number } {
+  const [x, y, pw, ph] = [part.fx * Math.ceil(w), part.fy * Math.ceil(h), part.fw * Math.ceil(w), part.fh * Math.ceil(h)].map(Math.round);
+  return { x, y, w: Math.max(1, pw), h: Math.max(1, ph) };
 }

@@ -6,6 +6,7 @@ import { matchWords } from "../text/fold";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { pdfDate } from "../text/pdfDate";
 import { pageLayout, type PageLayout } from "../text/search";
+import { cleanupIfIdle } from "./pageLease";
 
 export type CommentKind =
   | "note"
@@ -162,6 +163,8 @@ export async function documentComments(doc: PDFDocumentProxy, onPage?: (found: C
       const layout = needsQuote ? await pageLayout(doc, i - 1).catch(() => undefined) : undefined;
       found.push(...commentsFrom(annots, i, layout));
     }
+    // A walk over every page: what it parsed goes again (pages on screen keep theirs).
+    cleanupIfIdle(doc, page, i);
     onPage?.(found, i);
   }
   return found;
@@ -174,7 +177,9 @@ export const commentCount = (list: Comment[]): number => list.reduce((n, c) => n
 export async function hasComments(doc: PDFDocumentProxy, maxPages = 400, stop: () => boolean = () => false): Promise<boolean> {
   for (let n = 1; n <= Math.min(doc.numPages, maxPages); n++) {
     if (stop()) return false;
-    const annots = (await (await doc.getPage(n)).getAnnotations()) as RawAnnot[];
+    const page = await doc.getPage(n);
+    const annots = (await page.getAnnotations()) as RawAnnot[];
+    cleanupIfIdle(doc, page, n);
     if (annots.some((a) => a.subtype && a.subtype in KINDS)) return true;
   }
   return false;

@@ -42,3 +42,17 @@ export async function leasePage(doc: PDFDocumentProxy, pageNumber: number): Prom
     throw e;
   }
 }
+
+/** True while someone (a page on screen, a thumbnail) holds a lease on the page. */
+export function isLeased(doc: PDFDocumentProxy, pageNumber: number): boolean {
+  return (holds.get(doc)?.get(pageNumber)?.count ?? 0) > 0;
+}
+
+/**
+ * Frees what pdf.js keeps for a page that a walk over the document (search, comments, printing,
+ * the scan check) just visited, unless a lease holds it: a page on screen keeps its parsed content,
+ * so its next zoom doesn't parse it again. Without this every visited page stays in memory until close.
+ */
+export function cleanupIfIdle(doc: PDFDocumentProxy, page: { cleanup(): unknown }, pageNumber: number): void {
+  if (!isLeased(doc, pageNumber)) page.cleanup();
+}

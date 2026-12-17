@@ -728,30 +728,46 @@ export function quadsBox(quads: number[][], w: number, h: number): Rect | null {
 
 // ---- Off the main thread ---------------------------------------------------
 
-let worker: Worker | null | undefined;
+type Lane = { worker: Worker; waiting: Map<number, { resolve(buf: ArrayBuffer): void; reject(e: Error): void }> };
+let lanes: Lane[] | null | undefined;
 let nextId = 0;
-const waiting = new Map<number, { resolve(buf: ArrayBuffer): void; reject(e: Error): void }>();
 
-function nightWorker(): Worker | null {
-  if (worker !== undefined) return worker;
-  try {
-    worker = new Worker(new URL("./nightWorker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (e: MessageEvent<{ id: number; buf: ArrayBuffer }>) => {
-      waiting.get(e.data.id)?.resolve(e.data.buf);
-      waiting.delete(e.data.id);
-    };
-    // A broken worker: fall back to the main thread from now on, and fail the pages still
-    // waiting (their pixels went to the worker) so the caller can redo them instead of hanging.
-    worker.onerror = worker.onmessageerror = () => {
-      worker?.terminate();
-      worker = null;
-      for (const w of waiting.values()) w.reject(new Error("night worker failed"));
-      waiting.clear();
-    };
-  } catch {
-    worker = null;
+/** How many night workers: two where the cores allow, so two pages on screen are recoloured at once. */
+export function nightLanes(cores: number): number {
+  return cores >= 4 ? 2 : 1;
+}
+
+function startLane(): Lane {
+  const worker = new Worker(new URL("./nightWorker.ts", import.meta.url), { type: "module" });
+  const lane: Lane = { worker, waiting: new Map() };
+  worker.onmessage = (e: MessageEvent<{ id: number; buf: ArrayBuffer }>) => {
+    lane.waiting.get(e.data.id)?.resolve(e.data.buf);
+    lane.waiting.delete(e.data.id);
+  };
+  // A broken worker: fall back to the main thread from now on, and fail the pages still
+  // waiting (their pixels went to the worker) so the caller can redo them instead of hanging.
+  worker.onerror = worker.onmessageerror = () => {
+    for (const l of lanes ?? []) {
+      l.worker.terminate();
+      for (const w of l.waiting.values()) w.reject(new Error("night worker failed"));
+      l.waiting.clear();
+    }
+    lanes = null;
+  };
+  return lane;
+}
+
+/** The least busy night worker (started on first use), or null when workers can't run here. */
+function nightWorker(): Lane | null {
+  if (lanes === undefined) {
+    try {
+      lanes = Array.from({ length: nightLanes(navigator.hardwareConcurrency ?? 2) }, startLane);
+    } catch {
+      lanes = null;
+    }
   }
-  return worker;
+  if (!lanes) return null;
+  return lanes.reduce((a, b) => (b.waiting.size < a.waiting.size ? b : a));
 }
 
 /** nightPixels in a worker (the buffer is moved there and back, not copied); inline if workers fail. */
@@ -761,15 +777,15 @@ export async function nightOffThread(
   solid = 0,
   o: NightOptions = DEFAULT_NIGHT,
 ): Promise<Uint8ClampedArray<ArrayBuffer>> {
-  const w = typeof Worker === "undefined" ? null : nightWorker();
-  if (!w) {
+  const lane = typeof Worker === "undefined" ? null : nightWorker();
+  if (!lane) {
     nightPixels(data, width, solid, o);
     return data;
   }
   const id = nextId++;
   const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    w.postMessage({ id, buf: data.buffer, width, solid, o }, [data.buffer]);
+    lane.waiting.set(id, { resolve, reject });
+    lane.worker.postMessage({ id, buf: data.buffer, width, solid, o }, [data.buffer]);
   });
   return new Uint8ClampedArray(buf);
 }

@@ -72,6 +72,36 @@ describe("nightOffThread", () => {
       vi.resetModules();
     }
   });
+
+  it("shares pages between two workers where the cores allow", async () => {
+    vi.resetModules();
+    const used: number[] = [];
+    let made = 0;
+    class EchoWorker {
+      n = made++;
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      onerror = null;
+      onmessageerror = null;
+      postMessage(msg: { id: number; buf: ArrayBuffer }) {
+        used.push(this.n);
+        setTimeout(() => this.onmessage?.({ data: { id: msg.id, buf: msg.buf } }));
+      }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", EchoWorker);
+    vi.stubGlobal("navigator", { hardwareConcurrency: 8 });
+    try {
+      const night = await import("../../src/reader/night");
+      expect(night.nightLanes(8)).toBe(2);
+      expect(night.nightLanes(2)).toBe(1);
+      const pages = await Promise.all([1, 2].map((v) => night.nightOffThread(new Uint8ClampedArray([v, 0, 0, 255]))));
+      expect(pages.map((p) => p[0])).toEqual([1, 2]);
+      expect(new Set(used).size).toBe(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
 });
 
 describe("darkAreas", () => {

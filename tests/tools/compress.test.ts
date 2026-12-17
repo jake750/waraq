@@ -97,3 +97,19 @@ test("the same picture stored twice is kept once, and both pages still show it",
   }
   expect(dedupeStreams(out.context)).toBe(0);
 });
+
+test("sameBytes compares byte for byte", async () => {
+  const { sameBytes } = await import("../../src/tools/compress");
+  const a = new Uint8Array(1 << 20).map((_, i) => i & 255);
+  const b = a.slice();
+  expect(sameBytes(a, b)).toBe(true);
+  b[b.length - 1] ^= 1;
+  expect(sameBytes(a, b)).toBe(false);
+  expect(sameBytes(a, a.subarray(1))).toBe(false);
+});
+
+test("toRgba spreads gray and RGB pixels into opaque RGBA", async () => {
+  const { toRgba } = await import("../../src/tools/compress");
+  expect([...toRgba(new Uint8Array([0, 128]), 2, 1, 1)]).toEqual([0, 0, 0, 255, 128, 128, 128, 255]);
+  expect([...toRgba(new Uint8Array([1, 2, 3, 250, 251, 252]), 1, 2, 3)]).toEqual([1, 2, 3, 255, 250, 251, 252, 255]);
+});

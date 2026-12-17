@@ -45,7 +45,9 @@ export async function reader(): Promise<Reader> {
 }
 
 async function pageHasText(doc: PDFDocumentProxy, n: number): Promise<boolean> {
-  const tc = await (await doc.getPage(n)).getTextContent();
+  const page = await doc.getPage(n);
+  const tc = await page.getTextContent();
+  page.cleanup(); // every page is checked: don't keep them all parsed until the end
   return tc.items.reduce((k, it) => k + ("str" in it ? it.str.replace(/\s/g, "").length : 0), 0) >= HAS_TEXT;
 }
 
@@ -73,7 +75,7 @@ export function ocrLanes(android: boolean, cores: number): number {
 
 /** `bytes` with an invisible text layer on every page that has no text yet. */
 export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgress) => void, signal?: AbortSignal): Promise<OcrResult> {
-  const doc = await openPdf(bytes);
+  const doc = await openPdf(bytes); // openPdf copies: `bytes` is written to below
   const readers: Reader[] = [];
   const byPage: Mark[][] = [];
   let hadText = 0;

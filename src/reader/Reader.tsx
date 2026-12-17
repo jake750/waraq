@@ -39,7 +39,7 @@ import ToneMenu from "./ToneMenu";
 import SecretReveal from "./SecretReveal";
 import { secretSession, secretTap, type TapStreak } from "./secretInk";
 import ShortcutsDialog, { readerShortcuts } from "../shell/Shortcuts";
-import { atScrollEdge, placeInPage, rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
+import { atScrollEdge, placeInPage, rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, rowIndexAt, rowIndex, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { drawnPages, readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
@@ -341,7 +341,8 @@ export default function Reader(p: Props) {
   );
   const tops = useMemo(() => pageOffsets(rowHeights, GAP), [rowHeights]);
   const total = rowHeights.length ? tops[tops.length - 1] + rowHeights[rowHeights.length - 1] : 0;
-  const rowOf = useCallback((page: number) => rows.findIndex((r) => r.includes(page)), [rows]);
+  const rowsOfPages = useMemo(() => rowIndex(rows), [rows]);
+  const rowOf = useCallback((page: number) => rowsOfPages.get(page) ?? -1, [rowsOfPages]);
   const scale = scales[Math.max(0, rowOf(current))] ?? 1;
 
   /** Counts jumps, so a late place on a page doesn't undo a newer jump. */
@@ -371,6 +372,14 @@ export default function Reader(p: Props) {
     },
     [n, tops, rowOf, view, scales, doc],
   );
+  // A link inside a page goes to its target (and remembers where it came from). One function for
+  // every page: a new one per render made every page on screen render again on each page turn.
+  const followLink = useRef<(pg: number, top?: number) => void>(() => {});
+  followLink.current = (pg, top) => {
+    if (pg !== current) p.onLinkJump?.(current);
+    goTo(pg, top);
+  };
+  const onPageLink = useCallback((pg: number, top?: number) => followLink.current(pg, top), []);
 
   // A page wider than the view starts where its lines start: the right edge in an Arabic book.
   const rtlNow = useRef(rtl);
@@ -473,9 +482,7 @@ export default function Reader(p: Props) {
       lastPlace.current = [current, placeInPage(el.scrollTop, PAD, rowHeights[r] ?? 0)];
       return;
     }
-    const probe = el.scrollTop + el.clientHeight * 0.35 - PAD;
-    let r = 0;
-    while (r + 1 < tops.length && tops[r + 1] <= probe) r++;
+    const r = rowIndexAt(el.scrollTop + el.clientHeight * 0.35 - PAD, tops);
     const pg = rows[r]?.[0] ?? 1;
     lastPlace.current = [pg, placeInPage(el.scrollTop, (tops[r] ?? 0) + PAD, rowHeights[r] ?? 0)];
     if (pg !== current) {
@@ -1283,10 +1290,7 @@ export default function Reader(p: Props) {
                         height={sizes[pg - 1].h * scales[r]}
                         highlights={p.highlights?.get(pg) ?? NO_HIGHLIGHTS}
                         onSize={onPageSize}
-                        onGoTo={(pg, top) => {
-                          if (pg !== current) p.onLinkJump?.(current);
-                          goTo(pg, top);
-                        }}
+                        onGoTo={onPageLink}
                         marked={!!p.bookmarks?.has(pg)}
                         turn={turn}
                         layersKey={p.layersKey}

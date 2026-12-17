@@ -10,3 +10,10 @@ test("wrong password", () =>
 test("right password", async () => expect((await openPdf(fx("password.pdf"), "test123")).numPages).toBe(2));
 test("scanned has no text", async () => expect(await hasText(await openPdf(fx("scanned.pdf")))).toBe(false));
 test("arabic has text", async () => expect(await hasText(await openPdf(fx("arabic-book.pdf")))).toBe(true));
+test("owned: the bytes go to pdf.js without a copy; without it the caller's bytes stay whole", async () => {
+  const kept = fx("english-two-column.pdf");
+  await openPdf(kept);
+  expect(kept.byteLength).toBeGreaterThan(0);
+  const given = fx("english-two-column.pdf");
+  expect((await openPdf(given, undefined, { owned: true })).numPages).toBe(3);
+});

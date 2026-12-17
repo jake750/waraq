@@ -9,6 +9,7 @@ import { isMac } from "../platform";
 import { pageCanvas } from "../pdf/pageCanvas";
 import { openPdf } from "../pdf/openPdf";
 import { stripComments } from "../pdf/stripComments";
+import { cleanupIfIdle } from "./pageLease";
 
 /** Print resolution: sharp text on paper without huge pictures. */
 export const PRINT_DPI = 150;
@@ -47,7 +48,7 @@ export async function printDocument(
   }
   if (opts.comments === false) {
     const clean = await stripComments(await doc.getData());
-    const copy = await openPdf(clean);
+    const copy = await openPdf(clean, undefined, { owned: true });
     try {
       return await printPages(copy, onProgress);
     } finally {
@@ -73,7 +74,8 @@ async function printPages(doc: PDFDocumentProxy, onProgress?: (done: number, tot
     canvas.width = Math.ceil(vp.width);
     canvas.height = Math.ceil(vp.height);
     await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp, intent: "print" } as never).promise;
-    page.cleanup();
+    // The reader's own document: its pages on screen keep what they parsed.
+    cleanupIfIdle(doc, page, i);
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.92));
     canvas.width = canvas.height = 0;
     if (!blob) throw new Error("engine-failed");

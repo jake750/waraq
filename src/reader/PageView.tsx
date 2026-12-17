@@ -442,6 +442,9 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       const divs = layer.textDivs;
       if (divs.length === items.length) divs.forEach((d, i) => itemOf.set(d, items[i]));
       textFor.current = { doc, page: pageNumber, turn };
+      // The layer is built and only rescaled from now on: its text content (every glyph run of the
+      // page) needn't stay in memory for as long as the page is mounted.
+      r.text = undefined;
       const tree = (await page.getStructTree().catch(() => null)) as StructNode | null;
       const holder = structRef.current;
       if (cancelled || !tree || !holder) return;

@@ -104,10 +104,34 @@ export function parsePageNumber(s: string): number {
  * either end inside a gap). After a zoom the same row and fraction land under the same finger.
  */
 export function rowAt(y: number, tops: number[], heights: number[]): { row: number; frac: number } {
-  let row = 0;
-  while (row + 1 < tops.length && tops[row + 1] <= y) row++;
+  const row = rowIndexAt(y, tops);
   const h = heights[row] || 1;
   return { row, frac: (y - (tops[row] ?? 0)) / h };
+}
+
+/**
+ * The last row starting at or above `y` (0 when none does): a binary search, since it runs on
+ * every scroll event and a long book has thousands of rows.
+ */
+export function rowIndexAt(y: number, tops: number[]): number {
+  let lo = 0;
+  let hi = tops.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (tops[mid] <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return Math.max(0, lo);
+}
+
+/**
+ * Row index of every page (1-based page numbers in `rows`): looking a page's row up is then
+ * instant, instead of searching every row on each render.
+ */
+export function rowIndex(rows: number[][]): Map<number, number> {
+  const out = new Map<number, number>();
+  rows.forEach((r, i) => r.forEach((pg) => out.set(pg, i)));
+  return out;
 }
 
 /** Two taps this close in time (ms) and place (px) are one double tap. */

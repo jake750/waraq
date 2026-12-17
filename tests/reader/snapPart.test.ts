@@ -15,3 +15,10 @@ test("small parts are drawn larger, within the canvas limits", () => {
   expect(snapScale(595, 842, { fx: 0, fy: 0, fw: 0.1, fh: 0.1 })).toBe(4);
   expect(snapScale(5000, 5000, { fx: 0, fy: 0, fw: 0.1, fh: 0.1 })).toBeCloseTo(Math.sqrt(40e6 / 25e6));
 });
+
+test("only the part's own pixels are drawn, placed where it sits on the page", async () => {
+  const { partPixels } = await import("../../src/reader/snapPart");
+  expect(partPixels(1000, 2000, { fx: 0.25, fy: 0.5, fw: 0.5, fh: 0.25 })).toEqual({ x: 250, y: 1000, w: 500, h: 500 });
+  // A sliver still gets a pixel; the page's partial last pixel counts, as the whole-page canvas had it.
+  expect(partPixels(999.5, 10, { fx: 0, fy: 0, fw: 0.0001, fh: 1 })).toEqual({ x: 0, y: 0, w: 1, h: 10 });
+});

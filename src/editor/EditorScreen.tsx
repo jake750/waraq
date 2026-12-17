@@ -337,7 +337,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     (async () => {
       // Annotations already in the file become marks; the editor shows and saves the file without them.
       const imp = await importAnnots(src.bytes, takeParsed(src));
-      d = await openPdf(imp.bytes.slice(), undefined, { fontNames: true });
+      d = await openPdf(imp.bytes, undefined, { fontNames: true }); // a copy: imp.bytes is saved later
       // Every page starts at page 1's size; each page reports its own once it comes near the screen
       // (asking pdf.js for every page up front cost a round trip per page before anything showed).
       const v = (await d.getPage(1)).getViewport({ scale: 1 });

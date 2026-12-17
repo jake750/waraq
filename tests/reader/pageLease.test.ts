@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { CLEANUP_AFTER_MS, leasePage } from "../../src/reader/pageLease";
+import { CLEANUP_AFTER_MS, cleanupIfIdle, isLeased, leasePage } from "../../src/reader/pageLease";
 
 function fakeDoc() {
   const cleanup = vi.fn();
@@ -42,5 +42,22 @@ describe("leasePage", () => {
     again.release();
     await vi.advanceTimersByTimeAsync(CLEANUP_AFTER_MS);
     expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cleanupIfIdle", () => {
+  it("frees a page a walk visited, but not one a lease holds (on screen)", async () => {
+    const { doc, cleanup } = fakeDoc();
+    const page = await doc.getPage(3);
+    cleanupIfIdle(doc, page, 3);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    const lease = await leasePage(doc, 3);
+    expect(isLeased(doc, 3)).toBe(true);
+    cleanupIfIdle(doc, page, 3);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    lease.release();
+    expect(isLeased(doc, 3)).toBe(false);
+    cleanupIfIdle(doc, page, 3);
+    expect(cleanup).toHaveBeenCalledTimes(2);
   });
 });

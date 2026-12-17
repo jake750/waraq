@@ -115,13 +115,47 @@ export function flatePixels(s: PDFRawStream): { data: Uint8Array; width: number;
   return { data: data.subarray(0, width * height * channels), width, height, channels };
 }
 
+const littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/**
+ * Gray (1) or RGB (3) pixels as canvas RGBA, opaque. A whole pixel is written at once (one 32-bit
+ * word, no branch per channel): a scanned page has tens of millions of channels to copy.
+ */
+export function toRgba(data: Uint8Array, width: number, height: number, channels: 1 | 3): Uint8ClampedArray<ArrayBuffer> {
+  const n = width * height;
+  const rgba = new Uint8ClampedArray(n * 4);
+  if (!littleEndian) {
+    for (let i = 0, j = 0; i < n; i++, j += channels) {
+      rgba[i * 4] = data[j];
+      rgba[i * 4 + 1] = data[channels === 3 ? j + 1 : j];
+      rgba[i * 4 + 2] = data[channels === 3 ? j + 2 : j];
+      rgba[i * 4 + 3] = 255;
+    }
+    return rgba;
+  }
+  const words = new Uint32Array(rgba.buffer);
+  if (channels === 1)
+    for (let i = 0; i < n; i++) {
+      const v = data[i];
+      words[i] = 0xff000000 | (v << 16) | (v << 8) | v;
+    }
+  else for (let i = 0, j = 0; i < n; i++, j += 3) words[i] = 0xff000000 | (data[j + 2] << 16) | (data[j + 1] << 8) | data[j];
+  return rgba;
+}
+
 /** A quick fingerprint of bytes (FNV-1a), to find streams that may be the same. */
 function fingerprint(b: Uint8Array): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193);
   return h >>> 0;
 }
-const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+/** Byte-for-byte equal. A plain loop: `every` called a function per byte, slow on big pictures and fonts. */
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** References inside `o` (not following them) changed by `swap`. */
 function rewire(o: PDFObject, swap: (r: PDFRef) => PDFRef | undefined) {
@@ -150,10 +184,11 @@ export function dedupeStreams(ctx: PDFContext): number {
   for (const [ref, obj] of ctx.enumerateIndirectObjects()) {
     if (!(obj instanceof PDFRawStream)) continue;
     const key = `${obj.dict.toString()}|${obj.contents.length}|${fingerprint(obj.contents)}`;
-    const list = byKey.get(key) ?? [];
-    const twin = list.find((x) => same(x.s.contents, obj.contents));
+    let list = byKey.get(key);
+    if (!list) byKey.set(key, (list = []));
+    const twin = list.find((x) => sameBytes(x.s.contents, obj.contents));
     if (twin) alias.set(ref.toString(), twin.ref);
-    else byKey.set(key, [...list, { ref, s: obj }]);
+    else list.push({ ref, s: obj });
   }
   if (!alias.size) return 0;
   const swap = (r: PDFRef) => alias.get(r.toString());

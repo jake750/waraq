@@ -1,4 +1,5 @@
 import { getDocument, PDFWorker, type PDFDocumentProxy } from "pdfjs-dist";
+import { cleanupIfIdle } from "../reader/pageLease";
 
 export type PdfErrorCode = "not-a-pdf" | "password-required" | "wrong-password" | "file-missing" | "read-failed" | "too-large";
 
@@ -88,7 +89,9 @@ export async function openPdf(bytes: Uint8Array, password?: string, opts: { font
 export async function hasText(doc: PDFDocumentProxy, samplePages = 3): Promise<boolean> {
   const n = Math.min(samplePages, doc.numPages);
   for (let i = 1; i <= n; i++) {
-    const tc = await (await doc.getPage(i)).getTextContent();
+    const page = await doc.getPage(i);
+    const tc = await page.getTextContent();
+    cleanupIfIdle(doc, page, i);
     if (tc.items.some((it) => "str" in it && it.str.trim() !== "")) return true;
   }
   return false;

@@ -7,13 +7,12 @@ import { Undo2 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
 import { useBack } from "../shell/back";
-import { findMatches, pageLayout, type Match, type PageLayout } from "../text/search";
-import { matchRects } from "./highlight";
+import { findMatches, pageLayout, type FoldCache, type Match, type PageLayout } from "../text/search";
+import { matchRects, pageHits, type PageHits } from "./highlight";
 import OutlinePanel, { type OutlineCache } from "./OutlinePanel";
 import Reader, { type ReaderControls } from "./Reader";
 import SearchPanel, { type SearchState } from "./SearchPanel";
 import Thumbnails from "./Thumbnails";
-import type { HighlightRect } from "./PageView";
 import { ICON } from "../shell/icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
@@ -100,6 +99,8 @@ export default function ReaderScreen(p: Props) {
   const [ratio, setRatio] = useState(1.414);
   const [focusToken, setFocusToken] = useState(0);
   const layouts = useRef(new Map<number, PageLayout>());
+  // Each page's text folded for searching, so the next query (each key typed) needn't fold it again.
+  const folds = useRef<FoldCache>(new Map());
   const [layersKey, setLayersKey] = useState(0);
   // The document's digital signatures, checked once per document; the bar can be put away.
   const [sigs, setSigs] = useState<SigInfo[]>([]);
@@ -220,7 +221,7 @@ export default function ReaderScreen(p: Props) {
           layouts.current.set(i, layout);
         }
         if (layout.text.trim()) anyText = true;
-        for (const m of findMatches([layout.text], q, opts)) found.push({ ...m, page: i });
+        for (const m of findMatches([layout.text], q, opts, folds.current)) found.push({ ...m, page: i });
         if (i % 10 === 9 || i === doc.numPages - 1) {
           const done = i + 1;
           const snapshot = [...found];
@@ -245,28 +246,17 @@ export default function ReaderScreen(p: Props) {
 
   // Every hit is outlined once per search; stepping to the next hit redraws only its page.
   const { results, current: at } = search;
-  const allHits = useMemo(() => {
-    const map = new Map<number, HighlightRect[]>();
-    results.forEach((m) => {
-      const layout = layouts.current.get(m.page);
-      if (!layout) return;
-      const list = map.get(m.page + 1) ?? [];
-      list.push(...matchRects(layout, m, false));
-      map.set(m.page + 1, list);
-    });
-    return map;
-  }, [results]);
+  const hitsBefore = useRef<PageHits | undefined>(undefined);
+  const byPage = useMemo(() => (hitsBefore.current = pageHits(results, (pg) => layouts.current.get(pg), hitsBefore.current)), [results]);
+  const allHits = useMemo(() => new Map([...byPage].map(([pg, h]) => [pg, h.rects])), [byPage]);
   const highlights = useMemo(() => {
     const hit = results[at];
     const layout = hit && layouts.current.get(hit.page);
     if (!hit || !layout) return allHits;
     const map = new Map(allHits);
-    map.set(
-      hit.page + 1,
-      results.flatMap((m, i) => (m.page === hit.page ? matchRects(layout, m, i === at) : [])),
-    );
+    map.set(hit.page + 1, (byPage.get(hit.page + 1)?.matches ?? []).flatMap((m) => matchRects(layout, m, m === hit)));
     return map;
-  }, [allHits, results, at]);
+  }, [allHits, byPage, results, at]);
 
   const focus = results[at] ?? null;
   // F3 / Shift+F3: the next or previous hit, whether the panel is open or not.
