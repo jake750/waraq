@@ -98,3 +98,8 @@ test("say reads only the selected text, then stops instead of going on to the ne
   expect(said.at(-1)).toBe("صفحة كاملة.");
   n.stop();
 });
+
+test("numbers and addresses with dots are not cut in the middle", () => {
+  expect(pieces("The rate rose 3.5 percent. See waraq.app now.")).toEqual(["The rate rose 3.5 percent.", "See waraq.app now."]);
+  expect(pieces("قال: «انتهى.» ثم مضى.")).toEqual(["قال: «انتهى.»", "ثم مضى."]);
+});

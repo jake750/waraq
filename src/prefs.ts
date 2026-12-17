@@ -84,7 +84,8 @@ export const loadSaveFolder = (): string | null => read("waraq.saveFolder") || n
 export const saveSaveFolder = (dir: string | null) => write("waraq.saveFolder", dir ?? "");
 
 // Reader: the zoom (a fit mode or a scale), view mode and reading direction each document was last read in (newest 50 documents).
-export type DocView = { view?: "continuous" | "single" | "spread"; rtl?: boolean; fit?: "width" | "page"; zoom?: number };
+/** `cover`: in two-page view the first page stands alone like a book's cover (the default); false pairs 1–2. */
+export type DocView = { view?: "continuous" | "single" | "spread"; rtl?: boolean; fit?: "width" | "page"; zoom?: number; cover?: boolean; at?: [page: number, place: number] };
 const DOC_VIEWS = "waraq.docViews";
 const DOC_VIEWS_MAX = 50;
 function docViews(): [string, DocView][] {

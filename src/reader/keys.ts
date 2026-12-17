@@ -22,6 +22,8 @@ export type ReaderAction =
   | "last"
   | "screenDown"
   | "screenUp"
+  | "lineDown"
+  | "lineUp"
   | "fullscreen"
   | "night"
   | "historyBack"
@@ -31,7 +33,8 @@ export type ReaderAction =
 /**
  * The action for a key press, or null when the reader leaves it alone. `rtl`: the arrows follow
  * the reading direction (→ goes back in an Arabic book). `single`: PageUp/PageDown turn the page;
- * in a scrolling view they keep scrolling as usual.
+ * in a scrolling view they scroll a screen. ↑/↓ scroll a little: the reader does it, since the
+ * pages' scroller seldom has the keyboard focus the browser would need.
  */
 export function readerAction(k: ReaderKey, o: { rtl: boolean; single: boolean }): ReaderAction | null {
   const mod = k.ctrl || k.meta;
@@ -56,8 +59,10 @@ export function readerAction(k: ReaderKey, o: { rtl: boolean; single: boolean })
   if (k.key === "ArrowLeft") return o.rtl ? "next" : "prev";
   if (k.key === "Home") return "first";
   if (k.key === "End") return "last";
-  if (o.single && k.key === "PageDown") return "next";
-  if (o.single && k.key === "PageUp") return "prev";
+  if (k.key === "PageDown") return o.single ? "next" : "screenDown";
+  if (k.key === "PageUp") return o.single ? "prev" : "screenUp";
+  if (k.key === "ArrowDown") return "lineDown";
+  if (k.key === "ArrowUp") return "lineUp";
   if (k.key === " ") return k.shift ? "screenUp" : "screenDown";
   if (k.key === "F11") return "fullscreen";
   if (letter === "N") return "night";

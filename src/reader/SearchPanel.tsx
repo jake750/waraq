@@ -67,7 +67,8 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
   const step = (d: 1 | -1) => {
     if (!n) return;
     remember();
-    onPick((at + d + n) % n);
+    // No hit chosen yet (the scan hasn't reached the page being read): from either end.
+    onPick(at < 0 ? (d > 0 ? 0 : n - 1) : (at + d + n) % n);
   };
 
   return (
@@ -181,7 +182,9 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
               ? t.searchScanning(state.scanning.done, state.scanning.total)
               : state.query.trim()
                 ? n
-                  ? `${at + 1} / ${t.searchCount(n)}`
+                  ? at >= 0
+                    ? `${at + 1} / ${t.searchCount(n)}`
+                    : t.searchCount(n)
                   : t.searchNone
                 : ""}
         </span>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   BookOpen,
+  BookMarked,
   ClipboardCopy,
   Keyboard,
   ChevronsLeftRightEllipsis,
@@ -38,7 +39,7 @@ import ToneMenu from "./ToneMenu";
 import SecretReveal from "./SecretReveal";
 import { secretSession, secretTap, type TapStreak } from "./secretInk";
 import ShortcutsDialog, { readerShortcuts } from "../shell/Shortcuts";
-import { rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
+import { atScrollEdge, placeInPage, rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { drawnPages, readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
@@ -64,7 +65,10 @@ const FULL_HINT_MS = 2500;
 /** The steps the zoom menu offers, in percent. */
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300];
 
-export type ReaderApi = { goTo(page: number): void };
+/** `top`: a height on the page in PDF user space (a chapter or link target): it lands near the view's top. */
+export type ReaderApi = { goTo(page: number, top?: number): void };
+/** The reader's own controls for the screen around it, kept current on every render. */
+export type ReaderControls = { current: (ReaderApi & { page: number }) | null };
 
 type Props = {
   doc: PDFDocumentProxy;
@@ -74,7 +78,7 @@ type Props = {
   onPageChange(page: number): void;
   onClose(): void;
   /** Side panel content (thumbnails, outline, search); receives the reader API. */
-  panel?: (api: ReaderApi & { page: number; rtl: boolean; night: NightOptions | false }) => ReactNode;
+  panel?: (api: ReaderApi & { page: number; rtl: boolean; night: NightOptions | false; turn: number }) => ReactNode;
   panelOpen?: boolean;
   onPanelToggle?(): void;
   onFind?(): void;
@@ -125,6 +129,8 @@ type Props = {
   focus?: Match | null;
   /** A bar under the header (the document's signatures). */
   notice?: ReactNode;
+  /** Filled with `goTo` and the page, whether or not the side panel is open. */
+  controls?: ReaderControls;
 };
 
 /** How long a double-tap zoom animates before the pages re-render at the new size. */
@@ -166,12 +172,19 @@ export default function Reader(p: Props) {
       id = requestAnimationFrame(step);
     });
     const stop = () => setAutoScroll(0);
+    // A key of the reader's own (an arrow, Space, Escape) stops it too; bare modifiers don't.
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element | null)?.closest?.(".auto-scroll-bar")) return; // its own speed buttons
+      if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) stop();
+    };
     el.addEventListener("pointerdown", stop);
     el.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("keydown", onKey, true);
     return () => {
       cancelAnimationFrame(id);
       el.removeEventListener("pointerdown", stop);
       el.removeEventListener("wheel", stop);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [autoScroll]);
   // Rotate view: pages turned on screen only, in quarter turns (the file is unchanged).
@@ -188,13 +201,19 @@ export default function Reader(p: Props) {
   const [fit, setFit] = useState<"width" | "page" | null>(() => (saved.zoom ? null : (saved.fit ?? "width")));
   const [manualScale, setManualScale] = useState(() => saved.zoom ?? 1);
   const [view, setView] = useState<ViewMode>(() => saved.view ?? "continuous");
+  // Auto scroll belongs to the scrolling views: one page at a time has nothing to scroll through.
+  useEffect(() => {
+    if (view === "single") setAutoScroll(0);
+  }, [view]);
   const [rtl, setRtl] = useState(() => saved.rtl ?? false);
+  // Two pages: a book opens on its cover alone; slides and scans of open books pair 1–2 instead.
+  const [cover, setCover] = useState(() => saved.cover ?? true);
   // The direction is saved only once it is known (detected from the text or chosen by hand),
   // so detection never overwrites the reader's own choice.
   const rtlKnown = useRef(saved.rtl !== undefined);
   useEffect(
-    () => saveDocView(p.docKey, { view, ...(rtlKnown.current ? { rtl } : {}), ...(fit ? { fit } : { zoom: manualScale }) }),
-    [p.docKey, view, rtl, fit, manualScale],
+    () => saveDocView(p.docKey, { view, ...(rtlKnown.current ? { rtl } : {}), ...(fit ? { fit } : { zoom: manualScale }), ...(cover ? {} : { cover }) }),
+    [p.docKey, view, rtl, fit, manualScale, cover],
   );
   // Page tone: plain, night (recoloured), sepia or "auto" (night while the app is dark), chosen
   // from the moon button's menu and kept across documents and restarts with the night look.
@@ -303,9 +322,9 @@ export default function Reader(p: Props) {
   }, []);
 
   const rows = useMemo(() => {
-    if (view === "spread") return spreadGroups(n, true);
+    if (view === "spread") return spreadGroups(n, cover);
     return Array.from({ length: n }, (_, i) => [i + 1]);
-  }, [view, n]);
+  }, [view, n, cover]);
 
   // Each row fits on its own, so a wide page among narrow ones still fills the width.
   const scales = useMemo(
@@ -325,16 +344,32 @@ export default function Reader(p: Props) {
   const rowOf = useCallback((page: number) => rows.findIndex((r) => r.includes(page)), [rows]);
   const scale = scales[Math.max(0, rowOf(current))] ?? 1;
 
+  /** Counts jumps, so a late place on a page doesn't undo a newer jump. */
+  const landing = useRef(0);
   const goTo = useCallback(
-    (page: number) => {
+    (page: number, top?: number) => {
       const pg = Math.min(Math.max(1, Math.round(page)), n);
       setCurrent(pg);
       setPageInput(String(pg));
       const el = scroller.current;
-      if (el && view !== "single") el.scrollTop = (tops[rowOf(pg)] ?? 0) + PAD - 8;
-      else if (el) el.scrollTop = 0;
+      const going = ++landing.current;
+      const rowTop = view === "single" ? 0 : (tops[rowOf(pg)] ?? 0) + PAD - 8;
+      if (el) el.scrollTop = rowTop;
+      if (top === undefined || !el) return;
+      // A chapter in the middle of a page: the place on it, once the page says where that is.
+      const s = scales[rowOf(pg)] ?? 1;
+      doc
+        .getPage(pg)
+        .then((page) => {
+          if (landing.current !== going) return; // another jump came first
+          const vp = page.getViewport({ scale: s, rotation: (page.rotate + turnNow.current) % 360 });
+          const y = vp.convertToViewportPoint(0, top)[1];
+          // Near the page's top the page's own top reads better; further down, a little room over the place.
+          if (y > vp.height * 0.15 && y < vp.height) el.scrollTop = rowTop + y + (view === "single" ? PAD : 0) - 24;
+        })
+        .catch(() => {});
     },
-    [n, tops, rowOf, view],
+    [n, tops, rowOf, view, scales, doc],
   );
 
   // A page wider than the view starts where its lines start: the right edge in an Arabic book.
@@ -362,8 +397,15 @@ export default function Reader(p: Props) {
       requestAnimationFrame(() => {
         goTo(current);
         alignStart();
+        // Back on the lines where this document was left, not just the top of their page.
+        const [page, place] = saved.at ?? [0, 0];
+        const el = scroller.current;
+        const r = rowOf(current);
+        // (goTo leaves 8px over a scrolling page's top; the place is measured from the page itself.)
+        if (el && page === current && place > 0.02) el.scrollTop += place * (rowHeights[r] ?? 0) + (view === "single" ? 0 : 8);
       });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the layout first exists
   }, [sizes, goTo, current, alignStart]);
 
   // Keep the same page in view when the scale or view mode changes.
@@ -400,8 +442,9 @@ export default function Reader(p: Props) {
       alignStart();
     }
     // The box matters only when fitting: at a manual zoom a scrollbar appearing must not jump the view.
+    // A turned view swaps every page's width and height: the same page stays in view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fit, manualScale, fit && box.w, fit && box.h, view]);
+  }, [fit, manualScale, fit && box.w, fit && box.h, view, turn, cover]);
 
   useEffect(() => {
     if (p.focus) goTo(p.focus.page + 1);
@@ -410,6 +453,8 @@ export default function Reader(p: Props) {
 
   // Scrolling re-renders the reader only when the set of mounted rows changes, not every frame.
   const shownKey = useRef("");
+  /** The page at the top of the view and how far down it the view is (placeInPage). */
+  const lastPlace = useRef<[number, number] | null>(null);
   const progress = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   const onScroll = () => {
@@ -423,11 +468,16 @@ export default function Reader(p: Props) {
     // Also re-render when a row enters or leaves the view itself, so it can jump the render queue.
     const key = `${visiblePages(top, box.h, rowHeights, GAP, 2, tops).join()}|${visiblePages(top, box.h, rowHeights, GAP, 0, tops).join()}`;
     if (key !== shownKey.current) setScrollTop(el.scrollTop);
-    if (view === "single") return;
+    if (view === "single") {
+      const r = rowOf(current);
+      lastPlace.current = [current, placeInPage(el.scrollTop, PAD, rowHeights[r] ?? 0)];
+      return;
+    }
     const probe = el.scrollTop + el.clientHeight * 0.35 - PAD;
     let r = 0;
     while (r + 1 < tops.length && tops[r + 1] <= probe) r++;
     const pg = rows[r]?.[0] ?? 1;
+    lastPlace.current = [pg, placeInPage(el.scrollTop, (tops[r] ?? 0) + PAD, rowHeights[r] ?? 0)];
     if (pg !== current) {
       setCurrent(pg);
       setPageInput(String(pg));
@@ -441,8 +491,18 @@ export default function Reader(p: Props) {
     const id = setTimeout(() => latest.current.onPageChange(current), 500);
     return () => clearTimeout(id);
   }, [current]);
-  // Leaving the reader inside the debounce window still saves the page.
-  useEffect(() => () => latest.current.onPageChange(latest.current.current), []);
+  // Leaving the reader inside the debounce window still saves the page, and the place on it
+  // (kept as the pages scroll: a closed reader's scroller has already left the page).
+  const docKey = p.docKey;
+  useEffect(
+    () => () => {
+      const page = latest.current.current;
+      latest.current.onPageChange(page);
+      const at = lastPlace.current;
+      if (at && at[0] === page) saveDocView(docKey, { ...loadDocView(docKey), at });
+    },
+    [docKey],
+  );
 
   // Live zoom: while a gesture runs only a CSS transform changes (no React render, no page
   // re-layout, no canvas work); the real zoom is applied once, when the gesture ends.
@@ -614,9 +674,20 @@ export default function Reader(p: Props) {
         case "last": goTo(n); break;
         case "screenDown":
         case "screenUp":
-          if (view === "single") step(action === "screenDown" ? 1 : -1);
-          else el?.scrollBy({ top: (action === "screenDown" ? 1 : -1) * el.clientHeight * 0.9, behavior: "smooth" });
+        case "lineDown":
+        case "lineUp": {
+          if (!el) return;
+          const dir = action === "screenDown" || action === "lineDown" ? 1 : -1;
+          const screen = action === "screenDown" || action === "screenUp";
+          // One page at a time: a page taller than the view is read to its end before it turns.
+          if (view === "single" && atScrollEdge(el.scrollTop, el.scrollHeight, el.clientHeight, dir)) {
+            step(dir);
+            break;
+          }
+          const by = screen ? el.clientHeight * 0.9 : Math.max(40, el.clientHeight * 0.1);
+          el.scrollBy({ top: dir * by, behavior: reducedMotion() ? "auto" : "smooth" });
           break;
+        }
         case "fullscreen": setFull((f) => !f); break;
         case "night": pickNight({ tone: shown === "night" && !secret ? "day" : "night" }); break;
         case "historyBack": if (!onHistory?.(-1)) return; break;
@@ -811,6 +882,7 @@ export default function Reader(p: Props) {
   // labelled button in place of seven toggles that looked like commands).
   const viewItems: MoreItem[] = [
     ...views.map(([v, icon, label]) => ({ group: 1, label, icon, checked: view === v, run: () => setView(v) })),
+    ...(view === "spread" ? [{ group: 1.5, label: t.viewCover, icon: BookMarked, checked: cover, toggle: true, run: () => setCover((c) => !c) }] : []),
     { group: 2, label: t.fitWidth, icon: ChevronsLeftRightEllipsis, checked: fit === "width", run: () => setFit("width"), keys: `${isMac() ? "⌘" : "Ctrl+"}0` },
     { group: 2, label: t.fitPage, icon: Proportions, checked: fit === "page", run: () => setFit("page") },
     ...([true, false] as const).map((r) => ({
@@ -841,7 +913,12 @@ export default function Reader(p: Props) {
     { group: 2, label: t.fitPage, icon: Proportions, checked: fit === "page", run: () => setFit("page"), keys: `${zmod}2` },
   ];
 
-  const api = { goTo, page: current, rtl, night };
+  const api = { goTo, page: current, rtl, night, turn };
+  // The screen walks the jump history, the back chip and read aloud with these: the panel may be shut.
+  const controls = p.controls;
+  useLayoutEffect(() => {
+    if (controls) controls.current = { goTo, page: current };
+  });
   const closeToneMenu = useCallback(() => setToneMenu(false), []);
   const closeMoreMenu = useCallback(() => setMoreMenu(false), []);
   const closeViewMenu = useCallback(() => setViewMenu(false), []);
@@ -1206,9 +1283,9 @@ export default function Reader(p: Props) {
                         height={sizes[pg - 1].h * scales[r]}
                         highlights={p.highlights?.get(pg) ?? NO_HIGHLIGHTS}
                         onSize={onPageSize}
-                        onGoTo={(pg) => {
+                        onGoTo={(pg, top) => {
                           if (pg !== current) p.onLinkJump?.(current);
-                          goTo(pg);
+                          goTo(pg, top);
                         }}
                         marked={!!p.bookmarks?.has(pg)}
                         turn={turn}

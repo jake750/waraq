@@ -8,7 +8,8 @@ import { typeahead } from "./typeahead";
 
 /** `group`: items of one group sit together, a line between groups. `keys`: its shortcut, shown at the end (desktop). */
 /** A row: its words, an icon (optional: a list of values such as zoom steps reads better without), and what it does. */
-export type MoreItem = { label: string; icon?: LucideIcon; run(): void; group?: number; keys?: string; checked?: boolean };
+/** `toggle`: a `checked` item that switches on and off by itself (a checkbox), not one of a group of choices. */
+export type MoreItem = { label: string; icon?: LucideIcon; run(): void; group?: number; keys?: string; checked?: boolean; toggle?: boolean };
 
 /**
  * A menu of the reader bar (the ⋯ actions, the View choices): a list of rows (icon, label, shortcut)
@@ -96,11 +97,11 @@ export default function MoreMenu({
             {title}
           </p>
         )}
-        {items.map(({ label, icon: Icon, run, group, keys, checked }, i) => (
+        {items.map(({ label, icon: Icon, run, group, keys, checked, toggle }, i) => (
           <Fragment key={label}>
             {i > 0 && group !== items[i - 1].group && <div className="more-sep" role="separator" />}
             <button
-              role={checked === undefined ? "menuitem" : "menuitemradio"}
+              role={checked === undefined ? "menuitem" : toggle ? "menuitemcheckbox" : "menuitemradio"}
               aria-checked={checked}
               className="more-item"
               onClick={() => {

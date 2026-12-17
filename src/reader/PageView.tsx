@@ -12,6 +12,7 @@ import { canvasPixels, detailRegion, regionCovers, type Region } from "./layout"
 import { drawnImages } from "./pageImages";
 import { applyNight, solidRadius, type NightOptions } from "./night";
 import { openLink, pageLinks, type PageLink } from "./links";
+import { clipItem } from "./selection";
 
 export type HighlightRect = { x: number; y: number; w: number; h: number; current: boolean };
 
@@ -30,7 +31,7 @@ type Props = {
   /** Reports the page's real size at scale 1 (pages can differ from page 1). */
   onSize?(pageNumber: number, w: number, h: number): void;
   /** A link inside the document was followed. */
-  onGoTo?(page: number): void;
+  onGoTo?(page: number, top?: number): void;
   /** The user bookmarked this page: a ribbon hangs from its top edge. */
   marked?: boolean;
   /** Degrees the reader turns pages on screen, on top of their own turn (the file is unchanged). */
@@ -62,7 +63,9 @@ const DETAIL_SETTLE_MS = 120;
 /** Pages drawn a moment ago, put back on screen without drawing them again. Emptied when the reader closes. */
 export const drawnPages = new PageCache<HTMLCanvasElement>(coarse ? 6e6 : 16e6);
 /** A short name for how a page is coloured (day, night, sepia, secret ink and their levels). */
-const toneOf = (night: NightOptions | false) => (night ? `${night.secret ? "x" : night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d");
+// High contrast is drawn like sepia at level 1, so it needs its own letter or a sepia page comes back from the cache.
+const toneOf = (night: NightOptions | false) =>
+  night ? `${night.contrast ? "c" : night.secret ? "x" : night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d";
 
 /** The whole-page picture on screen, as the sharp part drawn over it needs to know it. */
 type Base = { doc: PDFDocumentProxy; page: number; scale: number; ratio: number; width: number; height: number; night: NightOptions | false; light: boolean; tone: string };
@@ -138,8 +141,8 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     nearRef.current = near;
     if (near) wake.current?.();
   }, [near]);
-  /** The text layer on screen: it is built once per page and only rescaled by a zoom. */
-  const textFor = useRef<{ doc: PDFDocumentProxy; page: number } | null>(null);
+  /** The text layer on screen: it is built once per page and turn, and only rescaled by a zoom. */
+  const textFor = useRef<{ doc: PDFDocumentProxy; page: number; turn: number } | null>(null);
   // A zoom scales the built text layer with a transform: changing its font sizes would lay out every
   // span again. It follows the wanted zoom at once, so selection lines up while the canvas catches up.
   const textScale = useRef(0);
@@ -304,7 +307,8 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       counted = false;
       nearDone();
     };
-    const textKept = textFor.current?.doc === doc && textFor.current.page === pageNumber;
+    // A turned view lays the text out turned too: the old layer would sit across the page.
+    const textKept = textFor.current?.doc === doc && textFor.current.page === pageNumber && textFor.current.turn === turn;
     if (!textKept) {
       textDiv.replaceChildren();
       structRef.current?.replaceChildren();
@@ -413,10 +417,11 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
       textDiv.style.height = `${viewport.height}px`;
       await layer.render();
       if (cancelled) return;
+      endOfContent(textDiv);
       // Remember which item each span shows, for reading-order copy of Arabic selections.
       const divs = layer.textDivs;
       if (divs.length === items.length) divs.forEach((d, i) => itemOf.set(d, items[i]));
-      textFor.current = { doc, page: pageNumber };
+      textFor.current = { doc, page: pageNumber, turn };
       const tree = (await page.getStructTree().catch(() => null)) as StructNode | null;
       const holder = structRef.current;
       if (cancelled || !tree || !holder) return;
@@ -520,7 +525,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
                 onClick={(e) => {
                   e.preventDefault();
                   if (l.url) openLink(l.url).catch(() => {});
-                  else if (l.page) onGoTo?.(l.page);
+                  else if (l.page) onGoTo?.(l.page, l.top);
                 }}
               />
             );
@@ -530,6 +535,27 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
     </div>
   );
 }
+
+// ---- Steady text selection --------------------------------------------------
+
+/**
+ * pdf.js's viewer puts an empty box after the text and, while a selection is dragged, stretches it
+ * over the whole page (`.selecting`, reader.css). Without it a drag through the gaps between lines
+ * lands on the page itself, and the selection leaps to the top or the end of the page.
+ */
+function endOfContent(layer: HTMLElement) {
+  const end = document.createElement("div");
+  end.className = "endOfContent";
+  layer.append(end);
+  layer.addEventListener("pointerdown", () => layer.classList.add("selecting"));
+  if (selectingBound) return;
+  selectingBound = true;
+  const done = () => document.querySelectorAll(".textLayer.selecting").forEach((l) => l.classList.remove("selecting"));
+  document.addEventListener("pointerup", done);
+  document.addEventListener("pointercancel", done);
+  window.addEventListener("blur", done);
+}
+let selectingBound = false;
 
 // ---- Reading-order copy ---------------------------------------------------
 
@@ -547,8 +573,13 @@ export function readingOrderSelection(sel: Selection): string | null {
   const host = (root instanceof Element ? root : root.parentElement)?.closest(".pages") ?? document;
   const pages = new Map<string, GlyphItem[]>();
   host.querySelectorAll(".textLayer > span, .textLayer .markedContent > span").forEach((span) => {
-    const item = itemOf.get(span);
-    if (!item || !range.intersectsNode(span)) return;
+    const whole = itemOf.get(span);
+    if (!whole || !range.intersectsNode(span)) return;
+    // The spans where the selection starts or ends give only their selected letters.
+    const from = span.contains(range.startContainer) && range.startContainer.nodeType === Node.TEXT_NODE ? range.startOffset : 0;
+    const to = span.contains(range.endContainer) && range.endContainer.nodeType === Node.TEXT_NODE ? range.endOffset : whole.str.length;
+    const item = clipItem(whole, from, to);
+    if (!item.str) return;
     const page = span.closest(".page")?.getAttribute("data-page") ?? "";
     if (!pages.has(page)) pages.set(page, []);
     pages.get(page)!.push(item);

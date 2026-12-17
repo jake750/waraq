@@ -71,3 +71,16 @@ test("Home, End and a first letter move between rows", () => {
   press("c");
   expect(document.activeElement).toBe(rows[2]);
 });
+
+test("a choice is a radio, a toggle is a checkbox", () => {
+  const items = [
+    { label: "Two pages", run: vi.fn(), checked: true, group: 1 },
+    { label: "Cover page alone", run: vi.fn(), checked: false, toggle: true, group: 1.5 },
+  ];
+  act(() => root.render(h(MoreMenu, { items, onClose: vi.fn() })));
+  expect(host.querySelector('[role="menuitemradio"]')?.textContent).toBe("Two pages");
+  const box = host.querySelector('[role="menuitemcheckbox"]');
+  expect(box?.textContent).toBe("Cover page alone");
+  expect(box?.getAttribute("aria-checked")).toBe("false");
+  expect(host.querySelectorAll('[role="separator"]')).toHaveLength(1);
+});

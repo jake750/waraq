@@ -24,11 +24,13 @@ test("written contents read back in pdf.js with their pages and levels", async (
   for (let i = 0; i < 4; i++) pdf.addPage();
   writeOutline(pdf, [e("مقدمة", 0, 1), e("الفصل الأول", 0, 2), e("1.1 Intro", 1, 3), e("Bad page", 0, 9), e("الخاتمة", 0, 4)]);
   const doc = await openPdf(await pdf.save());
+  // Each entry points at the top of its A4 page (an XYZ destination), which the reader lands on.
+  const top = 841.89;
   expect(await flattenOutline(doc)).toEqual([
-    { title: "مقدمة", page: 1, depth: 0 },
-    { title: "الفصل الأول", page: 2, depth: 0 },
-    { title: "1.1 Intro", page: 3, depth: 1 },
-    { title: "الخاتمة", page: 4, depth: 0 },
+    { title: "مقدمة", page: 1, depth: 0, top },
+    { title: "الفصل الأول", page: 2, depth: 0, top },
+    { title: "1.1 Intro", page: 3, depth: 1, top },
+    { title: "الخاتمة", page: 4, depth: 0, top },
   ]);
   writeOutline(pdf, []);
   expect(await (await openPdf(await pdf.save())).getOutline()).toBeNull();

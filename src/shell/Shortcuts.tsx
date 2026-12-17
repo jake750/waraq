@@ -18,6 +18,7 @@ export function readerShortcuts(t: Strings): ShortcutSection[] {
         [["←", "→"], t.kbdPages],
         [["Space", "⇧ Space"], t.kbdScreen],
         [["PgUp", "PgDn"], t.kbdTurn],
+        [["↑", "↓"], t.kbdLines],
         [["Home", "End"], t.kbdFirstLast],
         [[`${m} G`], t.kbdGoTo],
         [[`${m} F`], t.kbdFind],

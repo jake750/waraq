@@ -10,11 +10,15 @@ import { loadSpeechRate } from "../prefs";
 /** Longest piece spoken at once: long utterances get cut off by some engines. */
 export const MAX_PIECE = 220;
 
-/** `text` cut into pieces at sentence ends (then commas, then spaces), each at most `max` long. */
+/**
+ * `text` cut into pieces at sentence ends (then commas, then spaces), each at most `max` long. A
+ * sentence ends at a stop followed by a space (a closing quote may come between), so "3.5" and
+ * "www.site.com" are read whole instead of with a pause in the middle.
+ */
 export function pieces(text: string, max = MAX_PIECE): string[] {
   const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return [];
-  const sentences = clean.match(/[^.!?؟۔…]+[.!?؟۔…]*\s*/g) ?? [clean];
+  const sentences = clean.split(/(?<=[.!?؟۔…]["'»”’)\]]*)\s+/);
   const out: string[] = [];
   const push = (s: string) => {
     const v = s.trim();

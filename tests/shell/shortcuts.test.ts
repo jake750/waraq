@@ -10,7 +10,7 @@ const keysOf = (sections: { rows: [string[], string][] }[]) => sections.flatMap(
 describe("shortcut lists", () => {
   it("list the reader's keys from keys.ts", () => {
     const keys = keysOf(readerShortcuts(dict.en));
-    for (const k of ["Ctrl G", "Ctrl 1", "Ctrl 2", "Ctrl F", "F3", "Space", "Alt ←", "Ctrl D", "Ctrl P", "Ctrl O", "Ctrl W", "F11", "N", "?"])
+    for (const k of ["Ctrl G", "Ctrl 1", "Ctrl 2", "Ctrl F", "F3", "Space", "Alt ←", "Ctrl D", "Ctrl P", "Ctrl O", "Ctrl W", "F11", "N", "?", "↓", "PgDn"])
       expect(keys).toContain(k);
   });
   it("list every tool letter in the editor", () => {

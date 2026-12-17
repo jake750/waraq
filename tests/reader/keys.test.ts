@@ -37,10 +37,13 @@ describe("readerAction", () => {
     expect(readerAction(k("F3"), ltr)).toBe("findNext");
     expect(readerAction(k("F3", { shift: true }), ltr)).toBe("findPrev");
   });
-  it("pages a screen with the space bar, and PageUp/Down only turn pages in single view", () => {
+  it("pages a screen with the space bar and PageUp/Down, which turn pages in single view", () => {
     expect(readerAction(k(" "), ltr)).toBe("screenDown");
     expect(readerAction(k(" ", { shift: true }), ltr)).toBe("screenUp");
-    expect(readerAction(k("PageDown"), ltr)).toBeNull();
+    expect(readerAction(k("PageDown"), ltr)).toBe("screenDown");
+    expect(readerAction(k("PageUp"), ltr)).toBe("screenUp");
+    expect(readerAction(k("ArrowDown"), ltr)).toBe("lineDown");
+    expect(readerAction(k("ArrowUp"), rtl)).toBe("lineUp");
     expect(readerAction(k("PageDown"), { rtl: false, single: true })).toBe("next");
   });
   it("leaves other keys and modified letters alone", () => {

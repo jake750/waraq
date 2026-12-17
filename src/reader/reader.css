@@ -559,6 +559,10 @@ canvas.sepia-fallback {
   cursor: default;
   user-select: none;
 }
+/* While a selection is dragged the box covers the page, under the text (see PageView's endOfContent). */
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
 
 /* Links from the PDF, above the text so a tap follows them. */
 .link-layer {

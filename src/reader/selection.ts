@@ -39,3 +39,29 @@ export function toUserRect(r: { left: number; top: number; width: number; height
   const [bx, by] = toPdf(r.left + r.width, r.top + r.height);
   return { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) };
 }
+
+/** The text item a span of the text layer shows (the fields of `GlyphItem` this needs). */
+type Item = { str: string; dir: string; width: number; transform: number[] };
+
+/**
+ * The part of a text item a selection covers, `from` to `to` (UTF-16 offsets in `str`, as the
+ * selection gives them): its text cut down and its box narrowed to those letters, so copying two
+ * words out of a long Arabic line copies those two words and not the whole line. `str` is in
+ * reading order; an RTL item is drawn right to left, so its first letters sit at the right end.
+ */
+export function clipItem<T extends Item>(item: T, from: number, to: number): T {
+  const all = [...item.str];
+  const n = all.length;
+  const a = [...item.str.slice(0, Math.max(0, from))].length;
+  const b = [...item.str.slice(0, Math.max(from, to))].length;
+  if (n === 0 || (a === 0 && b >= n)) return item;
+  const step = item.width / n;
+  // Letters a..b in reading order; on the page an RTL item puts them at n-b..n-a from the left.
+  const left = item.dir === "rtl" ? n - b : a;
+  const [sa, sb, sc, sd, x, y] = item.transform;
+  // Along the item's own baseline (a turned item moves along its direction).
+  const len = Math.hypot(sa, sb) || 1;
+  const dx = (step * left * sa) / len;
+  const dy = (step * left * sb) / len;
+  return { ...item, str: all.slice(a, b).join(""), width: step * (b - a), transform: [sa, sb, sc, sd, x + dx, y + dy] };
+}

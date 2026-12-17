@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
@@ -14,7 +14,8 @@ export type OutlineCache = { doc: PDFDocumentProxy; items: OutlineItem[]; built:
 type Props = {
   doc: PDFDocumentProxy;
   current: number;
-  onPick(page: number): void;
+  /** `top`: the entry's place on its page (PDF user space), when known. */
+  onPick(page: number, top?: number): void;
   cache: RefObject<OutlineCache | null>;
   /** Page text already read (by search), shared so headings needn't read it again. */
   layouts: Map<number, PageLayout>;
@@ -29,6 +30,11 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
   // Long contents: fold to the chapters, or filter by a word.
   const [topOnly, setTopOnly] = useState(false);
   const [query, setQuery] = useState("");
+  // Opening the contents of a long book shows the chapter being read, not the first entries.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [items, current, topOnly]);
   useEffect(() => {
     if (cache.current?.doc === doc) return;
     let alive = true;
@@ -94,7 +100,7 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
             onKeyDown={(e) => {
               if (e.key === "Enter" && shown[0]) {
                 e.preventDefault();
-                onPick(shown[0].item.page);
+                onPick(shown[0].item.page, shown[0].item.top);
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();
                 e.currentTarget.closest(".reader-panel, .panel-body")?.querySelector<HTMLElement>(".outline button")?.focus();
@@ -123,14 +129,14 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
       </div>
     )}
     {shown.length === 0 && <p className="panel-note">{t.searchNone}</p>}
-    <ul className="outline">
+    <ul className="outline" ref={list}>
       {shown.map(({ item: it, i }) => (
         <li key={i}>
           <button
             dir="auto"
             aria-current={i === here ? "true" : undefined}
             style={{ paddingInlineStart: 12 + it.depth * 16 }}
-            onClick={() => onPick(it.page)}
+            onClick={() => onPick(it.page, it.top)}
           >
             {/* One hairline per level, under the parent's title: the tree reads at a glance. */}
             {Array.from({ length: it.depth }, (_, k) => (

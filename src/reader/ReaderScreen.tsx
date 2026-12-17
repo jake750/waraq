@@ -10,7 +10,7 @@ import { useBack } from "../shell/back";
 import { findMatches, pageLayout, type Match, type PageLayout } from "../text/search";
 import { matchRects } from "./highlight";
 import OutlinePanel, { type OutlineCache } from "./OutlinePanel";
-import Reader from "./Reader";
+import Reader, { type ReaderControls } from "./Reader";
 import SearchPanel, { type SearchState } from "./SearchPanel";
 import Thumbnails from "./Thumbnails";
 import type { HighlightRect } from "./PageView";
@@ -26,7 +26,7 @@ import { bookmarkLabel, bookmarksText, renameBookmark, toggleBookmark, type Book
 import { loadPageLabels } from "./pageLabels";
 import { NO_JUMPS, recordJump, walkJumps } from "./jumps";
 import { loadBookmarks, saveBookmarks } from "../prefs";
-import { pageText, resultsText } from "../text/search";
+import { firstHitFrom, pageText, resultsText } from "../text/search";
 import CommentsPanel, { type CommentsState } from "./CommentsPanel";
 import { documentComments, hasComments, type Comment } from "./comments";
 import { isAndroid } from "../platform";
@@ -74,7 +74,8 @@ export default function ReaderScreen(p: Props) {
     setBackTo(from);
     jumps.current = recordJump(jumps.current, from);
   }, []);
-  const goRef = useRef<((page: number) => void) | null>(null);
+  // The reader's goTo and page, there whether the side panel is open or not.
+  const api = useRef<ReaderControls["current"]>(null);
   const pageRef = useRef(p.initialPage ?? 1);
   // Open beside the page on wide screens; phones and upright tablets keep the page whole.
   // A wide screen keeps the panel the way it was last left; phones always start on the page.
@@ -126,7 +127,7 @@ export default function ReaderScreen(p: Props) {
             voice: deviceVoice(),
             onPage: (page) => {
               setSpeech((s) => ({ ...s, page }));
-              if (pageRef.current !== page) goRef.current?.(page);
+              if (pageRef.current !== page) api.current?.goTo(page);
             },
             onStatus: (status) => setSpeech((s) => ({ ...s, status, error: status === "loading" ? undefined : s.error })),
             onError: (error) => setSpeech((s) => ({ ...s, error })),
@@ -183,10 +184,14 @@ export default function ReaderScreen(p: Props) {
   }, [doc]);
 
   // Run the search over every page, reusing extracted text; newer queries cancel older ones.
+  // A new search opens on the first hit from the page being read, until a hit is picked by hand.
+  const autoHit = useRef(true);
   const { query, exact, matchCase, wholeWord } = search;
   useEffect(() => {
     let cancelled = false;
     const q = query.trim();
+    const from = pageRef.current - 1;
+    autoHit.current = true;
     if (!q) {
       setSearch((s) => ({ ...s, results: [], current: 0, scanning: null, noText: false }));
       return;
@@ -214,7 +219,9 @@ export default function ReaderScreen(p: Props) {
               results: snapshot,
               noText: done === doc.numPages && !anyText,
               scanning: done < doc.numPages ? { done, total: doc.numPages } : null,
-              current: Math.min(s.current, Math.max(0, snapshot.length - 1)),
+              current: autoHit.current
+                ? firstHitFrom(snapshot, from, done === doc.numPages)
+                : Math.min(s.current, Math.max(0, snapshot.length - 1)),
             }));
         }
       }
@@ -258,7 +265,8 @@ export default function ReaderScreen(p: Props) {
     const n = hitCount.current;
     if (!n) return;
     setBackTo((b) => b ?? pageRef.current);
-    setSearch((s) => ({ ...s, current: (s.current + d + n) % n }));
+    autoHit.current = false;
+    setSearch((s) => ({ ...s, current: s.current < 0 ? (d > 0 ? 0 : n - 1) : (s.current + d + n) % n }));
   }, []);
 
   // Whether "Print without comments" makes sense (desktop: Android prints the file as it is).
@@ -309,12 +317,11 @@ export default function ReaderScreen(p: Props) {
     setBackTo((b) => (b === page ? null : b));
     props.current.onPageChange(page);
   }, []);
-  const api = useRef<{ page: number; goTo(page: number): void } | null>(null);
-  const pick = useCallback((page: number) => {
+  const pick = useCallback((page: number, top?: number) => {
     const a = api.current;
     if (!a) return;
     if (Math.abs(page - a.page) > 1) jumped(a.page);
-    a.goTo(page);
+    a.goTo(page, top);
     if (isPhone()) setPanelOpen(false);
   }, [jumped]);
 
@@ -333,7 +340,7 @@ export default function ReaderScreen(p: Props) {
     if (!r) return false;
     jumps.current = r.jumps;
     setBackTo(null);
-    goRef.current?.(r.to);
+    api.current?.goTo(r.to);
     return true;
   }, []);
 
@@ -398,6 +405,7 @@ export default function ReaderScreen(p: Props) {
         layersKey={layersKey}
         highlights={shown}
         focus={focus}
+        controls={api}
         notice={
           sigs.length > 0 && sigBar ? (
             <SignatureBar
@@ -416,8 +424,6 @@ export default function ReaderScreen(p: Props) {
         }}
         onSpeakText={voice ? (page, text) => voice.say(page, text) : undefined}
         panel={(a) => {
-          goRef.current = a.goTo;
-          api.current = a;
           return (
             <>
               <div className="sheet-handle phone-only" {...panelDrag} />
@@ -440,7 +446,7 @@ export default function ReaderScreen(p: Props) {
                 ))}
               </div>
               <div className="panel-body" id="panel-body" role="tabpanel" aria-labelledby={`panel-tab-${tab}`}>
-                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} marked={markedPages} labels={labels} onPick={pick} onBookmark={toggleMark} onCopyText={copyPageText} />}
+                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} turn={a.turn} marked={markedPages} labels={labels} onPick={pick} onBookmark={toggleMark} onCopyText={copyPageText} />}
                 {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
                 {tab === "comments" && (
                   <CommentsPanel
@@ -560,6 +566,7 @@ export default function ReaderScreen(p: Props) {
                     onChange={(patch) => setSearch((s) => ({ ...s, ...patch, current: 0 }))}
                     onPick={(i) => {
                       jumped(pageRef.current);
+                      autoHit.current = false;
                       setSearch((s) => ({ ...s, current: i }));
                       if (isPhone()) setPanelOpen(false);
                     }}
@@ -626,7 +633,7 @@ export default function ReaderScreen(p: Props) {
           type="button"
           className="reader-back-chip"
           onClick={() => {
-            goRef.current?.(backTo);
+            api.current?.goTo(backTo);
             setBackTo(null);
           }}
         >

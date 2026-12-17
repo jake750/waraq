@@ -28,6 +28,8 @@ type Props = {
   ratio: number;
   current: number;
   night?: NightOptions | false;
+  /** Quarter turns of the reader's view: the thumbnails turn with the pages. */
+  turn?: number;
   /** Bookmarked pages (1-based) get a small ribbon; a bookmark's name shows as the thumbnail's tooltip. */
   marked?: ReadonlyMap<number, string>;
   labels?: string[] | null;
@@ -38,7 +40,7 @@ type Props = {
 };
 
 /** Page thumbnails; each renders only while near the visible part of the list. Arrow keys move between them. */
-export default function Thumbnails({ doc, ratio, current, night = false, marked, labels, onPick, onBookmark, onCopyText }: Props) {
+export default function Thumbnails({ doc, ratio, current, night = false, turn = 0, marked, labels, onPick, onBookmark, onCopyText }: Props) {
   const t = useT();
   const listRef = useRef<HTMLDivElement>(null);
   const [menuFor, setMenuFor] = useState<number | null>(null);
@@ -100,7 +102,8 @@ export default function Thumbnails({ doc, ratio, current, night = false, marked,
           doc={doc}
           page={i + 1}
           width={width}
-          height={width * ratio}
+          height={width * (turn % 180 ? 1 / ratio : ratio)}
+          turn={turn}
           active={current === i + 1}
           marked={!!marked?.has(i + 1)}
           markName={marked?.get(i + 1) || undefined}
@@ -143,6 +146,7 @@ const Thumb = memo(function Thumb({
   label,
   markName,
   night,
+  turn,
   onPick,
 }: {
   doc: PDFDocumentProxy;
@@ -154,6 +158,7 @@ const Thumb = memo(function Thumb({
   label: string | null;
   markName?: string;
   night: NightOptions | false;
+  turn: number;
   onPick(page: number): void;
 }) {
   const t = useT();
@@ -166,7 +171,7 @@ const Thumb = memo(function Thumb({
       title={markName}
       onClick={() => onPick(page)}
     >
-      <PdfThumb className={night ? (night.secret ? "thumb-canvas sepia secret" : night.sepia ? "thumb-canvas sepia" : "thumb-canvas night") : "thumb-canvas"} doc={doc} index={page - 1} width={width} height={height} night={night} margin={300} />
+      <PdfThumb className={night ? (night.secret ? "thumb-canvas sepia secret" : night.sepia ? "thumb-canvas sepia" : "thumb-canvas night") : "thumb-canvas"} doc={doc} index={page - 1} width={width} height={height} rotate={turn} night={night} margin={300} />
       {marked && <i className="thumb-mark" aria-hidden />}
       <span dir="auto">{label ?? page}</span>
     </button>

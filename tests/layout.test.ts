@@ -96,3 +96,22 @@ describe("detailRegion", () => {
     expect(regionCovers(end, { x: 800, y: 2700, w: 400, h: 600 }, 2000, 3000)).toBe(true);
   });
 });
+
+test("atScrollEdge: the end of the scroll in either direction", async () => {
+  const { atScrollEdge } = await import("../src/reader/layout");
+  expect(atScrollEdge(0, 2000, 800, -1)).toBe(true);
+  expect(atScrollEdge(0, 2000, 800, 1)).toBe(false);
+  expect(atScrollEdge(1199, 2000, 800, 1)).toBe(true);
+  expect(atScrollEdge(600, 2000, 800, -1)).toBe(false);
+  // A page that fits the view is at both ends.
+  expect(atScrollEdge(0, 700, 800, 1)).toBe(true);
+});
+
+test("placeInPage: the view's top as a share of its page", async () => {
+  const { placeInPage } = await import("../src/reader/layout");
+  expect(placeInPage(1500, 1000, 1000)).toBe(0.5);
+  expect(placeInPage(900, 1000, 1000)).toBe(0);
+  expect(placeInPage(2600, 1000, 1000)).toBe(1);
+  expect(placeInPage(1333.33, 1000, 1000)).toBe(0.333);
+  expect(placeInPage(10, 0, 0)).toBe(0);
+});

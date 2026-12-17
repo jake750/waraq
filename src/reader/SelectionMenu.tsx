@@ -6,6 +6,7 @@ import { ICON } from "../shell/icons";
 import { COLORS, newId, type Mark, type Rect, type Rgb } from "../editor/marks";
 import { readingOrderSelection } from "./PageView";
 import { lineRects, toUserRect } from "./selection";
+import { copyText } from "../ui/clipboard";
 
 type MarkKind = "highlight" | "underline" | "strike";
 
@@ -22,7 +23,8 @@ type Props = {
   onSpeak?(page: number, text: string): void;
 };
 
-type Sel = { page: number; text: string; box: DOMRect };
+/** `text` on one line (search, speech); `raw` keeps the line breaks, for copying. */
+type Sel = { page: number; text: string; raw: string; box: DOMRect };
 
 const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 /** The selection is read this long after it last changed (dragging a selection handle). */
@@ -68,7 +70,8 @@ export default function SelectionMenu({ host, doc, turn, onMark, onSearch, onSpe
       const el = node instanceof Element ? node : node.parentElement;
       const pageEl = el?.closest<HTMLElement>(".page[data-page]");
       if (!pageEl || !host.current?.contains(pageEl)) return setSel(null);
-      const text = (readingOrderSelection(s) ?? s.toString()).replace(/\s+/g, " ").trim();
+      const raw = (readingOrderSelection(s) ?? s.toString()).trim();
+      const text = raw.replace(/\s+/g, " ");
       if (!text) return setSel(null);
       const rects = textRects(range, pageEl);
       if (!rects.length) return setSel(null);
@@ -78,7 +81,7 @@ export default function SelectionMenu({ host, doc, turn, onMark, onSearch, onSpe
         Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left)),
         Math.max(...rects.map((r) => r.bottom)) - Math.min(...rects.map((r) => r.top)),
       );
-      setSel({ page: Number(pageEl.dataset.page), text, box });
+      setSel({ page: Number(pageEl.dataset.page), text, raw, box });
       setCopied(false);
     };
     const later = (ms: number) => {
@@ -159,13 +162,13 @@ export default function SelectionMenu({ host, doc, turn, onMark, onSearch, onSpe
     onMark({ id: newId(), page: sel.page - 1, kind, rects: lines, text: sel.text, color: MARK_COLORS[kind] });
   };
 
+  // The lines stay lines, as Ctrl+C gives them (copyText falls back where the clipboard API is missing).
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(sel.text);
+      await copyText(sel.raw);
       setCopied(true);
       setTimeout(done, 700);
     } catch {
-      document.execCommand("copy"); // the copy handler puts Arabic in reading order
       done();
     }
   };

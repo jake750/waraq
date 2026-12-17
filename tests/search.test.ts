@@ -1,5 +1,5 @@
 import { openPdf } from "../src/pdf/openPdf";
-import { buildPageLayout, buildPageText, findMatches, pageText, type GlyphItem } from "../src/text/search";
+import { buildPageLayout, buildPageText, findMatches, firstHitFrom, pageText, type GlyphItem } from "../src/text/search";
 import { fx, readFixtureText } from "./helpers";
 
 const L = { loose: true, caseSensitive: false };
@@ -147,4 +147,30 @@ test("whole words only: a hit inside a longer word is skipped, Arabic and Latin 
   // Vowel marks on the word don't make it part of a longer word.
   expect(findMatches(["قرأ كِتَابًا"], "كتابا", opts)).toHaveLength(1);
   expect(findMatches(["the cat sat on a category"], "cat", { loose: true, caseSensitive: false })).toHaveLength(2);
+});
+
+test("a phrase matches across a line break and doubled spaces", () => {
+  const text = "the quick\nbrown  fox";
+  expect(findMatches([text], "quick brown", S).map((m) => text.slice(m.start, m.end))).toEqual(["quick\nbrown"]);
+  expect(findMatches([text], "brown fox", L).map((m) => text.slice(m.start, m.end))).toEqual(["brown  fox"]);
+  expect(findMatches([text], "quick   brown", S)).toHaveLength(1);
+});
+
+test("loose search: ة and ه, Arabic-Indic and Persian digits", () => {
+  const text = "المدرسة في سنة ٢٠٢٤ وصفحة ۳";
+  const hits = (q: string) => findMatches([text], q, L).map((m) => text.slice(m.start, m.end));
+  expect(hits("مدرسه")).toEqual(["مدرسة"]);
+  expect(hits("2024")).toEqual(["٢٠٢٤"]);
+  expect(hits("صفحه 3")).toEqual(["صفحة ۳"]);
+  expect(findMatches([text], "2024", S)).toEqual([]);
+});
+
+test("a new search starts at the page being read", () => {
+  const hits = [0, 2, 7, 9].map((page) => ({ page, start: 0, end: 1 }));
+  expect(firstHitFrom(hits, 5, false)).toBe(2);
+  expect(firstHitFrom(hits, 0, false)).toBe(0);
+  // Nothing yet at or after page 12: wait while scanning, wrap to the first once done.
+  expect(firstHitFrom(hits, 12, false)).toBe(-1);
+  expect(firstHitFrom(hits, 12, true)).toBe(0);
+  expect(firstHitFrom([], 3, true)).toBe(-1);
 });

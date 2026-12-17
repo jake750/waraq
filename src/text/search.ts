@@ -287,13 +287,29 @@ export type SearchOpts = { loose: boolean; caseSensitive: boolean; wholeWord?: b
 const WORD_CHAR = /[\p{L}\p{N}\p{M}]/u;
 export type Match = { page: number; start: number; end: number };
 
-/** Folded copy of `s` plus, for every folded char, its index in `s`. */
+/** ة reads as ه in loose search (people type either); Arabic-Indic and Persian digits as 0–9. */
+function looseExtra(c: string): string {
+  if (c === "ة") return "ه";
+  const code = c.charCodeAt(0);
+  if (code >= 0x660 && code <= 0x669) return String(code - 0x660);
+  if (code >= 0x6f0 && code <= 0x6f9) return String(code - 0x6f0);
+  return c;
+}
+
+/**
+ * Folded copy of `s` plus, for every folded char, its index in `s`. Any run of white space (a line
+ * break included) is one space, so a phrase still matches where the page wraps it.
+ */
 function fold(s: string, opts: SearchOpts): { text: string; map: number[] } {
   let text = "";
   const map: number[] = [];
   for (let i = 0; i < s.length; i++) {
     let c = s[i];
-    if (opts.loose) c = foldChar(c);
+    if (/\s/.test(c)) {
+      if (text.endsWith(" ")) continue;
+      c = " ";
+    }
+    if (opts.loose) c = looseExtra(foldChar(c));
     if (!opts.caseSensitive) c = c.toLowerCase();
     for (const _ of c) map.push(i);
     text += c;
@@ -351,4 +367,15 @@ export function resultsText(results: Match[], textOf: (page: number) => string, 
       return `${pageName(m.page + 1)}: ${a}[${b}]${c}`.replace(/\s+/g, " ").trim();
     })
     .join("\n");
+}
+
+/**
+ * Which hit a new search shows first: the first one on or after `page` (0-based, the page being
+ * read), as a browser's find does. While the scan hasn't reached past `page`, -1 (wait, don't jump
+ * back to page 1); once all is scanned and nothing comes after, the first hit (it wraps around).
+ */
+export function firstHitFrom(results: Match[], page: number, scanned: boolean): number {
+  const i = results.findIndex((m) => m.page >= page);
+  if (i >= 0) return i;
+  return scanned && results.length ? 0 : -1;
 }

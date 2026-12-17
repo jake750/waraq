@@ -1,11 +1,11 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { pageOf } from "./outline";
+import { destOf } from "./outline";
 
 /**
  * A link area in PDF user space: a web/mail address or a page in this document, or a sticky
  * note (`note`, its text: the reader shows it when the note's icon is tapped).
  */
-export type PageLink = { rect: [number, number, number, number]; url?: string; page?: number; note?: string };
+export type PageLink = { rect: [number, number, number, number]; url?: string; page?: number; top?: number; note?: string };
 
 /** Only web and mail links leave the app; anything else (javascript:, file:, app schemes) is dropped. */
 export function safeUrl(raw: unknown): string | null {
@@ -35,8 +35,8 @@ export async function pageLinks(doc: PDFDocumentProxy, page: PDFPageProxy): Prom
     const url = safeUrl(a.url ?? a.unsafeUrl);
     if (url) out.push({ rect, url });
     else if (a.dest) {
-      const pg = await pageOf(doc, a.dest);
-      if (pg) out.push({ rect, page: pg });
+      const to = await destOf(doc, a.dest);
+      if (to) out.push({ rect, ...to });
     }
   }
   return out;

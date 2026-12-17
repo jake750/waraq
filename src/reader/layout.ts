@@ -164,3 +164,20 @@ export function regionCovers(a: Region, view: Region, w: number, h: number): boo
   const x1 = Math.min(w, view.x + view.w), y1 = Math.min(h, view.y + view.h);
   return a.x <= x0 + 0.5 && a.y <= y0 + 0.5 && a.x + a.w >= x1 - 0.5 && a.y + a.h >= y1 - 0.5;
 }
+
+/**
+ * Whether a scroller is at its end in direction `dir` (1 down, -1 up), within 2px. In single view
+ * a key that pages down only turns the page once the page's own bottom is in view.
+ */
+export function atScrollEdge(top: number, contentHeight: number, viewHeight: number, dir: 1 | -1): boolean {
+  return dir > 0 ? top + viewHeight >= contentHeight - 2 : top <= 2;
+}
+
+/**
+ * How far down its page the view's top is, 0–1 (`pageTop`: where the page starts in the scroller),
+ * rounded to a thousandth. Saved when a document closes, so it opens again on the same lines.
+ */
+export function placeInPage(scrollTop: number, pageTop: number, pageHeight: number): number {
+  if (pageHeight <= 0) return 0;
+  return Math.round(Math.min(1, Math.max(0, (scrollTop - pageTop) / pageHeight)) * 1000) / 1000;
+}

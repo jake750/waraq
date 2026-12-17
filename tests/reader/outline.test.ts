@@ -1,6 +1,11 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { openPdf } from "../../src/pdf/openPdf";
-import { headingOutline, headingsFromLayouts, shownOutline } from "../../src/reader/outline";
+import { destTop, headingOutline, headingsFromLayouts as found, shownOutline } from "../../src/reader/outline";
+import type { OutlineItem } from "../../src/reader/outline";
+
+/** Built headings without their heights (tested on their own below). */
+const headingsFromLayouts = (pages: PageLayout[]) => found(pages).map(({ top: _top, ...r }) => r);
+const untopped = (items: OutlineItem[]) => items.map(({ top: _top, ...r }) => r);
 import type { PageLayout } from "../../src/text/search";
 
 /** A page layout from lines of [text, font size], top to bottom. */
@@ -61,7 +66,7 @@ test("headingOutline reads a real PDF", async () => {
     for (let i = 0; i < 6; i++) p.drawText("Ordinary text of the page body " + i, { x: 20, y: 300 - i * 16, size: 11, font });
   }
   const doc = await openPdf(await pdf.save());
-  expect(await headingOutline(doc)).toEqual([
+  expect(untopped(await headingOutline(doc))).toEqual([
     { title: "Introduction", page: 1, depth: 0 },
     { title: "Methods", page: 2, depth: 0 },
   ]);
@@ -96,4 +101,21 @@ describe("shownOutline", () => {
     expect(shownOutline(items, { topOnly: true, query: "اهداف", here: 0 }).map((x) => x.i)).toEqual([1]);
     expect(shownOutline(items, { topOnly: false, query: "chapter", here: 0 }).map((x) => x.i)).toEqual([2]);
   });
+});
+
+test("destTop reads the height an explicit destination points at", () => {
+  const ref = { num: 4, gen: 0 };
+  expect(destTop([ref, { name: "XYZ" }, 72, 640, 0])).toBe(640);
+  expect(destTop([ref, { name: "FitH" }, 500])).toBe(500);
+  expect(destTop([ref, { name: "FitBH" }, 300])).toBe(300);
+  expect(destTop([ref, { name: "FitR" }, 10, 20, 300, 400])).toBe(400);
+  // /Fit and an XYZ with a null top keep the page's own top.
+  expect(destTop([ref, { name: "Fit" }])).toBeUndefined();
+  expect(destTop([ref, { name: "XYZ" }, null, null, null])).toBeUndefined();
+});
+
+test("a heading found in the text points just over its first line", () => {
+  const [h] = found([page([["Chapter 1", 18], [body, 11], [body, 11]])]);
+  // The line's box sits at y 773 (800 - 18 × 1.5); the top is a font size over it.
+  expect(h.top).toBe(Math.round(773 + 18 * 1.1));
 });
