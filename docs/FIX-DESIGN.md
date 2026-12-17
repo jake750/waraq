@@ -43,7 +43,7 @@ release. `[x]` = shipped.
 - [x] 20 "Loading…" while opening a file was drawn straight over the screen behind it (Recent rows showed through the
   words) → on a raised card of its own (`App.tsx`, `home.css`)
 
-## Batch 2
+## Batch 2 (v0.4.41)
 
 - [x] 1 Reader side panel: six tabs in a narrow panel scrolled sideways with no scrollbar, the last ones cut to "ال…"
   → they wrap onto a second row, all in sight (`reader.css` `.panel-tabs`)
