@@ -341,6 +341,23 @@
 .page.night .textLayer ::selection {
   background: var(--page-selection-night);
 }
+/* High contrast: black paper with a yellow edge; hits and selections in colours that stand off yellow ink. */
+.page.contrast,
+.thumb-canvas.contrast {
+  background: var(--page-bg-contrast);
+}
+.page.contrast {
+  box-shadow: 0 0 0 1px var(--page-edge-contrast), var(--page-shadow);
+}
+.page.contrast .hl {
+  background: var(--highlight-contrast);
+}
+.page.contrast .hl.current {
+  background: var(--highlight-current-contrast);
+}
+.page.contrast .textLayer ::selection {
+  background: var(--page-selection-contrast);
+}
 .page.night .link-layer a:hover,
 .page.night .link-layer a:focus-visible {
   background: var(--link-wash-night);
@@ -1523,6 +1540,10 @@ canvas.sepia-fallback {
   color: var(--page-ink-night);
   background: var(--page-bg-night);
 }
+.reflow.contrast {
+  color: var(--page-ink-contrast);
+  background: var(--page-bg-contrast);
+}
 .reflow-bar {
   flex: none;
   display: flex;
@@ -1573,6 +1594,9 @@ canvas.sepia-fallback {
 }
 .reflow.night :is(.reflow-note, .reflow-empty) {
   color: var(--page-ink-2-night);
+}
+.reflow.contrast :is(.reflow-note, .reflow-empty) {
+  color: var(--page-ink-2-contrast);
 }
 .reflow-page-no {
   display: flex;

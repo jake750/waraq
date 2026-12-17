@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  loadAutoScrollSpeed,
+  loadNightPrefs,
+  saveAutoScrollSpeed,
+  saveNightPrefs,
   loadMotion,
   loadPanelOpen,
   loadPanelTab,
@@ -35,6 +39,20 @@ describe("display and reader preferences", () => {
     expect(loadMotion()).toBe("system");
     expect(loadSearchHistory()).toEqual([]);
     expect(loadTargets()).toEqual({});
+  });
+  it("keep the auto scroll speed, 1 to 4", () => {
+    expect(loadAutoScrollSpeed()).toBe(1);
+    saveAutoScrollSpeed(3);
+    expect(loadAutoScrollSpeed()).toBe(3);
+    store.set("waraq.autoScroll", "9");
+    expect(loadAutoScrollSpeed()).toBe(1);
+  });
+  it("keep the coloured tone N goes back to", () => {
+    expect(loadNightPrefs().lastTone).toBe("night");
+    saveNightPrefs({ ...loadNightPrefs(), lastTone: "sepia" });
+    expect(loadNightPrefs().lastTone).toBe("sepia");
+    store.set("waraq.night", JSON.stringify({ lastTone: "day" }));
+    expect(loadNightPrefs().lastTone).toBe("night");
   });
   it("keep the newest searches only, and strings only", () => {
     saveSearchHistory(["a", "b", "c", "d", "e", "f", "g"]);

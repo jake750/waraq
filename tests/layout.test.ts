@@ -140,3 +140,17 @@ test("rowIndex maps every page to its row", async () => {
   expect([1, 2, 3, 4, 5].map((p) => m.get(p))).toEqual([0, 1, 1, 2, 2]);
   expect(m.get(6)).toBeUndefined();
 });
+
+test("canPan: room to move a wide page left or right, in either box direction", async () => {
+  const { canPan } = await import("../src/reader/layout");
+  // LTR box: 0 is the left edge.
+  expect(canPan(0, 300, false, -1)).toBe(false);
+  expect(canPan(0, 300, false, 1)).toBe(true);
+  expect(canPan(300, 300, false, 1)).toBe(false);
+  // RTL box: 0 is the right edge, −300 the left one.
+  expect(canPan(0, 300, true, 1)).toBe(false);
+  expect(canPan(0, 300, true, -1)).toBe(true);
+  expect(canPan(-300, 300, true, -1)).toBe(false);
+  // Nothing to pan when the page fits.
+  expect(canPan(0, 0, false, 1)).toBe(false);
+});

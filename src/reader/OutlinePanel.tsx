@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useT } from "../i18n";
 import Illustration from "../shell/Illustration";
 import { pageLayout, type PageLayout } from "../text/search";
+import { pageLabel } from "./pageLabels";
 import { flattenOutline, headingOutline, shownOutline, type OutlineItem } from "./outline";
 
 /** From this many entries on, the contents get a filter box. */
@@ -19,9 +20,11 @@ type Props = {
   cache: RefObject<OutlineCache | null>;
   /** Page text already read (by search), shared so headings needn't read it again. */
   layouts: Map<number, PageLayout>;
+  /** The file's printed page names ("iv"): the entries show those, as the book's own contents do. */
+  labels?: string[] | null;
 };
 
-export default function OutlinePanel({ doc, current, onPick, cache, layouts }: Props) {
+export default function OutlinePanel({ doc, current, onPick, cache, layouts, labels }: Props) {
   const t = useT();
   const kept = cache.current?.doc === doc ? cache.current : null;
   const [items, setItems] = useState<OutlineItem[] | null>(kept?.items ?? null);
@@ -143,7 +146,9 @@ export default function OutlinePanel({ doc, current, onPick, cache, layouts }: P
               <span key={k} className="outline-guide" style={{ insetInlineStart: 18 + k * 16 }} aria-hidden />
             ))}
             <span className="outline-title">{it.title}</span>
-            <span className="outline-page">{it.page}</span>
+            <span className="outline-page" dir="auto">
+              {pageLabel(labels, it.page) ?? it.page}
+            </span>
           </button>
         </li>
       ))}

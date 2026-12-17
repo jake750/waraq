@@ -205,3 +205,14 @@ export function placeInPage(scrollTop: number, pageTop: number, pageHeight: numb
   if (pageHeight <= 0) return 0;
   return Math.round(Math.min(1, Math.max(0, (scrollTop - pageTop) / pageHeight)) * 1000) / 1000;
 }
+
+/**
+ * Whether a page wider than the view can still move toward `dir` (1: the right edge comes into
+ * view, -1: the left one). `max` is scrollWidth − clientWidth; in an RTL box scrollLeft runs from 0
+ * (right edge) down to −max, in an LTR box from 0 (left edge) up to max.
+ */
+export function canPan(scrollLeft: number, max: number, boxRtl: boolean, dir: 1 | -1): boolean {
+  if (max <= 1) return false;
+  const fromLeft = boxRtl ? scrollLeft + max : scrollLeft; // 0 at the left edge, max at the right
+  return dir > 0 ? fromLeft < max - 1 : fromLeft > 1;
+}

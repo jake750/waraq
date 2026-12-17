@@ -33,13 +33,13 @@ import { useBack } from "../shell/back";
 import { useWakeLock } from "../ui/wakeLock";
 import { detectRtl } from "../text/arabic";
 import { pageText, type Match } from "../text/search";
-import { loadDocView, loadNightPrefs, saveDocView, saveNightPrefs, type PageTone } from "../prefs";
+import { loadAutoScrollSpeed, loadDocView, loadNightPrefs, saveAutoScrollSpeed, saveDocView, saveNightPrefs, type PageTone } from "../prefs";
 import type { NightOptions } from "./night";
 import ToneMenu from "./ToneMenu";
 import SecretReveal from "./SecretReveal";
 import { secretSession, secretTap, type TapStreak } from "./secretInk";
 import ShortcutsDialog, { readerShortcuts } from "../shell/Shortcuts";
-import { atScrollEdge, placeInPage, rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, rowIndexAt, rowIndex, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
+import { atScrollEdge, canPan, placeInPage, rowScales, pageOffsets, spreadGroups, visiblePages, withPageSize, parsePageNumber, rowAt, rowIndexAt, rowIndex, isDoubleTap, doubleTapScale, pinchSettles, DOUBLE_TAP_MS, type Tap } from "./layout";
 import PageView, { drawnPages, readingOrderSelection, type HighlightRect } from "./PageView";
 import { setFullscreen } from "./fullscreen";
 import "./reader.css";
@@ -78,10 +78,12 @@ type Props = {
   onPageChange(page: number): void;
   onClose(): void;
   /** Side panel content (thumbnails, outline, search); receives the reader API. */
-  panel?: (api: ReaderApi & { page: number; rtl: boolean; night: NightOptions | false; turn: number }) => ReactNode;
+  /** `pages`: every page in view with `page` (both of a two-page spread). */
+  panel?: (api: ReaderApi & { page: number; pages: number[]; rtl: boolean; night: NightOptions | false; turn: number }) => ReactNode;
   panelOpen?: boolean;
   onPanelToggle?(): void;
-  onFind?(): void;
+  /** Opens the search; `text`: what was selected on the page, to search for. */
+  onFind?(text?: string): void;
   /** F3 / Shift+F3: the next or previous search result, with the panel open or not. */
   onFindStep?(dir: 1 | -1): void;
   /** Copies the text of `page` (1-based), in reading order. */
@@ -92,7 +94,7 @@ type Props = {
   labels?: string[] | null;
   /** Alt+←/→: back or forward through the jumps; false when there is nowhere to go. */
   onHistory?(dir: -1 | 1): boolean;
-  /** A link inside a page jumped away from `from` (the screen offers the way back). */
+  /** A link, the page box, the page slider or Home/End jumped away from `from` (the screen offers the way back). */
   onLinkJump?(from: number): void;
   /** Opens this document in the editor, at `page` (1-based) and with `marks` already added. */
   onEdit?(start?: { page: number; marks: Mark[] }): void;
@@ -155,6 +157,10 @@ export default function Reader(p: Props) {
   // Auto scroll: 0 off, 1–4 slow to fast; any touch, wheel or key of the user's stops it.
   const [autoScroll, setAutoScroll] = useState(0);
   useWakeLock(autoScroll > 0);
+  // The speed is kept for next time.
+  useEffect(() => {
+    if (autoScroll) saveAutoScrollSpeed(autoScroll);
+  }, [autoScroll]);
   useEffect(() => {
     const el = scroller.current;
     if (!autoScroll || !el) return;
@@ -175,6 +181,12 @@ export default function Reader(p: Props) {
     // A key of the reader's own (an arrow, Space, Escape) stops it too; bare modifiers don't.
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as Element | null)?.closest?.(".auto-scroll-bar")) return; // its own speed buttons
+      // + and − change the speed as it runs, like the bar's buttons.
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "+" || e.key === "=" || e.key === "-")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return setAutoScroll((v) => Math.min(4, Math.max(1, v + (e.key === "-" ? -1 : 1))));
+      }
       if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) stop();
     };
     el.addEventListener("pointerdown", stop);
@@ -219,7 +231,16 @@ export default function Reader(p: Props) {
   // from the moon button's menu and kept across documents and restarts with the night look.
   const [nightPrefs, setNightPrefs] = useState(loadNightPrefs);
   const { tone, level, warm, sepiaLevel } = nightPrefs;
-  const setNight = useCallback((change: Partial<typeof nightPrefs>) => setNightPrefs((v) => ({ ...v, ...change })), []);
+  const setNight = useCallback(
+    (change: Partial<typeof nightPrefs>) =>
+      setNightPrefs((v) => {
+        const next = { ...v, ...change };
+        // A coloured tone chosen is the one N comes back to.
+        if (next.tone === "night" || next.tone === "sepia" || next.tone === "contrast") next.lastTone = next.tone;
+        return next;
+      }),
+    [],
+  );
   useEffect(() => saveNightPrefs(nightPrefs), [nightPrefs]);
   const appDark = useAppDark();
   const shown: Exclude<PageTone, "auto"> = tone === "auto" ? (appDark ? "night" : "day") : tone;
@@ -609,12 +630,40 @@ export default function Reader(p: Props) {
     [scale, liveZoom, commitZoom],
   );
 
+  // A jump of more than a page leaves a way back (the back chip, Alt+←), as the panel's jumps do.
+  const onLinkJump = p.onLinkJump;
+  const jumpTo = useCallback(
+    (page: number) => {
+      const pg = Math.min(Math.max(1, Math.round(page)), n);
+      if (Math.abs(pg - current) > 1) onLinkJump?.(current);
+      goTo(pg);
+    },
+    [n, current, goTo, onLinkJump],
+  );
+
   const step = useCallback(
     (dir: 1 | -1) => {
       const r = rowOf(current) + dir;
       if (r >= 0 && r < rows.length) goTo(rows[r][0]);
     },
     [rowOf, current, rows, goTo],
+  );
+
+  /**
+   * Single view, scrolled past a page's end: the next page opens at its top, and going back opens
+   * the previous one at its bottom, so reading backwards carries on where it was.
+   */
+  const stepFromEdge = useCallback(
+    (dir: 1 | -1) => {
+      const first = rowOf(current) <= 0;
+      step(dir);
+      if (dir > 0 || first) return;
+      requestAnimationFrame(() => {
+        const el = scroller.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+    },
+    [step, rowOf, current],
   );
 
   // Full screen follows `full`; always leave it when the reader closes.
@@ -654,6 +703,15 @@ export default function Reader(p: Props) {
         { rtl, single: view === "single" },
       );
       const el = scroller.current;
+      // A page zoomed wider than the view: ←/→ move across it first, and turn the page at its edge.
+      if ((action === "next" || action === "prev") && el && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const dir = e.key === "ArrowRight" ? 1 : -1;
+        if (canPan(el.scrollLeft, el.scrollWidth - el.clientWidth, getComputedStyle(el).direction === "rtl", dir)) {
+          el.scrollBy({ left: dir * Math.max(40, el.clientWidth * 0.2), behavior: reducedMotion() ? "auto" : "smooth" });
+          e.preventDefault();
+          return;
+        }
+      }
       switch (action) {
         case "help": setKeysHelp(true); break;
         case "zoomIn": zoomBy(ZOOM_STEP); break;
@@ -664,7 +722,14 @@ export default function Reader(p: Props) {
           setManualScale(1);
           setFit(null);
           break;
-        case "find": onFind?.(); break;
+        case "find": {
+          // Text selected on a page is what you want to find, as in a browser.
+          const sel = document.getSelection();
+          const inPages = !!sel?.rangeCount && !sel.isCollapsed && !!pagesEl.current?.contains(sel.getRangeAt(0).commonAncestorContainer);
+          const text = inPages && sel ? (readingOrderSelection(sel) ?? sel.toString()).replace(/\s+/g, " ").trim() : "";
+          onFind?.(text && text.length <= 200 ? text : undefined);
+          break;
+        }
         case "findNext": if (!onFindStep) return; onFindStep(1); break;
         case "findPrev": if (!onFindStep) return; onFindStep(-1); break;
         case "goToPage":
@@ -675,10 +740,20 @@ export default function Reader(p: Props) {
           break;
         case "print": if (!onPrint) return; onPrint(); break;
         case "bookmark": if (!onBookmark) return; onBookmark(current); break;
+        case "selectPage": {
+          const layer = pagesEl.current?.querySelector(`.page[data-page="${current}"] .textLayer`);
+          const sel = document.getSelection();
+          if (!layer || !sel) return;
+          const range = document.createRange();
+          range.selectNodeContents(layer);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          break;
+        }
         case "next": step(1); break;
         case "prev": step(-1); break;
-        case "first": goTo(1); break;
-        case "last": goTo(n); break;
+        case "first": jumpTo(1); break;
+        case "last": jumpTo(n); break;
         case "screenDown":
         case "screenUp":
         case "lineDown":
@@ -688,7 +763,7 @@ export default function Reader(p: Props) {
           const screen = action === "screenDown" || action === "screenUp";
           // One page at a time: a page taller than the view is read to its end before it turns.
           if (view === "single" && atScrollEdge(el.scrollTop, el.scrollHeight, el.clientHeight, dir)) {
-            step(dir);
+            stepFromEdge(dir);
             break;
           }
           const by = screen ? el.clientHeight * 0.9 : Math.max(40, el.clientHeight * 0.1);
@@ -696,20 +771,28 @@ export default function Reader(p: Props) {
           break;
         }
         case "fullscreen": setFull((f) => !f); break;
-        case "night": pickNight({ tone: shown === "night" && !secret ? "day" : "night" }); break;
+        case "rotate": rotateView(); break;
+        // N: plain pages ↔ the coloured tone last chosen (night, sepia or high contrast).
+        case "night": pickNight({ tone: shown !== "day" && !secret ? "day" : nightPrefs.lastTone }); break;
         case "historyBack": if (!onHistory?.(-1)) return; break;
         case "historyForward": if (!onHistory?.(1)) return; break;
-        case "escape":
-          if (full) setFull(false);
+        case "escape": {
+          // One Escape undoes the nearest thing: a selection on the page, then the panel's focus
+          // (back to the pages), then full screen; only then does it close the file.
+          const sel = document.getSelection();
+          if (sel && !sel.isCollapsed && sel.anchorNode && pagesEl.current?.contains(sel.anchorNode)) sel.removeAllRanges();
+          else if (document.activeElement?.closest(".reader-panel")) el?.focus({ preventScroll: true });
+          else if (full) setFull(false);
           else onClose();
           break;
+        }
         default: return;
       }
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, step, rtl, goTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, onHistory, current, full, keysHelp, shown, secret, pickNight, setFull]);
+  }, [zoomBy, step, stepFromEdge, rotateView, nightPrefs.lastTone, rtl, goTo, jumpTo, n, view, onFind, onFindStep, onClose, onPrint, onBookmark, onHistory, current, full, keysHelp, shown, secret, pickNight, setFull]);
 
   // Copy Arabic selections in reading order.
   useEffect(() => {
@@ -732,7 +815,7 @@ export default function Reader(p: Props) {
   // (a little more than one notch, and not again straight away).
   const wheelPage = useRef({ single: false, step: (_: 1 | -1) => {}, push: 0, at: 0 });
   wheelPage.current.single = view === "single";
-  wheelPage.current.step = step;
+  wheelPage.current.step = stepFromEdge;
   useEffect(() => {
     const el = scroller.current!;
     const onWheel = (e: WheelEvent) => {
@@ -874,8 +957,8 @@ export default function Reader(p: Props) {
   const submitPage = () => {
     const v = parsePageNumber(pageInput);
     const byLabel = Number.isFinite(v) ? null : pageFromLabel(p.labels, pageInput);
-    if (Number.isFinite(v)) goTo(v);
-    else if (byLabel) goTo(byLabel);
+    if (Number.isFinite(v)) jumpTo(v);
+    else if (byLabel) jumpTo(byLabel);
     else setPageInput(String(current));
   };
   const label = pageLabel(p.labels, current);
@@ -920,7 +1003,7 @@ export default function Reader(p: Props) {
     { group: 2, label: t.fitPage, icon: Proportions, checked: fit === "page", run: () => setFit("page"), keys: `${zmod}2` },
   ];
 
-  const api = { goTo, page: current, rtl, night, turn };
+  const api = { goTo, page: current, pages: rows[rowOf(current)] ?? [current], rtl, night, turn };
   // The screen walks the jump history, the back chip and read aloud with these: the panel may be shut.
   const controls = p.controls;
   useLayoutEffect(() => {
@@ -972,8 +1055,8 @@ export default function Reader(p: Props) {
     ...(p.onCopyPageText ? [{ group: 1, label: t.copyPageText, icon: ClipboardCopy, run: () => p.onCopyPageText!(current) }] : []),
     { group: 2, label: t.reflowOpen, icon: TextAlignStart, run: () => setReflow(true) },
     ...(p.onReadAloud ? [{ group: 2, label: t.readAloud, icon: Volume2, run: () => p.onReadAloud!(current) }] : []),
-    ...(view !== "single" ? [{ group: 2, label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : 1)) }] : []),
-    { group: 2, label: t.rotateView, icon: RotateCw, run: rotateView },
+    ...(view !== "single" ? [{ group: 2, label: autoScroll ? t.autoScrollStop : t.autoScroll, icon: ChevronsDown, run: () => setAutoScroll((v) => (v ? 0 : loadAutoScrollSpeed())) }] : []),
+    { group: 2, label: t.rotateView, icon: RotateCw, run: rotateView, keys: kb("R") },
     ...(!folded ? [{ group: 2, label: t.kbdTitle, icon: Keyboard, run: () => setKeysHelp(true), keys: "?" }] : []),
     ...(folded ? [{ group: 2, label: t.fullscreen, icon: Maximize, run: () => setFull(true) }] : []),
     // Phones have no View menu: the reading direction (which way the arrows and pages turn) lives here.
@@ -1076,7 +1159,7 @@ export default function Reader(p: Props) {
             </span>
           </button>
           <Presence show={jumpOpen}>
-            <PageJump current={current} total={n} labels={p.labels} onGo={goTo} onClose={closeJump} />
+            <PageJump current={current} total={n} labels={p.labels} rtl={rtl} onGo={jumpTo} onClose={closeJump} />
           </Presence>
         </div>
         <div className="reader-page desk-only">

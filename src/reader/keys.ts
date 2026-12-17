@@ -24,6 +24,8 @@ export type ReaderAction =
   | "screenUp"
   | "lineDown"
   | "lineUp"
+  | "selectPage"
+  | "rotate"
   | "fullscreen"
   | "night"
   | "historyBack"
@@ -50,7 +52,12 @@ export function readerAction(k: ReaderKey, o: { rtl: boolean; single: boolean })
   if (mod && letter === "G") return "goToPage";
   if (mod && letter === "P") return "print";
   if (mod && letter === "D") return "bookmark";
+  // Ctrl+A takes the page's text, not every button and label of the app.
+  if (mod && letter === "A" && !k.shift) return "selectPage";
   if (k.key === "F3") return k.shift ? "findPrev" : "findNext";
+  // Ctrl+Home / Ctrl+End: the first and last page, as in every document app.
+  if (mod && !k.alt && k.key === "Home") return "first";
+  if (mod && !k.alt && k.key === "End") return "last";
   // Alt+← / Alt+→: back and forward through jumps, as in a browser (whatever the reading direction).
   if (k.alt && !mod && k.key === "ArrowLeft") return "historyBack";
   if (k.alt && !mod && k.key === "ArrowRight") return "historyForward";
@@ -66,6 +73,7 @@ export function readerAction(k: ReaderKey, o: { rtl: boolean; single: boolean })
   if (k.key === " ") return k.shift ? "screenUp" : "screenDown";
   if (k.key === "F11") return "fullscreen";
   if (letter === "N") return "night";
+  if (letter === "R" && !k.shift) return "rotate";
   if (k.key === "Escape") return "escape";
   return null;
 }

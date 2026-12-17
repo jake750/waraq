@@ -32,6 +32,8 @@ describe("readerAction", () => {
     expect(readerAction(k("g", { ctrl: true }), ltr)).toBe("goToPage");
     expect(readerAction(k("p", { ctrl: true }), ltr)).toBe("print");
     expect(readerAction(k("d", { ctrl: true }), ltr)).toBe("bookmark");
+    expect(readerAction(k("a", { ctrl: true }), ltr)).toBe("selectPage");
+    expect(readerAction(k("a", { ctrl: true, shift: true }), ltr)).toBeNull();
   });
   it("steps through search results with F3", () => {
     expect(readerAction(k("F3"), ltr)).toBe("findNext");
@@ -53,6 +55,11 @@ describe("readerAction", () => {
     expect(readerAction(k("ArrowLeft", { alt: true }), rtl)).toBe("historyBack");
     expect(readerAction(k("ArrowRight", { alt: true }), rtl)).toBe("historyForward");
     expect(readerAction(k("Escape"), ltr)).toBe("escape");
+    expect(readerAction(k("Home", { ctrl: true }), ltr)).toBe("first");
+    expect(readerAction(k("End", { meta: true }), ltr)).toBe("last");
+    expect(readerAction(k("r"), ltr)).toBe("rotate");
+    expect(readerAction({ ...k("ق"), code: "KeyR" }, rtl)).toBe("rotate");
+    expect(readerAction(k("r", { ctrl: true }), ltr)).toBeNull();
     expect(readerAction(k("?", { shift: true }), ltr)).toBe("help");
   });
 });

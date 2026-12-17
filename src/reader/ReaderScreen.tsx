@@ -347,7 +347,8 @@ export default function ReaderScreen(p: Props) {
     return true;
   }, []);
 
-  const openSearch = useCallback(() => {
+  const openSearch = useCallback((text?: string) => {
+    if (text) setSearch((s) => ({ ...s, query: text, current: 0 }));
     setPanelOpen(true);
     setTab("search");
     setFocusToken((x) => x + 1);
@@ -421,10 +422,7 @@ export default function ReaderScreen(p: Props) {
             />
           ) : undefined
         }
-        onSearchText={(text) => {
-          setSearch((s) => ({ ...s, query: text, current: 0 }));
-          openSearch();
-        }}
+        onSearchText={openSearch}
         onSpeakText={voice ? (page, text) => voice.say(page, text) : undefined}
         panel={(a) => {
           return (
@@ -449,8 +447,8 @@ export default function ReaderScreen(p: Props) {
                 ))}
               </div>
               <div className="panel-body" id="panel-body" role="tabpanel" aria-labelledby={`panel-tab-${tab}`}>
-                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} night={a.night} turn={a.turn} marked={markedPages} labels={labels} onPick={pick} onBookmark={toggleMark} onCopyText={copyPageText} />}
-                {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} />}
+                {tab === "thumbs" && <Thumbnails doc={doc} ratio={ratio} current={a.page} shown={a.pages} night={a.night} turn={a.turn} marked={markedPages} labels={labels} onPick={pick} onBookmark={toggleMark} onCopyText={copyPageText} />}
+                {tab === "outline" && <OutlinePanel doc={doc} current={a.page} onPick={pick} cache={outline} layouts={layouts.current} labels={labels} />}
                 {tab === "comments" && (
                   <CommentsPanel
                     state={comments}
@@ -560,6 +558,7 @@ export default function ReaderScreen(p: Props) {
                     layouts={layouts.current}
                     focusToken={focusToken}
                     keepHistory={!p.locked}
+                    labels={labels}
                     onCopy={() =>
                       copyText(resultsText(search.results, (pg) => layouts.current.get(pg)?.text ?? "", (n) => t.edPage(n))).then(
                         () => p.onNotice?.(t.searchCopied),

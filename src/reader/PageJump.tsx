@@ -4,11 +4,14 @@ import { parsePageNumber } from "./layout";
 import { pageFromLabel, pageLabel } from "./pageLabels";
 import { BACK_DIALOG, useBack } from "../shell/back";
 
-/** `labels`: the printed page names (iv, A-3), when the file has them; the box takes those too. */
-type Props = { current: number; total: number; labels?: string[] | null; onGo(page: number): void; onClose(): void };
+/**
+ * `labels`: the printed page names (iv, A-3), when the file has them; the box takes those too.
+ * `rtl`: the document reads right to left, so the slider starts at the right whatever the app's language.
+ */
+type Props = { current: number; total: number; labels?: string[] | null; rtl?: boolean; onGo(page: number): void; onClose(): void };
 
 /** Phones: the page chip's popover, a slider across the document plus a box to type a page. */
-export default function PageJump({ current, total, labels, onGo, onClose }: Props) {
+export default function PageJump({ current, total, labels, rtl, onGo, onClose }: Props) {
   const t = useT();
   const [page, setPage] = useState(current);
   const [typed, setTyped] = useState("");
@@ -52,6 +55,7 @@ export default function PageJump({ current, total, labels, onGo, onClose }: Prop
         <input
           ref={slider}
           type="range"
+          dir={rtl === undefined ? undefined : rtl ? "rtl" : "ltr"}
           min={1}
           max={total}
           step={1}

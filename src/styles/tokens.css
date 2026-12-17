@@ -67,6 +67,14 @@
   --secret-amber: rgba(222, 150, 60, 0.55);
   --secret-scorch: rgba(104, 50, 16, 0.85);
   --page-bg-night: #121212;
+  /* High contrast (yellow ink on black, night.ts): its paper, text, and marks that show on it. */
+  --page-bg-contrast: #000000;
+  --page-ink-contrast: #ffd600;
+  --page-ink-2-contrast: #e6c200;
+  --page-edge-contrast: rgba(255, 214, 0, 0.45);
+  --highlight-contrast: rgba(0, 200, 255, 0.45);
+  --highlight-current-contrast: rgba(255, 70, 170, 0.6);
+  --page-selection-contrast: rgba(0, 170, 255, 0.55);
   --page-ink: #10172a;
   --page-ink-2: #6b7489;
   /* Text drawn by the app on a night or sepia page (the text view). */

@@ -105,7 +105,8 @@ export function saveDocView(key: string, v: DocView) {
 // Reader: the page tone (kept across documents and restarts) and how night pages look.
 // "auto" follows the app: night pages while the app is dark. `sepiaLevel` is the sepia warmth.
 export type PageTone = "day" | "night" | "sepia" | "contrast" | "auto";
-export type NightPrefs = { tone: PageTone; level: 0 | 1 | 2; warm: boolean; sepiaLevel: 0 | 1 | 2 };
+/** `lastTone`: the coloured tone the N key switches to from plain pages (the one last chosen). */
+export type NightPrefs = { tone: PageTone; level: 0 | 1 | 2; warm: boolean; sepiaLevel: 0 | 1 | 2; lastTone: "night" | "sepia" | "contrast" };
 export function loadNightPrefs(): NightPrefs {
   let v: Partial<NightPrefs> = {};
   try {
@@ -116,7 +117,8 @@ export function loadNightPrefs(): NightPrefs {
   const tone = (["day", "night", "sepia", "contrast", "auto"] as const).find((t) => t === v.tone) ?? "day";
   const level = v.level === 0 || v.level === 2 ? v.level : 1;
   const sepiaLevel = v.sepiaLevel === 0 || v.sepiaLevel === 2 ? v.sepiaLevel : 1;
-  return { tone, level, warm: v.warm === true, sepiaLevel };
+  const lastTone = (["night", "sepia", "contrast"] as const).find((t) => t === v.lastTone) ?? "night";
+  return { tone, level, warm: v.warm === true, sepiaLevel, lastTone };
 }
 export const saveNightPrefs = (p: NightPrefs) => write("waraq.night", JSON.stringify(p));
 
@@ -169,6 +171,13 @@ export function loadSpeechRate(): number {
   return (SPEECH_RATES as readonly number[]).includes(v) ? v : 1;
 }
 export const saveSpeechRate = (r: number) => write("waraq.speechRate", String(r));
+
+// Reader: the auto scroll speed last used (1 slow … 4 fast).
+export function loadAutoScrollSpeed(): number {
+  const v = Number(read("waraq.autoScroll"));
+  return Number.isInteger(v) && v >= 1 && v <= 4 ? v : 1;
+}
+export const saveAutoScrollSpeed = (v: number) => write("waraq.autoScroll", String(v));
 
 // Convert: the format last chosen for each kind of file ("docx" → "pdf").
 export function loadTargets(): Record<string, string> {

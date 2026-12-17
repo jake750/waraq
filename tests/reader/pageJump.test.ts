@@ -57,3 +57,10 @@ test("a typed page (Arabic digits too) goes there and closes; out of range is cl
   act(() => box.form!.requestSubmit());
   expect(onGo).toHaveBeenLastCalledWith(20);
 });
+
+test("the slider runs the way the document reads, whatever the app's language", () => {
+  act(() => root.render(h(PageJump, { current: 1, total: 9, rtl: true, onGo: vi.fn(), onClose: vi.fn() })));
+  expect(host.querySelector('input[type="range"]')!.getAttribute("dir")).toBe("rtl");
+  act(() => root.render(h(PageJump, { current: 1, total: 9, rtl: false, onGo: vi.fn(), onClose: vi.fn() })));
+  expect(host.querySelector('input[type="range"]')!.getAttribute("dir")).toBe("ltr");
+});

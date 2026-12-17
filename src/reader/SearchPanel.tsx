@@ -7,6 +7,7 @@ import { matchesPerPage, snippet, type Match, type PageLayout } from "../text/se
 import { ICON } from "../shell/icons";
 import { clearSearchHistory, loadSearchHistory, saveSearchHistory, SEARCH_HISTORY_MAX } from "../prefs";
 import { pushRecent } from "../files/mru";
+import { pageLabel } from "./pageLabels";
 
 /** The results list shows this many hits at a time ("Show more" adds as many); the counter counts them all. */
 export const SHOWN_RESULTS = 500;
@@ -32,9 +33,11 @@ type Props = {
   keepHistory?: boolean;
   /** Copies the results as text. */
   onCopy?(): void;
+  /** The file's printed page names ("iv"), shown beside the page numbers. */
+  labels?: string[] | null;
 };
 
-export default function SearchPanel({ state, layouts, focusToken, onChange, onPick, keepHistory = true, onCopy }: Props) {
+export default function SearchPanel({ state, layouts, focusToken, onChange, onPick, keepHistory = true, onCopy, labels }: Props) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -213,6 +216,7 @@ export default function SearchPanel({ state, layouts, focusToken, onChange, onPi
               {firstOfPage && (
                 <div className="result-page">
                   {t.recentPage(m.page + 1)}
+                  {pageLabel(labels, m.page + 1) && <bdi className="result-page-label"> ({pageLabel(labels, m.page + 1)})</bdi>}
                   {(perPage.get(m.page) ?? 0) > 1 && <span className="result-page-n"> · {perPage.get(m.page)}</span>}
                 </div>
               )}

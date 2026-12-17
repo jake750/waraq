@@ -5,7 +5,7 @@ import { PageCache, pageKey } from "./pageCache";
 import { buildStructTree, type StructNode } from "./structTree";
 import { TextLayer, type PDFDocumentProxy, type PDFPageProxy, type RenderTask } from "pdfjs-dist";
 import { buildPageText, type GlyphItem } from "../text/search";
-import { detectRtl } from "../text/arabic";
+import { ARABIC_SCRIPT } from "../text/arabic";
 import { leasePage, type PageLease } from "./pageLease";
 import { layerConfig } from "./layers";
 import { canvasPixels, detailRegion, regionCovers, type Region } from "./layout";
@@ -66,6 +66,10 @@ export const drawnPages = new PageCache<HTMLCanvasElement>(coarse ? 6e6 : 16e6);
 // High contrast is drawn like sepia at level 1, so it needs its own letter or a sepia page comes back from the cache.
 const toneOf = (night: NightOptions | false) =>
   night ? `${night.contrast ? "c" : night.secret ? "x" : night.sepia ? "s" : "n"}${night.level}${night.warm ? "w" : ""}` : "d";
+
+/** The page's tone as CSS classes: high contrast and the secret ink have their own paper and marks. */
+export const toneClassOf = (night: NightOptions | false): string =>
+  !night ? "" : night.contrast ? " contrast" : night.secret ? " sepia secret" : night.sepia ? " sepia" : " night";
 
 /** The whole-page picture on screen, as the sharp part drawn over it needs to know it. */
 type Base = { doc: PDFDocumentProxy; page: number; scale: number; ratio: number; width: number; height: number; night: NightOptions | false; light: boolean; tone: string };
@@ -497,7 +501,7 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
   }, [highlights, vp, doc, pageNumber]);
 
   return (
-    <div className={night ? (night.sepia ? "page sepia" : "page night") : "page"} style={{ width, height }} data-page={pageNumber}>
+    <div className={`page${toneClassOf(night)}`} style={{ width, height }} data-page={pageNumber}>
       <div ref={canvasHost} className="canvas-host" />
       <div ref={detailHost} className="detail-host" />
       <div ref={hlRef} className="hl-layer" />
@@ -543,7 +547,9 @@ function PageView({ doc, pageNumber, scale: wanted, near = true, night, highligh
               <a
                 key={i}
                 href={l.url ?? `#page=${l.page}`}
-                title={l.url ?? undefined}
+                // A link is an empty box over the page's own text: it needs a name of its own.
+                title={l.url ?? t.linkToPage(l.page ?? 1)}
+                aria-label={l.url ?? t.linkToPage(l.page ?? 1)}
                 style={style}
                 onClick={(e) => {
                   e.preventDefault();
@@ -586,11 +592,12 @@ const itemOf = new WeakMap<Element, GlyphItem>();
 
 /**
  * Browsers copy text-layer spans in drawing order, which reverses Arabic from most PDFs.
- * When the selection is mostly Arabic, rebuild it from the selected glyph items instead.
+ * When the selection has any Arabic (a whole Arabic page, or an Arabic name in an English line),
+ * rebuild it from the selected glyph items instead.
  */
 export function readingOrderSelection(sel: Selection): string | null {
   const plain = sel.toString();
-  if (!plain.trim() || !detectRtl(plain) || sel.rangeCount === 0) return null;
+  if (!plain.trim() || !ARABIC_SCRIPT.test(plain) || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
   const root = range.commonAncestorContainer;
   const host = (root instanceof Element ? root : root.parentElement)?.closest(".pages") ?? document;
