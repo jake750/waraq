@@ -109,7 +109,7 @@ function UpdateSection({ u }: { u: Updates }) {
         )}
         {(s.status === "available" || s.status === "installing") && s.found.notes && (
           <p className="update-notes" dir="auto">
-            {s.found.notes}
+            {plainNotes(s.found.notes)}
           </p>
         )}
         <label className="check">
@@ -204,6 +204,8 @@ function Prefs({
   // Past searches live on this device only; one button forgets them.
   const [searches, setSearches] = useState(() => loadSearchHistory().length);
   const [resume, setResume] = useState(loadResume);
+  // What the last button here did, for the ones whose effect isn't visible (forgetting searches, a report).
+  const [said, setSaid] = useState("");
   const langs: [Lang, string][] = [
     ["en", t.langEnglish],
     ["ar", t.langArabic],
@@ -225,8 +227,10 @@ function Prefs({
         <p>{t.settingsPrivacyMore}</p>
       </details>
       <div className="pref">
-        <span className="field-label">{t.language}</span>
-        <div className="segmented">
+        <span className="field-label" id="lang-label">
+          {t.language}
+        </span>
+        <div className="segmented" role="group" aria-labelledby="lang-label">
           {langs.map(([l, label]) => (
             <button key={l} aria-pressed={lang === l} onClick={() => setLang(l)} lang={l}>
               {label}
@@ -235,8 +239,10 @@ function Prefs({
         </div>
       </div>
       <div className="pref">
-        <span className="field-label">{t.theme}</span>
-        <div className="segmented theme-choice">
+        <span className="field-label" id="theme-label">
+          {t.theme}
+        </span>
+        <div className="segmented theme-choice" role="group" aria-labelledby="theme-label">
           {themes.map(([v, label]) => (
             <button key={v} aria-pressed={theme === v} onClick={() => onTheme(v)}>
               {/* A small picture of the app in that theme: the desk, a sheet and a line of ink. */}
@@ -306,6 +312,7 @@ function Prefs({
                 onClick={() => {
                   clearSearchHistory();
                   setSearches(0);
+                  setSaid(t.searchesCleared);
                 }}
               >
                 <Trash2 size={ICON.sm} />
@@ -315,6 +322,9 @@ function Prefs({
           </div>
         </div>
       )}
+      <p className="settings-hint" role="status">
+        {said}
+      </p>
       <UpdateSection u={updates} />
       {office && onGetOffice && <OfficeSection office={office} onGet={onGetOffice} />}
       <div className="pref">
@@ -325,10 +335,12 @@ function Prefs({
           onClick={async () => {
             const ui = `${lang} · ${resolveTheme(theme)}${display.textScale !== 1 ? ` · text ${Math.round(display.textScale * 100)}%` : ""}`;
             const url = reportUrl(updates.version, systemName(navigator.userAgent), t.reportIssueTitle, t.reportIssueBody, ui);
+            // No browser could open (none set, or blocked): copy the link so the report can still be made.
+            const copyInstead = () => copyText(url).then(() => setSaid(t.reportCopied), () => setSaid(t.actionFailed));
             if ("__TAURI_INTERNALS__" in window) {
               const { openUrl } = await import("@tauri-apps/plugin-opener");
-              await openUrl(url).catch(() => {});
-            } else window.open(url, "_blank", "noopener");
+              await openUrl(url).catch(copyInstead);
+            } else window.open(url, "_blank", "noopener"); // returns null even when it opens: nothing to check
           }}
         >
           <Bug size={ICON.sm} />
@@ -383,6 +395,18 @@ export default function Layout(p: Props) {
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(false);
   useBack(settings, () => setSettings(false), BACK_DIALOG);
+  // Ctrl+, (⌘, on macOS) opens Settings from anywhere, as in most desktop apps.
+  useEffect(() => {
+    if (isAndroid()) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "," || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      setSettings(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (!settings) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSettings(false);

@@ -42,6 +42,7 @@ export function readerShortcuts(t: Strings): ShortcutSection[] {
       title: t.kbdGroupFile,
       rows: [
         [[`${m} O`], t.kbdOpen],
+        [[`${m} ,`], t.kbdSettings],
         [[`${m} V`], t.kbdPastePath],
         [[`${m} ⇧ T`], t.kbdReopen],
         [[`${m} Tab`, `${m} ⇧ Tab`], t.kbdTabs],

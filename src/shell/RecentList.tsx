@@ -2,14 +2,15 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { searchFiles, type FileHit, type TextOf } from "../files/searchAll";
 import { readProgress, RECENT_MAX, recentGroup, sortRecent, type RecentGroup } from "../files/recent";
-import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis, FolderOpen, ArrowDownAZ, Clock } from "lucide-react";
+import { Search, X, Lock, Star, FileSearch, FolderSearch, Ellipsis, FolderOpen, ArrowDownAZ, Clock, ExternalLink, Copy } from "lucide-react";
 import { loadRecentSort, saveRecentSort } from "../prefs";
 import { useLang } from "../i18n";
 import Presence, { EXIT_MS } from "../ui/Presence";
 import MoreMenu from "../reader/MoreMenu";
 import { useT } from "../i18n";
 import type { RecentItem } from "../files/recent";
-import { ago } from "./time";
+import { ago, shortDate } from "./time";
+import { copyText } from "../ui/clipboard";
 import { ICON } from "./icons";
 import Illustration from "./Illustration";
 import FileName from "../ui/FileName";
@@ -28,7 +29,14 @@ type Props = {
   onOpenAt?(item: RecentItem, page: number): void;
   /** Desktop: asks for a folder and gives the PDFs in it, to search inside them too. */
   folderFiles?(): Promise<{ name: string; items: RecentItem[] } | null>;
+  /** A short message (the path was copied, or couldn't be). */
+  onNotice?(msg: string): void;
 };
+
+/** A row's tooltip: where the file is on disk, or its name (an Android address means nothing to people). */
+export function recentTip(item: RecentItem): string {
+  return item.ref.kind === "path" && !item.ref.path.startsWith("dev:") ? item.ref.path : item.name;
+}
 
 function folderOf(item: RecentItem): string {
   if (item.ref.kind !== "path" || item.ref.path.startsWith("dev:")) return "";
@@ -46,7 +54,7 @@ export function matchesName(name: string, query: string): boolean {
 // The filter (and searching inside the files) appears once there is more than one file.
 const FILTER_FROM = 2;
 
-export default function RecentList({ items, onOpen, onPress, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles }: Props) {
+export default function RecentList({ items, onOpen, onPress, onRemove, onStar, onReveal, textOf, onOpenAt, folderFiles, onNotice }: Props) {
   const t = useT();
   const [query, setQuery] = useState("");
   const { lang } = useLang();
@@ -118,7 +126,9 @@ export default function RecentList({ items, onOpen, onPress, onRemove, onStar, o
         ? t.minutesAgo(a.n)
         : a.unit === "h"
           ? t.hoursAgo(a.n)
-          : t.daysAgo(a.n);
+          : a.unit === "d"
+            ? t.daysAgo(a.n)
+            : shortDate(time, now, t.locale);
   };
   const shown = sortRecent(query.trim() ? items.filter((i) => matchesName(i.name, query)) : items, sort, lang);
   // By date, the list gets headings (Starred, Today, This week, Older) once it spans more than one.
@@ -216,7 +226,7 @@ export default function RecentList({ items, onOpen, onPress, onRemove, onStar, o
               className="recent-open"
               onClick={() => onOpen(item)}
               onPointerDown={(e) => e.button === 0 && onPress?.(item)}
-              title={item.key}
+              title={recentTip(item)}
               aria-keyshortcuts={onStar ? "Delete S" : "Delete"}
               onKeyDown={(e) => {
                 // Delete removes the focused file from the list (it can be undone); S stars it.
@@ -300,8 +310,26 @@ export default function RecentList({ items, onOpen, onPress, onRemove, onStar, o
             title={menuFor.name}
             onClose={closeMenu}
             items={[
-              ...(onStar ? [{ label: menuFor.starred ? t.unstar : t.star, icon: Star, run: () => onStar(menuFor) }] : []),
-              ...(onReveal && menuFor.ref.kind === "path" ? [{ label: t.showInFolder, icon: FolderOpen, run: () => onReveal(menuFor) }] : []),
+              // Open first, as in a file manager's menu.
+              { label: t.openFile, icon: ExternalLink, run: () => onOpen(menuFor) },
+              ...(onStar ? [{ group: 1, label: menuFor.starred ? t.unstar : t.star, icon: Star, run: () => onStar(menuFor), keys: onReveal ? "S" : undefined }] : []),
+              ...(onReveal && menuFor.ref.kind === "path" ? [{ group: 1, label: t.showInFolder, icon: FolderOpen, run: () => onReveal(menuFor) }] : []),
+              ...(onReveal && menuFor.ref.kind === "path"
+                ? [
+                    {
+                      group: 1,
+                      label: t.copyPath,
+                      icon: Copy,
+                      run: () => {
+                        const path = (menuFor.ref as { path: string }).path;
+                        copyText(path).then(
+                          () => onNotice?.(t.pathCopied),
+                          () => onNotice?.(t.copyFailed),
+                        );
+                      },
+                    },
+                  ]
+                : []),
               { group: 2, label: t.removeFromRecent, icon: X, run: () => remove(menuFor), keys: onReveal ? "Delete" : undefined },
             ]}
           />

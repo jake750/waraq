@@ -19,22 +19,34 @@ export default function OfficePromptDialog({ prompt, sizeMb, onDownload, onBuilt
         role="dialog"
         aria-modal="true"
         aria-labelledby="office-title"
+        aria-describedby="office-body"
         onKeyDown={(e) => e.key === "Escape" && !working && onCancel()}
       >
         <div className="dialog-icon">
           <Download size={ICON.lg} />
         </div>
         <h2 id="office-title">{t.officeTitle}</h2>
-        <p>{t.officeBody(sizeMb)}</p>
+        <p id="office-body">{t.officeBody(sizeMb)}</p>
         {prompt.stage === "downloading" && (
           <>
-            <span className="job-progress" role="progressbar" aria-valuenow={prompt.total ? Math.round((prompt.bytes / prompt.total) * 100) : 0}>
+            <span
+              className="job-progress"
+              role="progressbar"
+              aria-label={t.updProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={prompt.total ? Math.round((prompt.bytes / prompt.total) * 100) : undefined}
+            >
               <span style={{ "--p": prompt.total ? Math.max(0.02, prompt.bytes / prompt.total) : 0.02 } as CSSProperties} />
             </span>
             <p className="dialog-status">{t.officeDownloading(mb(prompt.bytes), mb(prompt.total))}</p>
           </>
         )}
-        {prompt.stage === "installing" && <p className="dialog-status">{t.officeInstalling}</p>}
+        {prompt.stage === "installing" && (
+          <p className="dialog-status" role="status">
+            {t.officeInstalling}
+          </p>
+        )}
         {prompt.stage === "failed" && (
           <p className="field-error" role="alert">
             {prompt.code && prompt.code !== "download-failed" && prompt.code !== "engine-failed" ? t.convertErrors[prompt.code] : t.officeFailed}

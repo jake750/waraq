@@ -1,4 +1,4 @@
-import { emptyQueue, finished, nextJob, reduce, type Action, type Queue } from "../../src/convert/queue";
+import { emptyQueue, finished, folderLabel, nextJob, reduce, type Action, type Queue } from "../../src/convert/queue";
 
 const ref = (name: string) => ({ name, ref: { kind: "path" as const, path: `C:/d/${name}` } });
 const run = (q: Queue, ...actions: Action[]) => actions.reduce(reduce, q);
@@ -153,4 +153,10 @@ test("the summary counts finished, failed and left jobs", async () => {
   const { queueSummary } = await import("../../src/convert/queue");
   const job = (state: string) => ({ state }) as never;
   expect(queueSummary([job("done"), job("done"), job("error"), job("queued"), job("running"), job("cancelled")])).toEqual({ done: 2, failed: 1, left: 2 });
+});
+
+test("a save folder shows by its own name", () => {
+  expect(folderLabel("C:\\Users\\me\\Reports")).toBe("Reports");
+  expect(folderLabel("/home/me/تقارير/")).toBe("تقارير");
+  expect(folderLabel("C:\\")).toBe("C:");
 });

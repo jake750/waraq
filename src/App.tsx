@@ -35,6 +35,8 @@ import { prefetch } from "./ui/idle";
 import RecentList from "./shell/RecentList";
 import PasswordPrompt from "./reader/PasswordPrompt";
 import { invoke } from "@tauri-apps/api/core";
+import { FileUp } from "lucide-react";
+import { ICON } from "./shell/icons";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { isAndroid } from "./platform";
@@ -126,7 +128,7 @@ export default function App() {
   const [toastUndo, setToastUndo] = useState<(() => void) | null>(null);
   const [toastSaid, setToastSaid] = useState<ToastKind | undefined>(undefined);
   // `tries` counts wrong passwords, so each new miss selects the field again.
-  const [locked, setLocked] = useState<{ ref: DocRef; wrong: boolean; tries?: number } | null>(null);
+  const [locked, setLocked] = useState<{ ref: DocRef; wrong: boolean; tries?: number; name?: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const conv = useConvert();
   const updates = useUpdates();
@@ -319,7 +321,10 @@ export default function App() {
         if (stale()) return;
         const code = e instanceof PdfError ? e.code : "read-failed";
         if (code === "password-required" || code === "wrong-password") {
-          setLocked((l) => ({ ref, wrong: code === "wrong-password", tries: (l?.tries ?? 0) + 1 }));
+          // An Android address has no name in it: ask the system, so the prompt names the real file.
+          const name = ref.kind === "uri" ? await resolveName(ref).catch(() => undefined) : undefined;
+          if (stale()) return;
+          setLocked((l) => ({ ref, wrong: code === "wrong-password", tries: (l?.tries ?? 0) + 1, name: name ?? l?.name }));
           return;
         }
         if (code === "file-missing") {
@@ -550,13 +555,24 @@ export default function App() {
   const editDocument = async (ref: DocRef, name?: string, start?: EditSource["start"], loaded?: PDFDocumentProxy) => {
     // The editor's code loads while the file is read and checked, not after.
     void loadEditor().catch(() => {});
+    // A big file takes a moment to read: the same "Loading…" card as opening one, so the tap isn't lost.
+    const seq = ++openSeq.current;
+    setOpening(seq);
+    if (name) setOpeningName(name);
     try {
       const bytes = loaded ? await loaded.getData().catch(() => readDocument(ref)) : await readDocument(ref);
       const pdf = await (await import("./tools/pages")).loadPdf(bytes); // refuses protected files early
-      setEdit({ src: { ref, name: name ?? (await resolveName(ref)), bytes, pdf, start }, from: route === "editor" ? "tools" : route });
+      const named = name ?? (await resolveName(ref));
+      if (seq !== openSeq.current) return;
+      setEdit({ src: { ref, name: named, bytes, pdf, start }, from: route === "editor" ? "tools" : route });
       go("editor");
     } catch (e) {
-      showToast(t.convertErrors[asConvertError(e, "bad-input").code]);
+      if (seq !== openSeq.current) return;
+      const code = asConvertError(e, "bad-input").code;
+      // A locked file can't be edited: say how to get an editable copy, not only that it is locked.
+      showToast(code === "protected" ? t.editProtected : t.convertErrors[code], undefined, "error");
+    } finally {
+      setOpening((o) => (o === seq ? null : o));
     }
   };
 
@@ -784,6 +800,7 @@ export default function App() {
                     .finally(() => openDocument(item.ref))
                 }
                 folderFiles={!isAndroid() && inTauri() ? folderPdfs : undefined}
+                onNotice={showToast}
                 onStar={(item) => recentStore.setStarred(item.key, !item.starred).then(refreshRecent, () => showToast(t.recentFailed))}
                 items={recent}
                 onPress={(item) => readEarly(item.ref)}
@@ -820,7 +837,7 @@ export default function App() {
       <Presence show={!!locked} modal>
       {locked && (
         <PasswordPrompt
-          name={displayName(locked.ref)}
+          name={locked.name ?? displayName(locked.ref)}
           wrong={locked.wrong}
           tries={locked.tries ?? 0}
           onSubmit={(pw) => openDocument(locked.ref, pw)}
@@ -853,6 +870,13 @@ export default function App() {
           }}
         />
       )}
+      </Presence>
+      {/* Elsewhere than Home and Convert (which light up their own drop zone), say what a drop will do. */}
+      <Presence show={dragOver && route !== "home" && route !== "convert"}>
+        <div className="drop-overlay" aria-hidden>
+          <FileUp size={ICON.xl} />
+          <span>{route === "tools" && document.querySelector(".tools .dropzone") ? t.dropToTool : t.dropHere}</span>
+        </div>
       </Presence>
       <Presence show={opening !== null}>
         <div className="opening" role="status">

@@ -5,7 +5,7 @@ import { isAndroid, isMac } from "../platform";
 import { pickFiles } from "../files/docRef";
 import { TARGET_MIME as MIME, targetsFor, type Target } from "./formats";
 import { officeCancel, openOutput, pickFolder, revealOutput, shareOutput } from "./native";
-import { finished as isFinished, queueSummary, sharedFolder, type Job, type Saved } from "./queue";
+import { finished as isFinished, folderLabel, queueSummary, sharedFolder, type Job, type Saved } from "./queue";
 import { copyText } from "../ui/clipboard";
 import { skippedText, type ConvertApi } from "./useConvert";
 import OfficePromptDialog from "./OfficePrompt";
@@ -84,7 +84,8 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
             <div className="dropzone-icon">
               <Layers size={ICON.xl} />
             </div>
-            <h2 className="dropzone-title" key={dragOver ? "drop" : "title"}>{dragOver ? t.dropHere : t.convertEmpty}</h2>
+            {/* Android has no drag and drop: don't invite it. */}
+            <h2 className="dropzone-title" key={dragOver ? "drop" : "title"}>{dragOver ? t.dropHere : android ? t.convertEmptyPhone : t.convertEmpty}</h2>
             <ul className="format-groups">
               {(
                 [
@@ -148,12 +149,22 @@ export default function ConvertScreen({ api, dragOver, onToast, onOpenPdf }: Pro
               ) : (
                 <label className="convert-select">
                   <span>{t.saveTo}</span>
+                  {/* The chosen folder shows by its name (its full path on hover); "Choose another folder…"
+                      picks a new one, which choosing the selected option again could never do. */}
                   <select
                     value={api.saveMode.kind === "folder" ? "folder" : "beside"}
+                    title={api.saveMode.kind === "folder" ? api.saveMode.dir : undefined}
                     onChange={(e) => (e.target.value === "beside" ? api.setSaveMode({ kind: "beside" }) : chooseFolder())}
                   >
                     <option value="beside">{t.saveBeside}</option>
-                    <option value="folder">{api.saveMode.kind === "folder" ? api.saveMode.dir : t.saveFolder}</option>
+                    {api.saveMode.kind === "folder" ? (
+                      <>
+                        <option value="folder">{folderLabel(api.saveMode.dir)}</option>
+                        <option value="pick">{t.saveFolderOther}</option>
+                      </>
+                    ) : (
+                      <option value="folder">{t.saveFolder}</option>
+                    )}
                   </select>
                 </label>
               )}

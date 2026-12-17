@@ -321,6 +321,10 @@
   font-size: var(--fs-base-sm);
   line-height: var(--lh-body);
 }
+/* A status line with nothing to say takes no room (it stays in the page, so what it says is read out). */
+.settings-hint:empty {
+  margin: 0;
+}
 
 .segmented {
   display: flex;

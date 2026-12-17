@@ -181,7 +181,7 @@
 .presence[data-closing] {
   pointer-events: none;
 }
-.presence[data-closing] :is(.scrim, .tone-scrim, .ed-menu-scrim, .opening) {
+.presence[data-closing] :is(.scrim, .tone-scrim, .ed-menu-scrim, .opening, .drop-overlay) {
   animation: fade-out var(--t-exit) var(--ease-in) forwards;
 }
 .presence[data-closing] .dialog {

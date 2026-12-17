@@ -1,4 +1,7 @@
-export type Ago = { unit: "now" | "min" | "h" | "d"; n: number };
+export type Ago = { unit: "now" | "min" | "h" | "d" | "date"; n: number };
+
+/** From this many days on, a date reads better than "45 days ago". */
+export const DATE_FROM_DAYS = 7;
 
 const dayNumber = (t: number) => {
   const d = new Date(t);
@@ -7,7 +10,7 @@ const dayNumber = (t: number) => {
 
 /**
  * How long ago `then` was: minutes, then hours (same day, or under 12 hours), then calendar days
- * (so last night is "yesterday", not "19 hours ago").
+ * (so last night is "yesterday", not "19 hours ago"); from a week on, `date` (show the date itself).
  */
 export function ago(then: number, now: number): Ago {
   const min = Math.floor((now - then) / 60_000);
@@ -15,5 +18,11 @@ export function ago(then: number, now: number): Ago {
   if (min < 60) return { unit: "min", n: min };
   const days = dayNumber(now) - dayNumber(then);
   if (days < 1 || min < 12 * 60) return { unit: "h", n: Math.floor(min / 60) };
-  return { unit: "d", n: days };
+  return { unit: days >= DATE_FROM_DAYS ? "date" : "d", n: days };
+}
+
+/** A past day as "3 Nov", with the year only when it isn't this year's. */
+export function shortDate(then: number, now: number, locale: string): string {
+  const sameYear = new Date(then).getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(then);
 }

@@ -7,6 +7,7 @@ test("error strings show as errors, the rest as information, and a stated kind w
     expect(toastKind(t.convertErrors["bad-input"], t)).toBe("error");
     expect(toastKind(t.errors.fileMissing, t)).toBe("error");
     expect(toastKind(t.recentFailed, t)).toBe("error");
+    for (const msg of [t.saveFailed, t.printFailed, t.copyFailed, t.speechFailed, t.editProtected]) expect(toastKind(msg, t)).toBe("error");
     expect(toastKind(t.scannedNotice, t)).toBe("info");
     expect(toastKind(t.savedParts(3), t, "success")).toBe("success");
   }

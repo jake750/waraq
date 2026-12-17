@@ -153,3 +153,6 @@ export function queueSummary(jobs: Job[]): { done: number; failed: number; left:
     left: jobs.filter((j) => j.state === "queued" || j.state === "running").length,
   };
 }
+
+/** A folder as people know it: its own name, not the whole path ("C:\\Users\\me\\Reports" → "Reports"). */
+export const folderLabel = (dir: string): string => dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;

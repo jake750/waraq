@@ -1,4 +1,4 @@
-import { ago } from "../src/shell/time";
+import { ago, shortDate } from "../src/shell/time";
 
 const M = 60_000;
 const at = (h: number, m = 0, day = 14) => new Date(2026, 10, day, h, m).getTime();
@@ -15,4 +15,12 @@ test.each([
 test("an hour is still an hour across midnight", () => {
   expect(ago(at(23, 0, 13), at(0, 30))).toEqual({ unit: "h", n: 1 });
   expect(ago(at(12) - 90 * M, at(12))).toEqual({ unit: "h", n: 1 });
+});
+
+test("a week or more ago shows the date, with the year only when it differs", () => {
+  expect(ago(at(12, 0, 8), at(12, 0, 14))).toEqual({ unit: "d", n: 6 });
+  expect(ago(at(12, 0, 7), at(12, 0, 14))).toEqual({ unit: "date", n: 7 });
+  expect(shortDate(at(12, 0, 3), at(12, 0, 14), "en-GB")).toBe("3 Nov");
+  expect(shortDate(new Date(2025, 0, 5).getTime(), at(12), "en-GB")).toBe("5 Jan 2025");
+  expect(shortDate(at(12, 0, 3), at(12), "ar-u-nu-latn")).toMatch(/^3 /);
 });
