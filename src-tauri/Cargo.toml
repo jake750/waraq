@@ -1,6 +1,6 @@
 [package]
 name = "waraq"
-version = "0.5.0"
+version = "0.5.1"
 description = "Offline document converter, PDF reader and editor"
 authors = ["jake750"]
 license = "MIT"
