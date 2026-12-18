@@ -65,6 +65,7 @@ import {
 } from "lucide-react";
 import Presence from "../ui/Presence";
 import { useT } from "../i18n";
+import { loadToolOpts, saveToolOpts } from "../prefs";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { openPdf } from "../pdf/openPdf";
 import { pageLayout, type PageLayout } from "../text/search";
@@ -235,6 +236,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const [colors, setColors] = useState(TOOL_COLORS);
   const color = colors[tool];
   const [stroke, setStroke] = useState(STROKES[1]);
+  const [erasePart, setErasePart] = useState(() => loadToolOpts("eraser", { part: true }).part);
   const [textSize, setTextSize] = useState(SIZES[1]);
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -552,6 +554,11 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
     setSelected(null);
     setGroupIds([]);
     setTool(k);
+    // Nothing on screen shows that a held stroke straightens: say it once.
+    if (k === "ink" && !loadToolOpts("penTip", { seen: false }).seen) {
+      saveToolOpts("penTip", { seen: true });
+      onToast(t.edPenTip);
+    }
     setSlots((last) => {
       const next = rememberSlot(last, k);
       if (next !== last) saveSlots(next);
@@ -744,6 +751,7 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
   const updateMark = useCallback((id: string, patch: Partial<Mark>) => dispatch({ type: "update", id, patch }), []);
   const removeMark = useCallback((id: string) => dispatch({ type: "remove", id }), []);
   const removeMarks = useCallback((ids: string[]) => dispatch({ type: "removeMany", ids }), []);
+  const eraseMarks = useCallback((ids: string[], cut: Mark[]) => dispatch({ type: "erase", ids, marks: cut }), []);
   /** A page's real size, once it has loaded (pages start at page 1's size). */
   const pageSize = useCallback((i: number, w: number, h: number, rotate: number) => {
     turns.current[i] = rotate;
@@ -1357,6 +1365,27 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
             </div>
           </>
         )}
+        {tool === "eraser" && (
+          <>
+            <span className="ed-sep" />
+            <div className="ed-group" role="radiogroup" aria-label={t.edEraser} onKeyDown={onRovingKey} onFocusCapture={onRovingFocus}>
+              {([true, false] as const).map((part) => (
+                <button
+                  key={String(part)}
+                  role="radio"
+                  aria-checked={erasePart === part}
+                  className="icon-btn ed-erase-mode"
+                  onClick={() => {
+                    setErasePart(part);
+                    saveToolOpts("eraser", { part });
+                  }}
+                >
+                  {part ? t.edErasePart : t.edEraseWhole}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         {(showFill || showLook || showAlign) && (
           <>
             <span className="ed-sep" />
@@ -1554,6 +1583,8 @@ export default function EditorScreen({ src, onClose, onToast, leaveGuard }: Prop
                 onUpdate={updateMark}
                 onRemove={removeMark}
                 onRemoveMany={removeMarks}
+                onErase={eraseMarks}
+                erasePart={erasePart}
                 onSize={pageSize}
                 onSelect={select}
                 selBar={i === selPage ? selBar : undefined}

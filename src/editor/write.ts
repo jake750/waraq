@@ -25,7 +25,8 @@ import {
 import { loadPdf } from "../tools/pages";
 import { paragraphRtl, visualRuns } from "./bidi";
 import { markArea, markBounds, overlaps, smoothCurve } from "./geometry";
-import { FILL_KEY, MEASURE_KEY, QUOTE_KEY, WEIGHT_KEY } from "./annots";
+import { FILL_KEY, MEASURE_KEY, PRESS_KEY, QUOTE_KEY, WEIGHT_KEY } from "./annots";
+import { pressPolygons } from "./pen";
 import { MID_WEIGHT, STATE_NAMES, hexOf, isMarkup, replaceCaretAt, measureLabel, polyLabel, TEXT_LH, newId, faceKey, highlightBand, markupLine, type FaceKey, type Mark, type Pt, type Rect, type Rgb } from "./marks";
 import { removePageText } from "./unprint";
 import { caretPts, cloudCurves, cloudSize, squiggle } from "./shapes";
@@ -159,6 +160,15 @@ function describe(m: Exclude<Mark, { kind: "text" }>): { subtype: string; ap: Ap
             ...look.entries,
             ...(label ? { IT: PDFName.of(closed ? "PolygonDimension" : "PolyLineDimension"), Contents: PDFHexString.fromText(label), [MEASURE_KEY]: PDFName.of(m.measure!) } : {}),
           },
+        };
+      }
+      if (m.press) {
+        // Follows the pen's pressure: one filled outline, so a see-through stroke has no darker joints.
+        const body = m.paths.flatMap((p, i) => pressPolygons(p, m.press![i], m.width)).map((poly) => poly.map(([x, y], i) => `${f(x)} ${f(y)} ${i ? "l" : "m"}`).join(" ") + " h").join(" ");
+        return {
+          subtype: "Ink",
+          ap: { bbox: bounds(pts, m.width * 1.7), content: `${m.opacity !== undefined && m.opacity < 1 ? "/GS0 gs " : ""}${col(m.color)} rg ${body} f`, resources: look.gs && { ExtGState: look.gs } },
+          entries: { InkList: m.paths.map((p) => p.flat()), ...look.entries, [PRESS_KEY]: m.press },
         };
       }
       const content =

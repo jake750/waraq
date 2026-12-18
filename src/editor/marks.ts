@@ -32,7 +32,7 @@ export type Mark = Base &
      * `poly`: straight sides through the points (a polygon when "closed", a polyline when "open"),
      * written as a Polygon or PolyLine annotation; with `measure`, its area or length is written on it.
      */
-    | ({ kind: "ink"; paths: Pt[][]; color: Rgb; width: number; poly?: "open" | "closed"; measure?: Unit } & Look)
+    | ({ kind: "ink"; paths: Pt[][]; /** The pen's pressure (0..1) at each point, per path: the stroke is drawn thinner and thicker with it. */ press?: number[][]; color: Rgb; width: number; poly?: "open" | "closed"; measure?: Unit } & Look)
     /**
      * `redact` (rect only): a redaction box; on saving, what is under it is removed from the file.
      * `cloud` (rect only): a scalloped edge, the reviewer's cloud around a passage.

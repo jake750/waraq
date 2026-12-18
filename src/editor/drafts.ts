@@ -37,8 +37,9 @@ const b64Of = (b: Uint8Array) => {
   return s;
 };
 
-/** Image marks carry bytes, which JSON can't hold: store them as base64. */
-const pack = (marks: Mark[]): unknown[] => marks.map((m) => (m.kind === "image" ? { ...m, bytes: b64Of(m.bytes) } : m));
+/** Images and files attached to notes carry bytes, which JSON can't hold: store them as base64. */
+const pack = (marks: Mark[]): unknown[] =>
+  marks.map((m) => (m.kind === "image" ? { ...m, bytes: b64Of(m.bytes) } : m.kind === "note" && m.file ? { ...m, file: { ...m.file, bytes: b64Of(m.file.bytes) } } : m));
 const sizeOf = (d: Stored) => JSON.stringify(d).length;
 
 /** The newest drafts that fit the budget (the first always does). Each pause in editing used to
@@ -53,6 +54,13 @@ function fit(list: Stored[]): Stored[] {
 const unpack = (marks: unknown[]): Mark[] =>
   marks.map((m) => {
     const x = m as Mark & { bytes?: unknown };
+    if (x.kind === "note" && x.file) {
+      const b: unknown = x.file.bytes;
+      if (typeof b === "string") return { ...x, file: { ...x.file, bytes: fromB64(b) } };
+      // Drafts from before 0.4.45 hold the bytes as an object of numbers ({"0":37,"1":80,…}).
+      if (b && !(b instanceof Uint8Array)) return { ...x, file: { ...x.file, bytes: Uint8Array.from(Object.values(b as Record<string, number>)) } };
+      return x;
+    }
     return x.kind === "image" && typeof x.bytes === "string" ? ({ ...x, bytes: fromB64(x.bytes) } as Mark) : (x as Mark);
   });
 

@@ -11,6 +11,8 @@ export type HistoryAction =
   /** Several marks added, or changed, in one undoable step (a group duplicated, moved or recoloured). */
   | { type: "addMany"; marks: Mark[] }
   | { type: "updateMany"; patches: { id: string; patch: Partial<Mark> }[]; marks?: Mark[] }
+  /** Marks taken off and marks changed, as one step (the eraser cutting strokes). */
+  | { type: "erase"; ids: string[]; marks: Mark[] }
   /** Moves a mark to the top (drawn last) or the bottom of its page's stack. */
   | { type: "reorder"; id: string; to: "front" | "back" }
   | { type: "undo" }
@@ -57,6 +59,11 @@ export function historyReduce(h: History, a: HistoryAction): History {
     case "removeMany": {
       const next = h.present.filter((m) => !a.ids.includes(m.id));
       return next.length === h.present.length ? h : commit(h, next);
+    }
+    case "erase": {
+      if (!a.ids.length && !a.marks.length) return h;
+      const by = new Map(a.marks.map((m) => [m.id, m]));
+      return commit(h, h.present.filter((m) => !a.ids.includes(m.id)).map((m) => by.get(m.id) ?? m));
     }
     case "reorder": {
       const m = h.present.find((x) => x.id === a.id);

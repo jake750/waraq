@@ -19,6 +19,8 @@ import { paragraphRtl } from "./bidi";
 import "@fontsource/noto-naskh-arabic/400.css";
 import "@fontsource/noto-naskh-arabic/700.css";
 import { constrainAngle, erases, fillMark, hasText, layersOf, type FillKind, marksIn, overlaps, markBounds, moveMark, resizeTextBox, scalePaths, snapBox, squareCorner, selectText, simplify, spanRect, svgStroke, liveStroke } from "./geometry";
+import { cutInk, livePress, polygonsPath, pressPolygons, shapeOf, simplifyPress, varies, type Shape } from "./pen";
+import { haptic } from "../ui/haptic";
 import { reducedMotion } from "../ui/motion";
 import { perFrame } from "../ui/pace";
 
@@ -55,6 +57,8 @@ type Props = {
   tool: Tool;
   color: Rgb;
   stroke: number;
+  /** The eraser cuts strokes where it passes, instead of taking them off whole. */
+  erasePart?: boolean;
   textSize: number;
   /** Saves a file attached to a note. */
   onSaveFile?(name: string, bytes: Uint8Array): void;
@@ -70,6 +74,8 @@ type Props = {
   onUpdate(id: string, patch: Partial<Mark>): void;
   onRemove(id: string): void;
   onRemoveMany(ids: string[]): void;
+  /** The eraser let go: marks taken off and strokes cut, as one step. */
+  onErase(ids: string[], cut: Mark[]): void;
   onSelect(id: string | null): void;
   /** Several marks selected together (all on this page); empty when one or none is. */
   group: string[];
@@ -86,14 +92,16 @@ type Props = {
 type Draft =
   | { kind: "sel"; rects: Rect[]; text: string }
   /** `pts` is the gesture's own (growing) list; `d` its path on screen. */
-  | { kind: "ink"; pts: Pt[]; d: string }
+  | { kind: "ink"; pts: Pt[]; d: string; /** Follows the pen's pressure: `d` is an outline to fill. */ filled?: boolean }
+  /** Held still at the end of a stroke: the straight shape it becomes. */
+  | { kind: "snap"; shape: Shape }
   | { kind: "shape"; a: Pt; b: Pt }
   /** A selected group being dragged, by this much (page points). */
   | { kind: "group"; dx: number; dy: number }
   /** The selection rectangle being dragged on empty paper (mouse and pen). */
   | { kind: "marquee"; a: Pt; b: Pt }
   /** Marks the eraser has swept over, hidden until the pointer is let go. */
-  | { kind: "erase"; ids: string[] }
+  | { kind: "erase"; ids: string[]; cut: Map<string, Mark> }
   /** A mark being moved or reshaped, as it will be when the pointer is let go. */
   | { kind: "live"; id: string; mark: Mark; gx?: number | null; gy?: number | null };
 
@@ -189,7 +197,14 @@ function EditorPage(p: Props) {
     pts?: Pt[];
     /** The freehand stroke's path so far, extended a point at a time (see liveStroke). */
     stroke?: (pts: Pt[]) => string;
+    /** A pen's pressure at each of `pts`, and the outline drawn from it. */
+    press?: number[];
+    pressed?: (pts: Pt[], press: number[]) => string;
+    /** Where the pointer came to rest, and the wait until the stroke is straightened. */
+    rest?: [number, number];
+    hold?: ReturnType<typeof setTimeout>;
   } | null>(null);
+  useEffect(() => () => clearTimeout(gesture.current?.hold), []);
   const w = p.size.w * p.scale;
   const h = p.size.h * p.scale;
 
@@ -434,9 +449,15 @@ function EditorPage(p: Props) {
     if (FREEHAND.includes(p.tool)) {
       const g = gesture.current;
       g.stroke = liveStroke(toView);
-      setDraft({ kind: "ink", pts: g.pts!, d: g.stroke(g.pts!) });
+      // A real pen on the plain pen tool: the line follows how hard it is pressed.
+      if (p.tool === "ink" && e.pointerType === "pen" && e.pressure > 0) {
+        g.press = [e.pressure];
+        g.pressed = livePress(p.stroke, toView);
+      }
+      setDraft(inkDraft(g));
+      holdFor(g, e);
     }
-    if (p.tool === "eraser") erase(at, []);
+    if (p.tool === "eraser") erase(at, at, [], new Map());
     if (TEXT_TOOLS.includes(p.tool)) {
       const g = gesture.current;
       g.ready = p
@@ -460,17 +481,26 @@ function EditorPage(p: Props) {
     if (poly && vp) setPoly({ ...poly, hover: toPdf(e) });
     if (!g || !vp) return;
     const at = toPdf(e);
+    const before = g.last ?? g.start;
     g.last = at;
     if (draft?.kind === "marquee") setDraft({ kind: "marquee", a: g.start, b: at });
     else if (TEXT_TOOLS.includes(p.tool)) setDraft(markup(g, at));
-    else if (p.tool === "eraser") erase(at, draft?.kind === "erase" ? draft.ids : []);
+    else if (p.tool === "eraser") {
+      const d = draft?.kind === "erase" ? draft : null;
+      erase(before, at, d?.ids ?? [], d?.cut ?? new Map());
+    }
     else if (FREEHAND.includes(p.tool)) {
       // Every sample the pointer took since the last frame, not just the last one: smooth, fast strokes.
+      // Once straightened, the shape stays until the pointer is let go.
+      if (draft?.kind === "snap") return;
       const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
-      if (evs.length) for (const ev of evs) g.pts!.push(toPdf(ev));
-      else g.pts!.push(at);
+      for (const ev of evs.length ? evs : [e]) {
+        g.pts!.push(toPdf(ev));
+        g.press?.push(ev.pressure);
+      }
       // The same list, not a copy of every point so far on each move; the path grows the same way.
-      setDraft({ kind: "ink", pts: g.pts!, d: (g.stroke ??= liveStroke(toView))(g.pts!) });
+      setDraft(inkDraft(g));
+      holdFor(g, e);
     } else if (SHAPES.includes(p.tool)) {
       // Shift: lines at 45° steps, square boxes and round circles.
       const b = !e.shiftKey ? at : p.tool === "line" || p.tool === "arrow" ? constrainAngle(g.start, at) : squareCorner(g.start, at);
@@ -478,10 +508,42 @@ function EditorPage(p: Props) {
     }
   };
 
-  /** Adds the drawn marks under the eraser at `at` to those already swept. */
-  const erase = (at: Pt, ids: string[]) => {
-    const hit = p.marks.filter((m) => !ids.includes(m.id) && erases(m, at, 8 / p.scale)).map((m) => m.id);
-    setDraft({ kind: "erase", ids: [...ids, ...hit] });
+  type Gesture = NonNullable<typeof gesture.current>;
+  const inkDraft = (g: Gesture): Draft =>
+    g.press && g.pressed ? { kind: "ink", pts: g.pts!, d: g.pressed(g.pts!, g.press), filled: true } : { kind: "ink", pts: g.pts!, d: (g.stroke ??= liveStroke(toView))(g.pts!) };
+
+  /** Held still for a moment at the end of a pen stroke: it becomes the line or shape it looks like. */
+  const holdFor = (g: Gesture, e: { clientX: number; clientY: number }) => {
+    if (p.tool !== "ink") return;
+    // A resting hand still trembles: only a real move starts the wait again.
+    if (g.rest && Math.hypot(e.clientX - g.rest[0], e.clientY - g.rest[1]) < 5) return;
+    g.rest = [e.clientX, e.clientY];
+    clearTimeout(g.hold);
+    g.hold = setTimeout(() => {
+      if (gesture.current !== g) return;
+      const shape = shapeOf(g.pts!);
+      if (!shape) return;
+      haptic();
+      setDraft({ kind: "snap", shape });
+    }, 550);
+  };
+
+  /** Wipes from `from` to `at`: marks under it go, or (`erasePart`) pen strokes lose that part only. */
+  const erase = (from: Pt, at: Pt, ids: string[], cut: Map<string, Mark>) => {
+    const tol = 8 / p.scale;
+    const path: Pt[] = from === at ? [at] : [from, at];
+    const gone = [...ids];
+    const next = new Map(cut);
+    for (const m of p.marks) {
+      if (gone.includes(m.id)) continue;
+      const now = next.get(m.id) ?? m;
+      if (p.erasePart && now.kind === "ink" && !now.poly) {
+        const left = cutInk(now, path, tol);
+        if (!left) gone.push(m.id);
+        else if (left !== now) next.set(m.id, left);
+      } else if (erases(now, at, tol)) gone.push(m.id);
+    }
+    setDraft({ kind: "erase", ids: gone, cut: next });
   };
 
   /** What a text tool marks between the gesture's start and `at`: the text, or on a scan the dragged area. */
@@ -497,6 +559,7 @@ function EditorPage(p: Props) {
   const up = async () => {
     const g = gesture.current;
     gesture.current = null;
+    clearTimeout(g?.hold);
     let d = draft;
     setDraft(null);
     if (!g) return;
@@ -520,10 +583,19 @@ function EditorPage(p: Props) {
       return;
     }
     if (d.kind === "erase") {
-      if (d.ids.length) p.onRemoveMany(d.ids);
+      const gone = d.ids;
+      const cut = [...d.cut.values()].filter((m) => !gone.includes(m.id));
+      if (cut.length) p.onErase(gone, cut);
+      else if (gone.length) p.onRemoveMany(gone);
       return;
     }
     const base = { id: newId(), page: p.index };
+    if (d.kind === "snap") {
+      const look = { ...base, color: p.color, width: p.stroke };
+      if (d.shape.kind === "polygon") p.onAdd({ ...look, kind: "ink", paths: [d.shape.pts], poly: "closed" });
+      else p.onAdd({ ...look, ...d.shape });
+      return;
+    }
     if (d.kind === "sel" && d.rects.length && p.tool === "replace") {
       // Struck out at once; the new words are typed next.
       p.onAdd({ ...base, kind: "strike", rects: d.rects, text: d.text, color: p.color, replace: "", ...(p.stroke !== MID_WEIGHT ? { weight: p.stroke } : {}) });
@@ -535,6 +607,11 @@ function EditorPage(p: Props) {
       p.onAdd({ ...base, kind: p.tool as "highlight", rects: d.rects, text: d.text, color: p.color, ...(p.stroke !== MID_WEIGHT ? { weight: p.stroke } : {}) });
     else if (d.kind === "ink" && d.pts.length) {
       // Drop samples that add nothing (under half a screen pixel off the curve): smaller files, same look.
+      if (g.press && varies(g.press)) {
+        const s = simplifyPress(d.pts, g.press, 0.5 / p.scale);
+        p.onAdd({ ...base, kind: "ink", paths: [s.pts], press: [s.press], color: p.color, width: p.stroke });
+        return;
+      }
       const pts = simplify(d.pts, 0.5 / p.scale);
       if (p.tool === "marker") p.onAdd({ ...base, kind: "ink", paths: [pts], color: p.color, width: markerWidth(p.stroke), opacity: MARKER_OPACITY });
       else p.onAdd({ ...base, kind: "ink", paths: [pts], color: p.color, width: p.stroke });
@@ -847,10 +924,15 @@ function EditorPage(p: Props) {
           break;
         }
         const d = m.paths.map((path) => svgStroke(path, toView)).join(" ");
+        const { press } = m;
         body = (
           <>
             <path d={d} className="hit" />
-            <path d={d} fill="none" stroke={c} strokeWidth={sw(m.width)} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} opacity={m.opacity} />
+            {press ? (
+              <path d={polygonsPath(m.paths.flatMap((path, i) => pressPolygons(path, press[i], m.width)), toView)} fill={c} opacity={m.opacity} />
+            ) : (
+              <path d={d} fill="none" stroke={c} strokeWidth={sw(m.width)} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={dash} opacity={m.opacity} />
+            )}
           </>
         );
         box = screenBox(m.paths.flat());
@@ -981,7 +1063,7 @@ function EditorPage(p: Props) {
   };
 
   const selMark = p.marks.find((m) => m.id === p.selected) ?? null;
-  const drawn = draft?.kind === "erase" ? p.marks.filter((m) => !draft.ids.includes(m.id)) : p.marks;
+  const drawn = draft?.kind === "erase" ? p.marks.filter((m) => !draft.ids.includes(m.id)).map((m) => draft.cut.get(m.id) ?? m) : p.marks;
   useEffect(() => {
     const now = new Map(drawn.filter((m) => m.kind !== "text" && m.id !== "draft").map((m) => [m.id, m]));
     const before = lastDrawn.current;
@@ -1092,6 +1174,7 @@ function EditorPage(p: Props) {
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={() => {
+            clearTimeout(gesture.current?.hold);
             gesture.current = null;
             setDraft(null);
           }}
@@ -1122,7 +1205,19 @@ function EditorPage(p: Props) {
                 const s = screenBox(rectPts(r));
                 return <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} fill={css(p.color, 0.35)} />;
               })}
-            {draft?.kind === "ink" && (
+            {draft?.kind === "snap" &&
+              (() => {
+                const s = draft.shape;
+                const look = { fill: "none", stroke: css(p.color), strokeWidth: sw(p.stroke), strokeLinecap: "round", strokeLinejoin: "round" } as const;
+                if (s.kind === "polygon") return <polygon points={s.pts.map((q) => toView(q).join(",")).join(" ")} {...look} />;
+                const [a, b] = [toView(s.a), toView(s.b)];
+                if (s.kind === "line") return <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} {...look} />;
+                const r = screenBox([s.a, s.b]);
+                if (s.kind === "rect") return <rect x={r.x} y={r.y} width={r.w} height={r.h} {...look} />;
+                return <ellipse cx={r.x + r.w / 2} cy={r.y + r.h / 2} rx={r.w / 2} ry={r.h / 2} {...look} />;
+              })()}
+            {draft?.kind === "ink" && draft.filled && <path d={draft.d} fill={css(p.color)} />}
+            {draft?.kind === "ink" && !draft.filled && (
               <path
                 d={draft.d}
                 fill="none"

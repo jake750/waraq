@@ -1165,3 +1165,14 @@
     flex: none;
   }
 }
+/* The eraser: part of a stroke, or all of it. */
+.ed-erase-mode {
+  width: auto;
+  padding-inline: var(--sp-3);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.ed-erase-mode[aria-checked="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}

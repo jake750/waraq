@@ -16,6 +16,8 @@ export const FILL_KEY = "WaraqFill";
 export const WEIGHT_KEY = "WaraqWeight";
 /** A measure line's unit (cm, mm, in): other apps see a dimension line (/IT /LineDimension) with its length. */
 export const MEASURE_KEY = "WaraqMeasure";
+/** The pen's pressure along an ink stroke, one array per InkList path (other readers see the appearance). */
+export const PRESS_KEY = "WaraqPress";
 /** A commented markup's own words (its /Contents holds the comment), so both come back. */
 export const QUOTE_KEY = "WaraqQuote";
 
@@ -110,7 +112,12 @@ export function markOf(d: PDFDict, page: number): Mark | null {
         for (let i = 0; i + 1 < n.length; i += 2) pts.push([n[i], n[i + 1]]);
         return pts;
       });
-      return paths.some((p) => p.length) ? { ...base, kind: "ink", paths: paths.filter((p) => p.length), color, width, ...look } : null;
+      if (!paths.some((p) => p.length)) return null;
+      const pl = d.lookup(PDFName.of(PRESS_KEY));
+      const press = pl instanceof PDFArray ? pl.asArray().map((p) => nums(p instanceof PDFRef ? d.context.lookup(p) : p)) : null;
+      // Only when it fits the strokes: another app may have changed them since.
+      if (press && press.length === paths.length && paths.every((p, i) => p.length > 0 && p.length === press[i].length)) return { ...base, kind: "ink", paths, press, color, width, ...look };
+      return { ...base, kind: "ink", paths: paths.filter((p) => p.length), color, width, ...look };
     }
     case "Polygon":
     case "PolyLine": {
