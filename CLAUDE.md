@@ -97,7 +97,9 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   `forms.ts` hand-builds field appearances, because pdf-lib's own break mixed Arabic and Latin.
 - **Writing** (`src/write/`): the rich-text engine (Tiptap) both writing sections share: `engine.ts` (extensions),
   `useRich.ts` (the editor and its autosave), `nodes.ts`, `paste.ts`, `find.ts`, `export.ts`/`saveOut.ts` (save as PDF, Word,
-  ODT, TXT, MD, HTML, EPUB, PNG), `strings.ts` (its own EN/AR strings, `useW()`). Both sections are extras of a PDF app.
+  ODT, TXT, MD, HTML, EPUB, PNG), `strings.ts` (its own EN/AR strings, `useW()`). `blocks.ts` (attached files, footnotes,
+  equations, bookmarks, status labels, timelines; a new node is registered in `MORE_NODES` and needs its plain form in `exportBody`),
+  `math.ts` (a small LaTeX reader: MathML, Word equations, plain text), `styles.ts` (a document's own styles). Both sections are extras of a PDF app.
   **Notes** (`src/notes/`, Xiaomi Notes style: cards, tasks, reminders, hidden notes sealed with AES-256) and **Docs**
   (`src/docs/`, Google Docs style: menus, pages, comments, outline) keep their data in the app's folder through
   `library.rs` (written to a temporary file, then renamed). Feature lists: `docs/NOTES-200.md`, `docs/DOCS-200.md`.

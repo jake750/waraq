@@ -26,7 +26,7 @@ export default function WSheet({ show, title, onClose, children, wide }: { show:
   }, [show, onClose]);
   return createPortal(
     <Presence show={show} modal>
-      <div className="scrim" onClick={onClose} />
+      <div className="scrim w-scrim" onClick={onClose} />
       <div className={`sheet settings w-sheet${wide ? " w-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={id}>
         <div className="sheet-handle" {...drag} />
         <div className="sheet-head">

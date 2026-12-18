@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { cssColor, cssPt } from "../../src/convert/css";
 import { htmlDocument } from "../../src/convert/fromHtml";
 import { odfBody } from "../../src/convert/toOdt";
-import { DEFAULT_SETUP, exportBody, makeFile, type OutDeps } from "../../src/write/export";
+import { DEFAULT_SETUP, exportBody, makeFile, makePages, type OutDeps } from "../../src/write/export";
 
 const html =
   '<p data-role="title">تقرير</p><h1 dir="auto">مقدمة</h1><p dir="auto" style="text-align: right; line-height: 2">نص <span style="color: rgb(255, 0, 0); font-size: 18pt; font-family: Arial">أحمر</span> و<s>مشطوب</s> x<sup>2</sup></p><p></p>' +
@@ -24,6 +24,7 @@ const deps: OutDeps = {
   },
   fontCss: async () => "",
   longPicture: async () => new Uint8Array([1]),
+  pagePictures: async (pdf) => Array.from({ length: (await PDFDocument.load(pdf)).getPageCount() }, (_, i) => new Uint8Array([i])),
 };
 const text = async (f: "txt" | "md" | "html") => new TextDecoder().decode(await makeFile(f, "t", html, DEFAULT_SETUP, deps));
 
@@ -93,4 +94,76 @@ test("colours and lengths from inline styles", () => {
   expect(cssPt("16px")).toBe(12);
   expect(cssPt("2em")).toBe(24);
   expect(cssPt("10%")).toBeNull();
+});
+
+const rich =
+  '<h1 dir="auto">الفصل الأول</h1><p dir="auto">جملة<sup data-footnote="المصدر: كتاب"></sup> ثم <a href="#%D8%A7%D9%84%D9%81%D8%B5%D9%84%20%D8%A7%D9%84%D8%A3%D9%88%D9%84">رابط</a> و<a href="#here">مكان</a></p>' +
+  '<p>a<sup data-footnote="Second note"></sup> <span data-math="\\frac{a}{b}+x^2">a/b + x²</span><span data-bookmark="here"></span> <span data-status="done" style="background-color: #cdeecf; color: #0d4a1e">تم</span></p>' +
+  '<div data-timeline=""><div data-step=""><p>2026</p><p>بداية</p></div></div><div data-file="" data-src="data:text/plain;base64,QQ==" data-name="a.txt">a.txt (1 KB)</div>' +
+  '<p><span data-comment="c1">كلام <strong>مهم</strong></span></p>';
+const file = async (bytes: Uint8Array, path: string) => (await JSZip.loadAsync(bytes)).file(path)!.async("string");
+
+test("footnotes, equations, bookmarks, timelines and files reach the text formats", async () => {
+  const of = async (f: "txt" | "md") => new TextDecoder().decode(await makeFile(f, "t", rich, DEFAULT_SETUP, deps));
+  const t = await of("txt");
+  expect(t).toContain("جملة[1]");
+  expect(t).toContain("[1] المصدر: كتاب");
+  expect(t).toContain("a/b + x²");
+  expect(t).toContain("● 2026");
+  expect(t).toContain("[a.txt (1 KB)]");
+  const m = await of("md");
+  expect(m).toContain("جملة[^1]");
+  expect(m).toContain("[^2]: Second note");
+});
+
+test("a drawn page gets MathML, linked notes and links that land on their heading or bookmark", () => {
+  const out = exportBody(rich, "pdf");
+  expect(out).toMatch(/<math[^>]*>.*<mfrac>/);
+  expect(out).toContain('href="#fn1"');
+  expect(out).toContain('id="fn2"');
+  expect(out).toContain('href="#bm1"');
+  expect(out).toMatch(/<h1[^>]*id="h1"/);
+  expect(out).toContain('href="#h1"');
+  expect(out).not.toMatch(/data-src|data-comment|data-bookmark/);
+});
+
+test("Word gets real footnotes, equations, bookmarks and the comments", async () => {
+  const bytes = await makeFile("docx", "t", rich, DEFAULT_SETUP, deps, undefined, [
+    { id: "c1", text: "راجع هذا", at: 0 },
+    { id: "gone", text: "deleted words", at: 0 },
+  ]);
+  const x = await file(bytes, "word/document.xml");
+  expect(x.match(/<w:footnoteReference /g)).toHaveLength(2);
+  expect(x).toContain("<m:f>");
+  expect(x).toContain('w:name="bm1"');
+  expect(x).toContain('w:anchor="h1"');
+  expect(x.match(/<w:commentRangeStart/g)).toHaveLength(1);
+  expect(x.match(/<w:commentRangeEnd/g)).toHaveLength(1);
+  expect(x.indexOf("commentRangeEnd")).toBeGreaterThan(x.indexOf("مهم"));
+  expect(await file(bytes, "word/footnotes.xml")).toContain("المصدر: كتاب");
+  const c = await file(bytes, "word/comments.xml");
+  expect(c).toContain("راجع هذا");
+  expect(c).not.toContain("deleted words");
+});
+
+test("ODT keeps the notes at their marks, and EPUB says it holds equations", async () => {
+  const { xml } = odfBody(exportBody(rich, "odt"));
+  expect(xml.match(/<text:note /g)).toHaveLength(2);
+  expect(xml.match(/المصدر/g)).toHaveLength(1);
+  expect(xml).toContain('<text:bookmark text:name="bm1"/>');
+  expect(await file(await makeFile("epub", "t", rich, DEFAULT_SETUP, deps), "OEBPS/content.opf")).toContain('properties="mathml"');
+});
+
+test("the document's own styles are written on its lines, but not over what a line says itself", async () => {
+  const styles = { h1: { color: "#112233", sizePt: 30 }, body: { color: "#445566" } };
+  const src = '<h1>A</h1><h1 style="color: #ff0000">B</h1><p>c</p><p data-role="caption">d</p>';
+  const x = await file(await makeFile("docx", "t", src, { ...DEFAULT_SETUP, styles }, deps), "word/document.xml");
+  expect(x).toContain('w:val="112233"');
+  expect(x).toContain('w:val="FF0000"');
+  expect(x.match(/445566/g)).toHaveLength(1);
+  expect(odfBody(exportBody(src, "odt", styles)).styles).toContain('fo:color="#112233"');
+});
+
+test("page pictures: one for every page", async () => {
+  expect(await makePages("t", rich, DEFAULT_SETUP, deps)).toHaveLength(2);
 });

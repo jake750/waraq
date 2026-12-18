@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NodeSelection } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
   FolderOpen, Highlighter, History, ImagePlus, IndentDecrease, IndentIncrease, Info, Italic, Keyboard, LayoutTemplate, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquarePlus, MessageSquareText, Minus,
   Palette, PenLine, PilcrowLeft, PilcrowRight, Plus, Printer, Quote, Redo2, Scissors, Search, SeparatorHorizontal, Settings2, Smile, Sigma, SquareCode, Star, Strikethrough, Subscript, Superscript, Table, TableOfContents,
-  Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, type LucideIcon,
+  Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, Asterisk, Bookmark as BookmarkIcon, CircleDot, Maximize, Milestone, Minimize, Radical, RefreshCw, Signature, SpellCheck, type LucideIcon,
 } from "lucide-react";
 import { useT } from "../i18n";
 import { isMac } from "../platform";
@@ -22,20 +23,26 @@ import type { PageSetup } from "../write/export";
 import { FACES } from "../write/fonts";
 import { readInk, type Drawing } from "../write/ink";
 import { newItemId } from "../write/library";
-import { pickBlobs } from "../write/media";
+import { blobUrl, pickBlobs } from "../write/media";
+import { EquationSheet, ObjectBar, objectAt } from "../write/ObjectBar";
+import { cleanStyles, stylesCss, type StyleKey } from "../write/styles";
+import { bookmarksOf, stepAt } from "../write/blocks";
+import { setFullscreen } from "../reader/fullscreen";
 import { headingsOf } from "../write/nodes";
 import { ExportSheet, FindBar, keepFocus, LinkBar, linkAsk, PictureBar, pictureAt, printRich, type Toast } from "../write/parts";
 import { useW } from "../write/strings";
-import { insertPictures, useAutosave, useRich, useTick } from "../write/useRich";
+import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../write/useRich";
 import WSheet, { AskSheet, type Ask } from "../write/WSheet";
 import { VersionsSheet } from "../notes/NoteEditor";
 import { SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type TextFix } from "./docs";
 import { CharSheet, ColorPick, CommandSheet, Comments, CountSheet, Outline, Pop, Ruler, SetupSheet, TablePick, TypingSheet, type DocMenu } from "./DocParts";
 import { pageBox, Pages, setPages } from "./pages";
 import type { DocsStore } from "./store";
-import { evenColumns, paintBrush, runFix, sortTable, takeBrush, Typing, type Brush } from "./typing";
+import { evenColumns, paintBrush, readStyle, runFix, sortTable, takeBrush, Typing, type Brush } from "./typing";
 
 const DrawSheet = lazy(() => import("../write/DrawSheet"));
+// The signatures saved in the PDF editor; its styles come with it.
+const SignaturePad = lazy(() => Promise.all([import("../editor/SignaturePad"), import("../editor/editor.css")]).then(([m]) => m));
 
 type Prefs = { paged: boolean; ruler: boolean; dark: boolean; marks: boolean; zoom: number; live: boolean; auto: boolean; quotes: boolean };
 const PREFS: Prefs = { paged: true, ruler: true, dark: false, marks: false, zoom: 1, live: false, auto: true, quotes: true };
@@ -100,6 +107,10 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const [draw, setDraw] = useState<{ start: Drawing | null; edit: boolean } | null>(null);
   const [brush, setBrush] = useState<Brush | null>(null);
   const [speaking, setSpeaking] = useState(false);
+  const [math, setMath] = useState<{ start: string; edit: boolean } | null>(null);
+  const [signing, setSigning] = useState(false);
+  const [full, setFull] = useState(false);
+  const [spell, setSpell] = useSpell();
   const desk = useRef<HTMLDivElement>(null);
   const gone = useRef(false);
   const paged = prefs.paged && !phone && setup.columns === 1;
@@ -111,6 +122,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     label: w.docText,
     editable: !reading && !first.trashed,
     extra: () => [Pages.configure({ onPages: (p) => setPagesCount(p.pages) }), Typing.configure({ get: () => typing.current })],
+    spell,
     onChange: () => auto.touch(),
     onBadPicture: () => onToast(w.badPicture, undefined, "error"),
   });
@@ -153,7 +165,18 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     await auto.flush();
     onClose();
   };
-  useBack(true, () => (focus ? setFocus(false) : void close()), BACK_SCREEN);
+  useBack(true, () => (full ? setFull(false) : focus ? setFocus(false) : void close()), BACK_SCREEN);
+  // Full screen: the window without its bars, the document as it is. Left with the document.
+  useEffect(() => {
+    if (!full) return;
+    void setFullscreen(true);
+    const on = () => !document.fullscreenElement && !("__TAURI_INTERNALS__" in window) && setFull(false);
+    document.addEventListener("fullscreenchange", on);
+    return () => {
+      document.removeEventListener("fullscreenchange", on);
+      void setFullscreen(false);
+    };
+  }, [full]);
   // The document has the window to itself: the tabs go away, the sidebar folds.
   useEffect(() => {
     document.documentElement.dataset.writing = focus ? "focus" : "";
@@ -246,6 +269,18 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     eachNode(editor.getJSON(), (x) => x.type === "image" && !x.attrs?.alt && n++);
     return n;
   };
+  const footnote = () => setAsk({ title: w.footnote, label: w.footnoteLabel, ok: w.add, run: (v) => c().insertFootnote(v).run() });
+  const status = () => {
+    const at = editor.state.selection.from;
+    c().insertStatus("doing", w.statuses.doing).run();
+    // Selected, so its bar offers the other states.
+    if (editor.state.doc.nodeAt(at)?.type.name === "status") editor.commands.setNodeSelection(at);
+  };
+  const timeline = () => {
+    const day = (n: number) => new Intl.DateTimeFormat(t.locale, { dateStyle: "medium" }).format(Date.now() + n * 86_400_000);
+    c().insertTimeline([0, 7, 14].map((n) => ({ date: day(n), text: w.timelineText }))).run();
+  };
+  const places = bookmarksOf(editor.state.doc);
   const heads = headingsOf(editor.state.doc);
   const inTable = editor.isActive("table");
   const fontSize = parseFloat(String(editor.getAttributes("textStyle").fontSize ?? "")) || (editor.isActive("heading", { level: 1 }) ? 20 : editor.isActive("heading", { level: 2 }) ? 16 : editor.isActive("heading", { level: 3 }) ? 14 : setup.sizePt);
@@ -256,10 +291,20 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     const h = [1, 2, 3, 4, 5, 6].find((l) => editor.isActive("heading", { level: l }));
     return h ? `h${h}` : "body";
   };
+  const styleName = (v: string) => (v === "body" ? w.body : v === "title" ? w.docTitle : v === "subtitle" ? w.docSubtitle : v === "caption" ? w.caption : w.heading(v.slice(1)));
+  const updateStyle = () => {
+    const k = styleNow() as StyleKey;
+    setSetup({ styles: cleanStyles({ ...setup.styles, [k]: readStyle(editor, setup.styles?.[k]) }) });
+    onToast(w.styleUpdated(styleName(k)));
+  };
   const setStyle = (v: string) => {
     const l = /^h(\d)$/.exec(v)?.[1];
     if (l) c().setBlock({ role: null }).setHeading({ level: Number(l) as 1 }).run();
     else c().setParagraph().setBlock({ role: v === "body" ? null : v }).run();
+  };
+  const stepPast = () => {
+    const s = editor.state.selection;
+    if (s instanceof NodeSelection) editor.commands.setTextSelection(s.to);
   };
   const mod = isMac() ? "⌘" : "Ctrl ";
   const item = (label: string, icon: LucideIcon | undefined, run: () => void, group = 0, keys?: string, checked?: boolean): MoreItem => ({ label, icon, run, group, keys: keys && keys.replace("Mod", mod), ...(checked === undefined ? {} : { checked, toggle: true }) });
@@ -304,6 +349,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.darkPage, undefined, () => setPrefs({ dark: !prefs.dark }), 1, undefined, prefs.dark),
         item(w.readMode, undefined, () => setReading(!reading), 1, undefined, reading),
         item(w.focusMode, undefined, () => setFocus(!focus), 1, undefined, focus),
+        item(w.fullScreen, Maximize, () => setFull(!full), 1, "F11", full),
       ],
     },
     {
@@ -314,17 +360,23 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.table, Table, () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), 0),
         item(w.draw, PenLine, () => setDraw({ start: null, edit: false }), 0),
         item(w.link, Link2, () => setAsk(linkAsk(editor, w)), 1, "ModK"),
-        ...(heads.length ? [item(w.linkHeading, ListTree, () => setSheet("marks"), 1)] : []),
+        ...(heads.length || places.length ? [item(w.linkHeading, ListTree, () => setSheet("marks"), 1)] : []),
+        item(w.bookmark, BookmarkIcon, () => setAsk({ title: w.bookmark, label: w.bookmarkLabel, ok: w.add, run: (v) => (c().insertBookmark(v).run(), onToast(w.bookmarkAdded)) }), 1),
+        item(w.footnote, Asterisk, footnote, 1, "ModAlt F"),
         item(w.comment, MessageSquarePlus, comment, 1, "ModAlt M"),
+        item(w.equation, Radical, () => setMath({ start: "", edit: false }), 2),
         item(w.symbols, Sigma, () => setChars("symbol"), 2),
         item(w.emoji, Smile, () => setChars("emoji"), 2),
         item(w.date, CalendarDays, () => c().insertContent(date({ dateStyle: "long" })).run(), 2),
-        item(w.status, undefined, () => c().insertContent({ type: "text", text: ` ${w.statusText} `, marks: [{ type: "highlight", attrs: { color: "#ffe08a" } }] }).insertContent(" ").run(), 2),
+        item(w.status, CircleDot, status, 2),
+        item(w.timeline, Milestone, timeline, 2),
+        item(w.signature, Signature, () => setSigning(true), 2),
         item(w.pageBreak, SeparatorHorizontal, () => c().insertPageBreak().run(), 3, "Mod↵"),
         item(w.hr, Minus, () => c().setHorizontalRule().run(), 3),
         item(w.toc, TableOfContents, () => c().insertToc(w.contents).run(), 3),
         item(w.codeBlock, SquareCode, () => c().toggleCodeBlock().run(), 3),
-      ],
+        // Beside a selected picture or label, not in its place.
+      ].map((i) => ({ ...i, run: () => (stepPast(), i.run()) })),
     },
     {
       id: "format",
@@ -341,6 +393,8 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.lower, Type, () => fix("lower"), 1),
         item(w.capital, Type, () => fix("title"), 1),
         item(w.paragraph, UnfoldVertical, () => setSheet("para"), 2),
+        item(w.styleUpdate(styleName(styleNow())), RefreshCw, updateStyle, 2),
+        ...(setup.styles && Object.keys(setup.styles).length ? [item(w.styleReset, Undo2, () => setSetup({ styles: {} }), 2)] : []),
         item(w.quote, Quote, () => c().toggleBlockquote().run(), 2),
         item(w.dirRtl, PilcrowLeft, () => c().setTextDirection("rtl").run(), 2),
         item(w.dirLtr, PilcrowRight, () => c().setTextDirection("ltr").run(), 2),
@@ -356,6 +410,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.wordCount, undefined, () => setSheet("count"), 0, "Mod⇧C"),
         ...(canSpeak() ? [item(speaking ? w.readStop : w.readAloud, CirclePlay, () => void readAloud(), 0)] : []),
         item(w.typing, Keyboard, () => setSheet("typing"), 0),
+        item(w.spell, SpellCheck, () => (setSpell(!spell), onToast(spell ? w.spellOff : w.spellOn)), 0, undefined, spell),
         item(w.fixes.spaces, undefined, () => fix("spaces"), 1),
         item(w.fixes.tashkeel, undefined, () => fix("tashkeel"), 1),
         item(w.fixes.toHindi, undefined, () => fix("toHindi"), 1),
@@ -377,6 +432,12 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     } else if (m && !e.altKey && !e.shiftKey && e.code === "KeyP") print();
     else if (m && !e.altKey && !e.shiftKey && e.code === "KeyK") setAsk(linkAsk(editor, w));
     else if (m && e.altKey && e.code === "KeyM") comment();
+    else if (m && e.altKey && e.code === "KeyF") {
+      stepPast();
+      footnote();
+    }
+    else if (e.key === "F11") setFull(!full);
+    else if (e.key === "Escape" && full) setFull(false);
     else if (m && e.shiftKey && e.code === "KeyC") setSheet("count");
     else if (m && e.code === "Backslash") c().unsetAllMarks().clearNodes().run();
     else if (e.altKey && e.code === "Slash") setSheet("commands");
@@ -421,6 +482,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
             {w.heading(l)}
           </option>
         ))}
+        <option value="caption">{w.caption}</option>
       </select>
       <select className="dc-select dc-face" aria-label={w.font} title={w.font} value={face} onChange={(e) => (editor.state.selection.empty && !text ? setSetup({ font: e.target.value }) : c().setFontFamily(e.target.value).run())}>
         {FACES.map((f) => (
@@ -550,8 +612,18 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   );
   const bars = !reading && !meta.trashed && (
     <div className="dc-bars">
-      {pictureAt(editor) ? <PictureBar editor={editor} onAsk={setAsk} onToast={onToast} onEditInk={(d) => setDraw({ start: d, edit: true })} /> : toolbar}
+      {pictureAt(editor) ? <PictureBar editor={editor} onAsk={setAsk} onToast={onToast} onEditInk={(d) => setDraw({ start: d, edit: true })} /> : objectAt(editor) ? <ObjectBar editor={editor} onAsk={setAsk} onToast={onToast} onEquation={(start) => setMath({ start, edit: true })} /> : toolbar}
       {tableBar}
+      {stepAt(editor) && (
+        <div className="w-tools dc-tablebar" role="toolbar" aria-label={w.timeline} onKeyDown={onRovingKey} {...keepFocus}>
+          <button type="button" className="w-tool w-tool-text" onClick={() => c().addStep().run()}>
+            {w.stepAdd}
+          </button>
+          <button type="button" className="w-tool w-tool-text" onClick={() => c().removeStep().run()}>
+            {w.stepRemove}
+          </button>
+        </div>
+      )}
     </div>
   );
   const panelBody = panel === "outline" ? <Outline editor={editor} onGo={() => phone && setPanel(null)} /> : panel === "comments" ? <Comments editor={editor} comments={comments} onSet={setComments} onGo={() => phone && setPanel(null)} onEdit={(x) => setAsk({ title: w.commentEdit, label: w.commentLabel, value: x.text, ok: w.save, run: (v) => setComments(side.current.comments.map((y) => (y.id === x.id ? { ...y, text: v } : y))) })} /> : null;
@@ -625,6 +697,11 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
           </button>
         ) : (
           <>
+            {full && (
+              <button type="button" className="icon-btn" onClick={() => setFull(false)} aria-label={w.fullScreenOff} title={w.fullScreenOff}>
+                <Minimize size={ICON.md} />
+              </button>
+            )}
             {!phone && (
               <button type="button" className="icon-btn" aria-pressed={panel === "comments"} onClick={() => setPanel(panel === "comments" ? null : "comments")} aria-label={w.commentsPanel} title={w.commentsPanel}>
                 <MessageSquareText size={ICON.md} />
@@ -669,6 +746,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
           }}
         >
           {paged && prefs.ruler && !focus && <Ruler setup={setup} zoom={prefs.zoom} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />}
+          {setup.styles && <style>{stylesCss(setup.styles, ".dc-sheet .rt")}</style>}
           <div className="dc-sheet" style={sheetStyle as React.CSSProperties}>
             {paged && setup.header && (
               <div className="dc-header" dir="auto">
@@ -725,7 +803,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       )}
 
       {open && menu && <MoreMenu items={open.items} at={menu} label={open.title} onClose={() => setMenu(null)} />}
-      <ExportSheet show={sheet === "save"} title={name} fallback={w.untitled} html={html} setup={setup} onClose={() => setSheet(null)} onToast={onToast} />
+      <ExportSheet show={sheet === "save"} title={name} fallback={w.untitled} html={html} setup={setup} comments={comments.filter((x) => !x.done)} onClose={() => setSheet(null)} onToast={onToast} />
       <SetupSheet show={sheet === "setup"} setup={setup} onSet={setSetup} onClose={() => setSheet(null)} />
       <VersionsSheet show={sheet === "versions"} load={() => store.body(meta.id).then((b) => b?.versions ?? [])} onClose={() => setSheet(null)} onPick={(v: { doc: Rich }) => (editor.commands.setContent(v.doc, { emitUpdate: true }), setSheet(null), onToast(w.versionBack))} />
       <CountSheet show={sheet === "count"} all={counts} part={editor.state.selection.empty ? "" : editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, " ")} pages={paged ? pages : 0} goal={goal} live={prefs.live} onGoal={(n) => (setGoalState(n), keepSide({ goal: n }))} onLive={(live) => setPrefs({ live })} onClose={() => setSheet(null)} />
@@ -767,8 +845,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       </WSheet>
       <WSheet show={sheet === "marks"} title={w.linkHeading} onClose={() => setSheet(null)}>
         <div className="dc-outline">
-          {heads.map((h) => (
+          {[...places.map((p) => ({ pos: p.pos, text: p.name, mark: true })), ...heads.map((h) => ({ pos: h.pos, text: h.text, mark: false }))].map((h) => (
             <button key={h.pos} type="button" dir="auto" onClick={() => (setSheet(null), editor.state.selection.empty ? c().insertContent({ type: "text", text: h.text, marks: [{ type: "link", attrs: { href: `#${encodeURIComponent(h.text)}` } }] }).run() : c().setLink({ href: `#${encodeURIComponent(h.text)}` }).run())}>
+              {h.mark && <BookmarkIcon size={ICON.sm} aria-label={w.bookmark} />}
               {h.text}
             </button>
           ))}
@@ -815,6 +894,21 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         />
       </Presence>
       <AskSheet ask={ask} onClose={() => setAsk(null)} />
+      <EquationSheet start={math?.start ?? null} onClose={() => setMath(null)} onDone={(src) => (math?.edit ? c().updateAttributes("equation", { src }).run() : c().insertEquation(src).run(), setMath(null))} />
+      <Presence show={signing} modal>
+        {signing && (
+          <Suspense fallback={null}>
+            <SignaturePad
+              kind="signature"
+              onCancel={() => setSigning(false)}
+              onUse={(s) => {
+                setSigning(false);
+                void blobUrl(new Blob([s.bytes as BlobPart], { type: "image/png" })).then((src) => c().insertContent([{ type: "image", attrs: { src, alt: w.signature, pct: 30 } }, { type: "paragraph" }]).run());
+              }}
+            />
+          </Suspense>
+        )}
+      </Presence>
       {draw && (
         <Suspense fallback={null}>
           <DrawSheet

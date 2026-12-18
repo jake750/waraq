@@ -3,6 +3,7 @@
 import { matchWords } from "../text/fold";
 import { countText, plainOf, type Rich } from "../write/engine";
 import { DEFAULT_SETUP, type PageSetup } from "../write/export";
+import { cleanStyles } from "../write/styles";
 import type { Version } from "../write/versions";
 
 export type DocMeta = {
@@ -48,6 +49,7 @@ export function cleanSetup(s: Partial<PageSetup> | undefined): PageSetup {
     color: /^#[0-9a-f]{6}$/i.test(s.color ?? "") ? s.color! : null,
     sizePt: s.sizePt! >= 6 && s.sizePt! <= 40 ? s.sizePt! : d.sizePt,
     lineHeight: s.lineHeight! >= 1 && s.lineHeight! <= 4 ? s.lineHeight! : d.lineHeight,
+    ...(s.styles ? { styles: cleanStyles(s.styles) } : {}),
   };
 }
 

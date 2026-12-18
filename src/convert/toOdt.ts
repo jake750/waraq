@@ -83,10 +83,16 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
     if (!size) return "";
     const name = `Pictures/img${pictures.length + 1}.${ext}`;
     pictures.push({ name, type: m[1], bytes });
-    // 96 px an inch, at most 16 cm wide (the text width of an A4 page).
-    const k = Math.min(1, 16 / ((size[0] / 96) * 2.54));
+    // 96 px an inch, at most 16 cm wide (the text width of an A4 page), or the share of it set in the editor.
+    const pct = Number(img.getAttribute("data-pct"));
+    const k = pct > 0 ? (16 * Math.min(100, pct)) / 100 / ((size[0] / 96) * 2.54) : Math.min(1, 16 / ((size[0] / 96) * 2.54));
     const [w, h] = [((size[0] / 96) * 2.54 * k).toFixed(2), ((size[1] / 96) * 2.54 * k).toFixed(2)];
     return `<draw:frame draw:name="img${pictures.length}" text:anchor-type="as-char" svg:width="${w}cm" svg:height="${h}cm"><draw:image xlink:href="${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`;
+  };
+  /** A footnote at its mark; LibreOffice numbers it and keeps it at the foot of its page. */
+  const note = (el: Element, n: string): string => {
+    const text = (el.ownerDocument.querySelector(`section[data-footnotes] > p[data-note="${n}"]`)?.textContent ?? "").replace(/^\d+\s*/, "");
+    return `<text:note text:id="ftn${n}" text:note-class="footnote"><text:note-citation>${n}</text:note-citation><text:note-body><text:p text:style-name="P${rtlText(text) ? "rtl" : "ltr"}">${esc(text)}</text:p></text:note-body></text:note>`;
   };
   const inline = (n: Node): string => {
     if (n.nodeType === 3) return esc((n.textContent ?? "").replace(/\s+/g, " "));
@@ -106,7 +112,10 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
         return `<text:span text:style-name="Tu">${kids()}</text:span>`;
       case "A": {
         const href = el.getAttribute("href") ?? "";
-        return /^(https?:|mailto:)/i.test(href) ? `<text:a xlink:type="simple" xlink:href="${esc(href)}">${kids()}</text:a>` : kids();
+        const fn = el.getAttribute("data-fn");
+        if (fn) return note(el, fn);
+        if (el.id && !el.textContent) return `<text:bookmark text:name="${esc(el.id)}"/>`;
+        return /^(https?:|mailto:|#[a-z]\w*$)/i.test(href) ? `<text:a xlink:type="simple" xlink:href="${esc(href)}">${kids()}</text:a>` : kids();
       }
       case "IMG":
         return picture(el);
@@ -119,15 +128,29 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
   const para = (el: Element | null, content: string, text: string, tag = "p", level = 0) => {
     const d = dirOf(el, text);
     const s = el ? styleOf(el) : {};
+    if (el?.id) content = `<text:bookmark text:name="${esc(el.id)}"/>${content}`;
+    // What the line's own style says of its words.
+    const face = s["font-family"]?.split(",")[0].replace(/["']/g, "").trim();
+    const [color, size] = [cssColor(s.color), cssPt(s["font-size"]) ?? ({ title: 26, subtitle: 15, caption: 10 } as Record<string, number>)[el?.getAttribute("data-role") ?? ""] ?? null];
+    const letters = [
+      color ? `fo:color="${color}"` : "",
+      size ? `fo:font-size="${size}pt" style:font-size-complex="${size}pt"` : "",
+      face ? `fo:font-family="${esc(face)}" style:font-family-complex="${esc(face)}"` : "",
+      s["font-weight"] ? `fo:font-weight="${s["font-weight"] === "400" ? "normal" : "bold"}" style:font-weight-complex="${s["font-weight"] === "400" ? "normal" : "bold"}"` : "",
+      s["font-style"] ? `fo:font-style="${s["font-style"] === "italic" ? "italic" : "normal"}" style:font-style-complex="${s["font-style"] === "italic" ? "italic" : "normal"}"` : "",
+    ].filter(Boolean);
+    const [top, bottom] = [cssPt(s["margin-top"]), cssPt(s["margin-bottom"])];
     const side = s["text-align"];
     const indent = Number(el?.getAttribute("data-indent")) || 0;
     const props = [
       side && ["left", "right", "center", "justify"].includes(side) ? `fo:text-align="${side}"` : "",
       parseFloat(s["line-height"] ?? "") > 0 ? `fo:line-height="${Math.round(parseFloat(s["line-height"]) * 100)}%"` : "",
       indent ? `fo:margin-${d === "rtl" ? "right" : "left"}="${indent * 0.85}cm"` : "",
+      top !== null ? `fo:margin-top="${top}pt"` : "",
+      bottom !== null ? `fo:margin-bottom="${bottom}pt"` : "",
     ].filter(Boolean);
-    if (props.length) {
-      const own = styleFor("paragraph", tag === "h" ? `Heading_20_${level}` : "Standard", `<style:paragraph-properties style:writing-mode="${d === "rtl" ? "rl-tb" : "lr-tb"}" ${props.join(" ")}/>`);
+    if (props.length || letters.length) {
+      const own = styleFor("paragraph", tag === "h" ? `Heading_20_${level}` : "Standard", `<style:paragraph-properties style:writing-mode="${d === "rtl" ? "rl-tb" : "lr-tb"}" ${props.join(" ")}/>${letters.length ? `<style:text-properties ${letters.join(" ")}/>` : ""}`);
       return tag === "h" ? `<text:h text:style-name="${own}" text:outline-level="${level}">${content}</text:h>` : `<text:p text:style-name="${own}">${content}</text:p>`;
     }
     return tag === "h"
@@ -159,6 +182,7 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
     if (/^H[1-6]$/.test(tag)) return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text, "h", Math.min(3, Number(tag[1])));
     if (tag === "P") return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text);
     if (tag === "PRE") return para(el, (el.textContent ?? "").split("\n").map(esc).join("<text:line-break/>"), text);
+    if (el.hasAttribute("data-footnotes")) return "";
     if (el.hasAttribute("data-page-break")) return `<text:p text:style-name="${styleFor("paragraph", "Standard", '<style:paragraph-properties fo:break-after="page"/>')}"/>`;
     if (tag === "HR") return '<text:p text:style-name="Pltr"/>';
     if (tag === "UL" || tag === "OL")

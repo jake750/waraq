@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
   Archive, ArrowDownUp, Bell, Camera, CheckCheck, ChevronUp, CopyPlus, DatabaseBackup, EllipsisVertical, EyeOff, FileInput, Folder as FolderIcon, FolderPlus, Image as ImageIcon, KeyRound, LayoutGrid, LayoutTemplate,
-  ListChecks, Lock, Mic, PenLine, Pin, Plus, Rows3, ScanLine, Search, StickyNote, Trash2, Undo2, X, Palette, Type, ArrowRight, Download,
+  ListChecks, Lock, Mic, PenLine, Pin, Plus, Rows3, ScanLine, Search, StickyNote, Trash2, Undo2, X, Palette, Type, ArrowRight, Download, Paperclip,
 } from "lucide-react";
 import { saveOutput } from "../convert/native";
 import { useLang, useT } from "../i18n";
@@ -370,6 +370,7 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
               </span>
             )}
             {n.audio && <Mic size={13} aria-label={w.hasAudio} />}
+            {n.files && <Paperclip size={13} aria-label={w.hasFile} />}
             {n.remind && (
               <span data-missed={missed ? "" : undefined}>
                 <Bell size={13} aria-label={missed ? w.reminderMissed : w.reminder} />

@@ -87,7 +87,10 @@ export const Pages = Extension.create<{ onPages(p: PageInfo): void }, { setup: P
               blocks.push({ h: el.getBoundingClientRect().height / k, mt: parseFloat(s.marginTop) || 0, mb: parseFloat(s.marginBottom) || 0, breaks: node.type.name === "pageBreak" });
             });
             if (!blocks.length || !view.dom.offsetWidth) return;
-            const { gaps, pages, rest } = paginate(blocks, box.text);
+            const { gaps, pages, rest: free } = paginate(blocks, box.text);
+            // The footnotes are listed under the last line, inside the room left on that page.
+            const notes = view.dom.querySelector<HTMLElement>(":scope > .rt-notes");
+            const rest = Math.max(0, free - (notes ? notes.offsetHeight + parseFloat(getComputedStyle(notes).marginTop) : 0));
             const key = JSON.stringify([gaps.map((g) => [at[g.before], Math.round(g.rest), g.page]), setup]);
             view.dom.style.setProperty("--last", `${Math.round(rest)}px`);
             options.onPages({ pages });

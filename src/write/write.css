@@ -91,12 +91,66 @@
   border: 0;
   border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent);
 }
+.rt p[data-role="caption"] {
+  font-size: 10pt;
+  color: var(--page-ink-2);
+}
 .rt img {
   display: block;
   max-inline-size: 100%;
   block-size: auto;
   margin-block: 0.4em;
   border-radius: var(--r-2xs);
+}
+/* A picture while writing: its width and place are on the frame, its corners drag. */
+.rt-pic {
+  position: relative;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin: 0.4em 0;
+}
+.rt-pic[data-place="center"] {
+  margin-inline: auto;
+}
+.rt-pic[data-place="end"] {
+  margin-inline: auto 0;
+}
+.rt .rt-pic img {
+  inline-size: 100%;
+  margin: 0;
+}
+.rt-size {
+  position: absolute;
+  inset-block-end: -14px;
+  display: none;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.rt-size::before {
+  content: "";
+  inline-size: 14px;
+  block-size: 14px;
+  border: 2px solid var(--on-accent);
+  border-radius: 50%;
+  background: var(--page-accent);
+  box-shadow: var(--page-shadow);
+}
+.rt-size[data-side="start"] {
+  inset-inline-start: -14px;
+}
+.rt-size[data-side="end"] {
+  inset-inline-end: -14px;
+}
+/* The edge the picture rests on does not move. */
+.rt[contenteditable="true"] .rt-pic.ProseMirror-selectednode > .rt-size {
+  display: grid;
+}
+.rt[contenteditable="true"] .rt-pic[data-place="start"] > .rt-size[data-side="start"],
+.rt[contenteditable="true"] .rt-pic[data-place="end"] > .rt-size[data-side="end"] {
+  display: none;
 }
 .rt .ProseMirror-selectednode {
   outline: 2px solid var(--page-accent);
@@ -238,6 +292,107 @@
   flex: 2 1 14rem;
   min-inline-size: 0;
   block-size: 40px;
+}
+.rt-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin: 0 0 0.6em;
+  padding: var(--sp-2-5) var(--sp-3);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: var(--fs-base-sm);
+  cursor: pointer;
+}
+.rt-file b {
+  min-inline-size: 2.6rem;
+  padding: var(--sp-1) var(--sp-1-5);
+  border-radius: var(--r-xs);
+  background: var(--page-accent);
+  color: var(--on-accent);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.rt-file b:empty {
+  display: none;
+}
+.rt-file span {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rt-file small {
+  opacity: 0.7;
+}
+/* Footnotes number themselves, here and in the list under the text. */
+.rt {
+  counter-reset: rt-fn;
+}
+.rt-fn {
+  counter-increment: rt-fn;
+  padding-inline: 0.15em;
+  color: var(--rt-link, var(--page-accent));
+  cursor: pointer;
+}
+.rt-fn::before {
+  content: counter(rt-fn);
+}
+.rt-notes {
+  margin-top: 1.6em;
+  padding-top: 0.5em;
+  border-top: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  font-size: 0.8em;
+}
+.rt .rt-notes {
+  padding-inline-start: 0;
+  list-style-position: inside;
+}
+.rt-notes li {
+  cursor: pointer;
+}
+.rt-math {
+  display: inline-block;
+  max-inline-size: 100%;
+  padding-inline: 0.15em;
+  overflow: auto hidden;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.rt-bookmark::before {
+  content: "⚑";
+  color: var(--rt-link, var(--page-accent));
+  font-size: 0.8em;
+  cursor: pointer;
+}
+.rt-status {
+  cursor: pointer;
+}
+.rt div[data-timeline] {
+  margin: 0 0 0.6em;
+}
+.rt div[data-step] {
+  position: relative;
+  margin-inline-start: 0.5em;
+  padding: 0 1.2em 0.7em;
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.rt div[data-step]::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.5em;
+  inset-inline-start: calc(-0.4em - 1px);
+  inline-size: 0.8em;
+  block-size: 0.8em;
+  border-radius: 50%;
+  background: var(--rt-link, var(--page-accent));
+}
+.rt div[data-step] > p {
+  margin: 0 0 0.15em;
+}
+.rt div[data-step] > p:first-child {
+  font-weight: 700;
 }
 .rt-toc {
   display: grid;
@@ -852,4 +1007,48 @@
 }
 :root[data-writing="focus"] .sidebar {
   display: none;
+}
+
+/* ---------- Selected parts, and the equation sheet ---------- */
+.w-objname {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: var(--sp-2);
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-status-dot {
+  display: inline-block;
+  inline-size: 0.8em;
+  block-size: 0.8em;
+  margin-inline-end: var(--sp-1);
+  border: var(--hairline);
+  border-radius: 50%;
+}
+.w-mathview {
+  display: grid;
+  place-items: center;
+  min-block-size: 5.5rem;
+  padding: var(--sp-3);
+  overflow: auto;
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xl);
+}
+.w-mathsrc {
+  resize: vertical;
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+}
+.w-mathkeys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.w-mathkeys .btn {
+  min-inline-size: 2.5rem;
 }

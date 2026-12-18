@@ -914,20 +914,6 @@ canvas.sepia-fallback {
   color: var(--text);
 }
 
-.check {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
-
-.check input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
-
 .search-status {
   display: flex;
   align-items: center;
@@ -995,9 +981,6 @@ canvas.sepia-fallback {
 }
 
 /* Full screen: only the pages; a small exit button floats in the corner. */
-:root[data-fullscreen] .sidebar,
-:root[data-fullscreen] .tabbar,
-:root[data-fullscreen] .scrim,
 .reader.full .reader-bar,
 .reader.full .reader-panel {
   display: none;

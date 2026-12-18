@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Editor } from "@tiptap/react";
-import { AlignCenter, AlignLeft, AlignRight, ChevronDown, ChevronUp, Download, ExternalLink, FileText, FolderOpen, Image as ImageIcon, MessageSquareText, Pencil, ScanText, Share2, Trash2, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Captions, ChevronDown, ChevronUp, Download, ExternalLink, FileText, FolderOpen, Image as ImageIcon, MessageSquareText, Pencil, ScanText, Share2, Trash2, X } from "lucide-react";
 import { saveOutput, openOutput, revealOutput, shareOutput } from "../convert/native";
 import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
@@ -12,12 +12,13 @@ import { isAndroid } from "../platform";
 import { loadSaveFolder } from "../prefs";
 import { ICON } from "../shell/icons";
 import { openLink } from "../reader/links";
+import { reducedMotion } from "../ui/motion";
 import { findState, replaceAll, replaceOne, setFind, showHit, stepFind } from "./find";
 import { dataUrlBytes, extOf } from "./media";
 import { readInk, type Drawing } from "./ink";
 import { useW } from "./strings";
 import WSheet, { type Ask } from "./WSheet";
-import { OUT_FMTS, OUT_MIME, type OutFmt, type PageSetup } from "./export";
+import { OUT_FMTS, OUT_MIME, type OutComment, type OutFmt, type PageSetup } from "./export";
 
 /** Keeps the cursor (and the phone's keyboard) where it is when a toolbar button is pressed. */
 export const keepFocus = { onPointerDown: (e: React.PointerEvent) => e.pointerType === "mouse" && e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault() };
@@ -92,6 +93,12 @@ export function FindBar({ editor, start = "", replace: withReplace, onClose, onT
   );
 }
 
+/** Changes the selected part and keeps it selected, so its bar stays for the next change. */
+export const setPart = (editor: Editor, type: string, attrs: Record<string, unknown>): boolean => {
+  const at = editor.state.selection.from;
+  return editor.chain().updateAttributes(type, attrs).setNodeSelection(at).run();
+};
+
 /** The picture that is selected, if one is. */
 export const pictureAt = (editor: Editor): Record<string, unknown> | null => (editor.isActive("image") ? editor.getAttributes("image") : null);
 
@@ -121,9 +128,9 @@ export async function pictureText(src: string): Promise<string> {
 }
 
 /** Saves a picture or recording kept in the text as a file of its own. */
-export async function saveMedia(src: string, name: string): Promise<Saved | null> {
+export async function saveMedia(src: string, name: string, ext?: string): Promise<Saved | null> {
   const d = dataUrlBytes(src);
-  return d && saveOutput(d.bytes, `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "file"}.${extOf(d.mime)}`, loadSaveFolder() ?? "", d.mime);
+  return d && saveOutput(d.bytes, `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "file"}.${ext ?? extOf(d.mime)}`, loadSaveFolder() ?? "", d.mime);
 }
 
 export function PictureBar({ editor, onAsk, onEditInk, onToast }: { editor: Editor; onAsk(a: Ask): void; onEditInk(d: Drawing): void; onToast: Toast }) {
@@ -132,9 +139,18 @@ export function PictureBar({ editor, onAsk, onEditInk, onToast }: { editor: Edit
   const [busy, setBusy] = useState(false);
   const a = pictureAt(editor);
   if (!a) return null;
-  const set = (attrs: Record<string, unknown>) => editor.chain().updateAttributes("image", attrs).run();
+  const set = (attrs: Record<string, unknown>) => setPart(editor, "image", attrs);
   const ink = readInk(a.ink as string | null);
   const src = String(a.src);
+  // The line under the picture: the one it has, or a new one.
+  const caption = () => {
+    const at = editor.state.selection.to;
+    const next = editor.state.doc.nodeAt(at);
+    if (next?.attrs.role === "caption") return void editor.chain().focus().setTextSelection({ from: at + 1, to: at + next.nodeSize - 1 }).run();
+    const text = w.captionText;
+    const attrs = { role: "caption", textAlign: (a.pct ?? 100) === 100 || a.place === "center" ? "center" : null };
+    editor.chain().insertContentAt(at, { type: "paragraph", attrs, content: [{ type: "text", text }] }).setTextSelection({ from: at + 1, to: at + 1 + text.length }).focus().run();
+  };
   return (
     <div className="w-tools w-pic" role="toolbar" aria-label={w.picture} {...keepFocus}>
       {[25, 50, 75, 100].map((p) => (
@@ -160,6 +176,9 @@ export function PictureBar({ editor, onAsk, onEditInk, onToast }: { editor: Edit
           <Pencil size={ICON.md} />
         </button>
       )}
+      <button type="button" className="w-tool" onClick={caption} aria-label={w.captionAdd} title={w.captionAdd}>
+        <Captions size={ICON.md} />
+      </button>
       <button
         type="button"
         className="w-tool"
@@ -217,7 +236,7 @@ export function AudioBar({ editor, onAsk, onToast }: { editor: Editor; onAsk(a: 
   const save = () => saveMedia(String(a.src), name).then((s) => s && onToast(w.savedTo(s.label ?? s.name)), () => onToast(t.saveFailed, undefined, "error"));
   return (
     <div className="w-tools w-pic" role="toolbar" aria-label={w.voice} {...keepFocus}>
-      <button type="button" className="w-tool" onClick={() => onAsk({ title: w.recName, label: w.name, value: name, ok: w.save, run: (v) => editor.chain().updateAttributes("audio", { name: v }).run() })} aria-label={w.recName} title={w.recName}>
+      <button type="button" className="w-tool" onClick={() => onAsk({ title: w.recName, label: w.name, value: name, ok: w.save, run: (v) => setPart(editor, "audio", { name: v }) })} aria-label={w.recName} title={w.recName}>
         <Pencil size={ICON.md} />
       </button>
       <button type="button" className="w-tool" onClick={() => void save()} aria-label={w.saveAsFile} title={w.saveAsFile}>
@@ -262,8 +281,8 @@ export function LinkBar({ editor, onAsk }: { editor: Editor; onAsk(a: Ask): void
         onClick={() => {
           const id = href.startsWith("#") ? decodeURIComponent(href.slice(1)) : null;
           if (id === null) return void openLink(href).catch(() => {});
-          const head = [...editor.view.dom.querySelectorAll("h1,h2,h3,h4,h5,h6")].find((h) => h.textContent?.trim() === id);
-          head?.scrollIntoView({ block: "start", behavior: "smooth" });
+          const head = [...editor.view.dom.querySelectorAll("[data-bookmark]")].find((b) => b.getAttribute("data-bookmark") === id) ?? [...editor.view.dom.querySelectorAll("h1,h2,h3,h4,h5,h6")].find((h) => h.textContent?.trim() === id);
+          head?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
         }}
         aria-label={w.linkOpen}
         title={w.linkOpen}
@@ -277,14 +296,14 @@ export function LinkBar({ editor, onAsk }: { editor: Editor; onAsk(a: Ask): void
   );
 }
 
-const FMT_ICON = (f: OutFmt) => (f === "png" ? ImageIcon : FileText);
+const FMT_ICON = (f: OutFmt) => (f === "png" || f === "pages" ? ImageIcon : FileText);
 
 /** Saving as a file: choose a format, then open, share or find the result. */
-export function ExportSheet({ show, title, fallback, html, setup, onClose, onToast }: { show: boolean; title: string; fallback: string; html(): string | Promise<string>; setup: PageSetup; onClose(): void; onToast: Toast }) {
+export function ExportSheet({ show, title, fallback, html, setup, comments, onClose, onToast }: { show: boolean; title: string; fallback: string; html(): string | Promise<string>; setup: PageSetup; comments?: OutComment[]; onClose(): void; onToast: Toast }) {
   const t = useT();
   const w = useW();
   const [busy, setBusy] = useState<OutFmt | null>(null);
-  const [done, setDone] = useState<{ saved: Saved; fmt: OutFmt } | null>(null);
+  const [done, setDone] = useState<{ saved: Saved & { count?: number }; fmt: OutFmt } | null>(null);
   useEffect(() => {
     if (show) setDone(null);
   }, [show]);
@@ -293,7 +312,7 @@ export function ExportSheet({ show, title, fallback, html, setup, onClose, onToa
     setDone(null);
     try {
       const { exportFile } = await import("./saveOut");
-      setDone({ fmt, saved: await exportFile(fmt, title, fallback, await html(), setup, loadSaveFolder() ?? "") });
+      setDone({ fmt, saved: await exportFile(fmt, title, fallback, await html(), setup, loadSaveFolder() ?? "", comments) });
     } catch (e) {
       onToast(t.convertErrors[asConvertError(e).code], undefined, "error");
     } finally {
@@ -317,7 +336,7 @@ export function ExportSheet({ show, title, fallback, html, setup, onClose, onToa
       </div>
       {done && (
         <div className="w-saved" role="status">
-          <span dir="auto">{w.savedTo(done.saved.label ?? done.saved.name)}</span>
+          <span dir="auto">{(done.saved.count ?? 1) > 1 ? w.savedPages(done.saved.count!) : w.savedTo(done.saved.label ?? done.saved.name)}</span>
           <div className="w-actions">
             <button type="button" className="btn btn-sm" onClick={() => openOutput(done.saved, OUT_MIME[done.fmt]).catch(failed)}>
               <ExternalLink size={ICON.sm} />
@@ -337,7 +356,10 @@ export function ExportSheet({ show, title, fallback, html, setup, onClose, onToa
           </div>
         </div>
       )}
-      <p className="settings-hint">{w.saveHint}</p>
+      <p className="settings-hint">
+        {w.saveHint}
+        {!!comments?.length && ` ${w.commentsIn}`}
+      </p>
     </WSheet>
   );
 }

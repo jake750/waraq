@@ -7,6 +7,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { letterDir } from "../text/side";
+import { pictureView } from "./blocks";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -60,9 +61,11 @@ export const BlockLook = Extension.create({
             parseHTML: (el) => el.hasAttribute("data-boxed"),
             renderHTML: (a) => (a.boxed ? { "data-boxed": "", style: "border: 1px solid #999999; padding: 0.4em 0.7em" } : {}),
           },
-          /** "title" / "subtitle": the document's own title lines, above Heading 1. */
+          /** "title" / "subtitle": the document's own title lines, above Heading 1. "caption": the line under a picture. */
           role: {
             default: null,
+            // The line after a title or a caption is normal text.
+            keepOnSplit: false,
             parseHTML: (el) => el.getAttribute("data-role"),
             renderHTML: (a) => (a.role ? { "data-role": a.role } : {}),
           },
@@ -195,6 +198,7 @@ export const Picture = Image.extend({
       ink: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-ink"), renderHTML: (a: Record<string, unknown>) => (a.ink ? { "data-ink": a.ink } : {}) },
     };
   },
+  addNodeView: () => pictureView,
 });
 
 export type Heading = { level: number; text: string; pos: number };
@@ -322,11 +326,47 @@ export function lineSides(doc: PMNode, ui: "rtl" | "ltr"): { from: number; to: n
       else out.push({ from: pos, to: pos + n.nodeSize, dir: last });
       return false;
     }
-    if (!set && /list|item|^(table|toc)$/i.test(n.type.name)) out.push({ from: pos, to: pos + n.nodeSize, dir: letterDir(n.textContent) ?? last });
+    if (!set && /list|item|^(table|toc|timeline|timelineStep)$/i.test(n.type.name)) out.push({ from: pos, to: pos + n.nodeSize, dir: letterDir(n.textContent) ?? last });
     return true;
   });
   return out;
 }
+
+const FRENCH = /\b(le|la|les|des|une|est|dans|pour|avec|qui|sur|et|du)\b/gi;
+/** The language a line is written in, told from its letters (null: no letters). */
+export function lineLang(text: string): "ar" | "fr" | "en" | null {
+  const ar = text.match(/[\u0620-\u064a]/g)?.length ?? 0;
+  const latin = text.match(/[a-z\u00c0-\u017f]/gi)?.length ?? 0;
+  if (!ar && !latin) return null;
+  if (ar >= latin) return "ar";
+  return /[àâçèêëîïôœùû]/i.test(text) || (text.match(FRENCH)?.length ?? 0) > 1 ? "fr" : "en";
+}
+
+/** Says which language each line is in, so the system's spelling check (and a screen reader) uses the right one. */
+export const LineLangs = Extension.create({
+  name: "lineLangs",
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DecorationSet>("lineLangs");
+    const make = (doc: PMNode) => {
+      const out: Decoration[] = [];
+      doc.descendants((n, pos) => {
+        if (!n.isTextblock) return;
+        const lang = n.type.spec.code ? null : lineLang(n.textContent);
+        if (n.type.spec.code) out.push(Decoration.node(pos, pos + n.nodeSize, { spellcheck: "false" }));
+        else if (lang) out.push(Decoration.node(pos, pos + n.nodeSize, { lang }));
+        return false;
+      });
+      return DecorationSet.create(doc, out);
+    };
+    return [
+      new Plugin<DecorationSet>({
+        key,
+        state: { init: (_, s) => make(s.doc), apply: (tr, old) => (tr.docChanged ? make(tr.doc) : old) },
+        props: { decorations: (s) => key.getState(s) },
+      }),
+    ];
+  },
+});
 
 export const LineSides = Extension.create({
   name: "lineSides",

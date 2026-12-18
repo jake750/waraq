@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   AlignCenter, AlignLeft, AlignRight, Bold, CaseSensitive, Code, Eraser, Heading1, Heading2, Heading3, ImagePlus, IndentDecrease, IndentIncrease, Italic, Link2, List, ListChecks, ListOrdered, Mic,
-  Minus, PenLine, Pilcrow, PilcrowLeft, PilcrowRight, Plus, Quote, Redo2, SquareCode, Strikethrough, Table, Underline, Undo2, X, type LucideIcon,
+  Minus, Paperclip, PenLine, Pilcrow, PilcrowLeft, PilcrowRight, Plus, Quote, Redo2, SquareCode, Strikethrough, Table, Underline, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { useT } from "../i18n";
 import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
@@ -15,7 +15,7 @@ import type { Ask } from "../write/WSheet";
 export const TEXT_COLORS = ["#d93025", "#c26401", "#188038", "#1a73e8", "#9334e6", "#5f6368"];
 export const MARK_COLORS = ["#fff2a8", "#ffd6d1", "#cdeecf", "#cfe3ff", "#e6d5fb"];
 
-export type InsertActions = { picture(): void; camera(): void; scan(): void; draw(): void; voice(): void };
+export type InsertActions = { picture(): void; camera(): void; scan(): void; draw(): void; voice(): void; file(): void };
 
 /** The bar above the keyboard: to-dos, the "Aa" panel, pictures, drawing, voice. */
 export default function NoteTools({ editor, insert, onAsk, locale }: { editor: Editor; insert: InsertActions; onAsk(a: Ask): void; locale: string }) {
@@ -41,6 +41,7 @@ export default function NoteTools({ editor, insert, onAsk, locale }: { editor: E
   const items: MoreItem[] = [
     { label: w.camera, icon: ImagePlus, run: insert.camera, group: 0 },
     { label: w.scanPaper, icon: SquareCode, run: insert.scan, group: 0 },
+    { label: w.attach, icon: Paperclip, run: insert.file, group: 0 },
     { label: w.link, icon: Link2, run: () => onAsk(linkAsk(editor, w)), group: 1 },
     { label: w.table, icon: Table, run: () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), group: 1 },
     { label: w.dateTime, icon: Plus, run: stamp, group: 1 },

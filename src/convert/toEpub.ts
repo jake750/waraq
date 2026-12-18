@@ -25,7 +25,9 @@ export function xhtmlBody(html: string): { xhtml: string; images: { name: string
   }
   const heads: { id: string; text: string; level: number }[] = [];
   for (const h of Array.from(doc.querySelectorAll("h1, h2, h3"))) {
-    const id = `h${heads.length + 1}`;
+    // One that links in the text point at stays.
+    let id = h.getAttribute("id") || `h${heads.length + 1}`;
+    while (doc.getElementById(id) && doc.getElementById(id) !== h) id += "x";
     h.setAttribute("id", id);
     heads.push({ id, text: (h.textContent ?? "").trim(), level: Number(h.tagName[1]) });
   }
@@ -82,7 +84,7 @@ export async function htmlToEpub(title: string, body: string, now = new Date()):
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="book" href="book.xhtml" media-type="application/xhtml+xml"/>
+    <item id="book" href="book.xhtml" media-type="application/xhtml+xml"${/<math[\s>]/.test(xhtml) ? ' properties="mathml"' : ""}/>
     <item id="css" href="book.css" media-type="text/css"/>
 ${images.map((im, i) => `    <item id="img${i + 1}" href="${im.name}" media-type="${im.type}"/>`).join("\n")}
   </manifest>

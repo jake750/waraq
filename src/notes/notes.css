@@ -309,6 +309,14 @@
   padding: var(--sp-1) var(--sp-5) var(--sp-18);
   cursor: auto;
 }
+.nt-page[data-width="narrow"] {
+  max-inline-size: 34rem;
+  padding-inline: max(var(--sp-5), 8%);
+}
+.nt-page[data-width="wide"] {
+  max-inline-size: 78rem;
+  padding-inline: var(--sp-3);
+}
 .nt-page[data-size="0"] {
   --nt-size: 0.9375rem;
 }

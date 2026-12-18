@@ -6,9 +6,12 @@ import { letterDir } from "../text/side";
 import type { PageOpts } from "../convert/fromHtml";
 import type { DocxSetup } from "../convert/toDocx";
 import { safeLink, sanitizeFragment } from "../convert/sanitize";
+import { mathLine, toMathML } from "./math";
+import { bakeStyles, type Styles } from "./styles";
 
-export type OutFmt = "pdf" | "docx" | "odt" | "txt" | "md" | "html" | "epub" | "png";
-export const OUT_FMTS: OutFmt[] = ["pdf", "docx", "odt", "txt", "md", "html", "epub", "png"];
+/** "png": one long picture; "pages": a picture of each page. */
+export type OutFmt = "pdf" | "docx" | "odt" | "txt" | "md" | "html" | "epub" | "png" | "pages";
+export const OUT_FMTS: OutFmt[] = ["pdf", "docx", "odt", "txt", "md", "html", "epub", "png", "pages"];
 export const OUT_MIME: Record<OutFmt, string> = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -18,7 +21,10 @@ export const OUT_MIME: Record<OutFmt, string> = {
   html: "text/html",
   epub: "application/epub+zip",
   png: "image/png",
+  pages: "image/png",
 };
+/** A comment written beside the text, for the Word file. */
+export type OutComment = { id: string; text: string; at: number };
 
 export type PageSetup = {
   size: PageOpts["size"];
@@ -36,6 +42,8 @@ export type PageSetup = {
   font: string;
   sizePt: number;
   lineHeight: number;
+  /** The document's own looks for its styles. */
+  styles?: Styles;
 };
 export const DEFAULT_SETUP: PageSetup = {
   size: "A4",
@@ -53,8 +61,18 @@ export const DEFAULT_SETUP: PageSetup = {
   lineHeight: 1.6,
 };
 
+/** Formats drawn by a browser engine: the rest get timelines and equations in plainer parts. */
+const DRAWN = new Set<OutFmt>(["pdf", "png", "pages", "html"]);
+const idOf = (href: string) => {
+  try {
+    return decodeURIComponent(href.slice(1));
+  } catch {
+    return href.slice(1);
+  }
+};
+
 /** The editor's HTML as plain elements any writer (or browser) understands. */
-export function exportBody(html: string): string {
+export function exportBody(html: string, fmt: OutFmt = "html", styles?: Styles): string {
   const root = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, "text/html").body;
   const doc = root.ownerDocument;
   // To-dos: a box and the words, one paragraph each, nested ones further in.
@@ -85,7 +103,8 @@ export function exportBody(html: string): string {
     if (ul.parentElement?.closest('ul[data-type="taskList"]') || !ul.isConnected) continue;
     ul.replaceWith(...tasks(ul, 0));
   }
-  for (const a of root.querySelectorAll("div[data-audio]")) {
+  if (styles) bakeStyles(root, styles);
+  for (const a of root.querySelectorAll("div[data-audio],div[data-file]")) {
     const p = doc.createElement("p");
     p.textContent = `[${a.textContent}]`;
     a.replaceWith(p);
@@ -108,11 +127,71 @@ export function exportBody(html: string): string {
     });
     toc.replaceWith(title, ...rows);
   }
-  root.querySelectorAll("span[data-comment]").forEach((s) => s.replaceWith(...s.childNodes));
+  // Bookmarks, and the links inside the document that point at them or at a heading.
+  const places = new Map<string, string>();
+  root.querySelectorAll("span[data-bookmark]").forEach((s, i) => {
+    const a = Object.assign(doc.createElement("a"), { id: `bm${i + 1}` });
+    const name = s.getAttribute("data-bookmark") ?? "";
+    if (!places.has(name)) places.set(name, a.id);
+    s.replaceWith(a);
+  });
+  const heads = [...root.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  for (const a of root.querySelectorAll('a[href^="#"]')) {
+    const to = idOf(a.getAttribute("href")!);
+    const h = heads.find((x) => x.id === to || x.textContent?.trim() === to);
+    if (h && !places.has(to)) h.id ||= `h${heads.indexOf(h) + 1}`;
+    const id = places.get(to) ?? h?.id;
+    if (id) a.setAttribute("href", `#${id}`);
+  }
+  // Footnotes: a small number in the line, and the notes under a line at the end.
+  const notes = [...root.querySelectorAll("sup[data-footnote]")];
+  if (notes.length) {
+    const end = doc.createElement("section");
+    end.setAttribute("data-footnotes", "");
+    if (fmt !== "md" && fmt !== "txt") end.append(doc.createElement("hr"));
+    notes.forEach((s, i) => {
+      const n = String(i + 1);
+      const a = Object.assign(doc.createElement("a"), { id: `fr${n}` });
+      a.setAttribute("href", `#fn${n}`);
+      a.setAttribute("data-fn", n);
+      a.append(Object.assign(doc.createElement("sup"), { textContent: n }));
+      const p = Object.assign(doc.createElement("p"), { id: `fn${n}` });
+      p.setAttribute("data-note", n);
+      p.setAttribute("style", "font-size: 9pt; margin-bottom: 3pt");
+      p.append(Object.assign(doc.createElement("sup"), { textContent: n }), ` ${s.getAttribute("data-footnote")}`);
+      s.replaceWith(a);
+      end.append(p);
+    });
+    root.append(end);
+  }
+  // Equations. Word gets its own (toDocx.ts reads data-math); text formats get plain characters.
+  for (const s of root.querySelectorAll("span[data-math]")) {
+    const src = s.getAttribute("data-math") ?? "";
+    if (DRAWN.has(fmt) || fmt === "epub") s.innerHTML = toMathML(src);
+    // Kept in one left-to-right piece inside an Arabic line.
+    else s.textContent = `\u2066${mathLine(src)}\u2069`;
+    if (fmt !== "docx") s.removeAttribute("data-math");
+  }
+  if (!DRAWN.has(fmt))
+    for (const line of root.querySelectorAll("div[data-timeline]")) {
+      const out = [...line.children].flatMap((step) =>
+        [...step.children].map((p, i) => {
+          if (i) p.setAttribute("data-indent", "1");
+          else {
+            const b = doc.createElement("strong");
+            b.append("● ", ...p.childNodes);
+            p.append(b);
+          }
+          return p;
+        }),
+      );
+      line.replaceWith(...out);
+    }
+  if (fmt !== "docx") root.querySelectorAll("span[data-comment]").forEach((s) => s.replaceWith(...s.childNodes));
   root.querySelectorAll("img[data-ink]").forEach((i) => i.removeAttribute("data-ink"));
   root.querySelectorAll("a[href]").forEach((a) => safeLink(a.getAttribute("href")!) || a.removeAttribute("href"));
   // `dir="auto"` does not look into blocks that have their own, so lists and tables say it outright.
-  root.querySelectorAll("ul,ol,table").forEach((e) => {
+  root.querySelectorAll("ul,ol,table,div[data-timeline],div[data-step]").forEach((e) => {
     const d = letterDir(e.textContent ?? "");
     if (d && !/^(rtl|ltr)$/.test(e.getAttribute("dir") ?? "")) e.setAttribute("dir", d);
   });
@@ -136,6 +215,11 @@ h4 { font-size: 12pt; margin: 12pt 0 4pt; } h5, h6 { font-size: 11pt; margin: 12
 p { margin: 0 0 8pt; }
 p[data-role="title"] { font-size: 26pt; line-height: 1.3; margin-bottom: 4pt; }
 p[data-role="subtitle"] { font-size: 15pt; color: #5f6368; margin-bottom: 14pt; }
+p[data-role="caption"] { font-size: 10pt; color: #5f6368; }
+section[data-footnotes] { margin-top: 16pt; } section[data-footnotes] hr { width: 30%; margin: 0 0 6pt; margin-inline-end: 70%; } a[data-fn] { text-decoration: none; }
+div[data-timeline] { margin: 0 0 8pt; } div[data-step] { position: relative; margin-inline-start: 5pt; padding: 0 14pt 6pt; border-inline-start: 2px solid #c3cbe0; break-inside: avoid; }
+div[data-step]::before { content: ""; position: absolute; inset-block-start: 6pt; inset-inline-start: -6px; width: 10px; height: 10px; border-radius: 50%; background: #3c56c4; }
+div[data-step] > p:first-child { font-weight: 700; margin-bottom: 1pt; } div[data-step] > p:last-child { margin-bottom: 0; }
 ul, ol { margin: 0 0 8pt; padding-inline-start: 2em; } li > p { margin: 0 0 3pt; }
 blockquote { margin: 0 0 8pt; padding-inline-start: 1em; border-inline-start: 3px solid #bbb; }
 pre { background: #f4f4f4; padding: 8pt; border-radius: 4px; } mark { background: #fff2a8; }
@@ -144,6 +228,8 @@ thead { display: table-header-group; } img { break-inside: avoid; }
 hr { border: 0; border-top: 1px solid #bbb; margin: 12pt 0; } a { color: #0b57d0; }
 table { table-layout: fixed; }`;
 
+const FN_MARK = /<a\b[^>]*\bdata-fn="(\d+)"[^>]*>.*?<\/a>/g;
+const FN_NOTE = /(<p\b[^>]*\bdata-note="\d+"[^>]*>)<sup>(\d+)<\/sup>/g;
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
 /** What the platform does for the export (injected, so the rest runs in tests). */
@@ -152,6 +238,8 @@ export type OutDeps = {
   fontCss(html: string, base: string): Promise<string>;
   /** The pages of a PDF, one under the other, as one PNG. */
   longPicture(pdf: Uint8Array, trim: boolean): Promise<Uint8Array>;
+  /** Every page of a PDF as a PNG. */
+  pagePictures(pdf: Uint8Array): Promise<Uint8Array[]>;
 };
 
 const pageOpts = (s: PageSetup): PageOpts => ({ size: s.size, landscape: s.landscape, marginMm: s.margins[0], margins: s.margins });
@@ -173,9 +261,14 @@ ${s.columns > 1 ? `body { column-count: ${s.columns}; column-gap: 10mm; }` : ""}
   return pdf;
 }
 
+/** A picture of every page, in order, with its header, footer and number. */
+export async function makePages(title: string, html: string, setup: PageSetup, deps: OutDeps, signal: AbortSignal = new AbortController().signal): Promise<Uint8Array[]> {
+  return deps.pagePictures(await makePdf(title, exportBody(html, "pages", setup.styles), setup, deps, signal));
+}
+
 /** The finished file. `html`: what the editor holds (`getHTML()`). */
-export async function makeFile(fmt: OutFmt, title: string, html: string, setup: PageSetup, deps: OutDeps, signal: AbortSignal = new AbortController().signal): Promise<Uint8Array> {
-  const body = exportBody(html);
+export async function makeFile(fmt: Exclude<OutFmt, "pages">, title: string, html: string, setup: PageSetup, deps: OutDeps, signal: AbortSignal = new AbortController().signal, comments: OutComment[] = []): Promise<Uint8Array> {
+  const body = exportBody(html, fmt, setup.styles);
   const w = await import("../convert/fromHtml");
   switch (fmt) {
     case "pdf":
@@ -184,16 +277,18 @@ export async function makeFile(fmt: OutFmt, title: string, html: string, setup: 
       return deps.longPicture(await makePdf(title, body, { ...setup, numbers: "none", header: "", footer: "" }, deps, signal), true);
     case "docx": {
       const o: DocxSetup = { ...pageOpts(setup), header: setup.header.trim(), footer: setup.footer.trim(), numbers: setup.numbers, skipFirst: setup.skipFirst, font: setup.font, sizePt: setup.sizePt, pageColor: setup.color ?? undefined };
-      return w.htmlToDocx(title, body, o);
+      return w.htmlToDocx(title, body, { ...o, comments });
     }
     case "odt":
       return (await import("../convert/toOdt")).htmlToOdt(title, body);
     case "epub":
       return (await import("../convert/toEpub")).htmlToEpub(title, body);
     case "txt":
-      return utf8(w.htmlToText(body));
+      // [1] in the line and before its note.
+      return utf8(w.htmlToText(body.replace(FN_MARK, "[$1]").replace(FN_NOTE, "$1[$2]")));
     case "md":
-      return utf8(w.htmlToMarkdown(body));
+      // Markdown's own footnotes; the marks go through as plain letters, which are never escaped.
+      return utf8(w.htmlToMarkdown(body.replace(FN_MARK, "WARAQFN$1X").replace(FN_NOTE, "$1WARAQFN$2X:")).replace(/WARAQFN(\d+)X/g, "[^$1]"));
     case "html":
       return utf8(w.htmlDocument(title, body, pageOpts(setup), PRINT_CSS));
   }

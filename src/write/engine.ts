@@ -14,7 +14,9 @@ import { Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { safeLink } from "../convert/sanitize";
 import { Find } from "./find";
-import { Audio, BlockLook, CommentMark, Hashtags, LineSides, PageBreak, Picture, Toc } from "./nodes";
+import { MORE_NODES } from "./blocks";
+import { mathLine } from "./math";
+import { Audio, BlockLook, CommentMark, Hashtags, LineLangs, LineSides, PageBreak, Picture, Toc } from "./nodes";
 
 export type Rich = JSONContent;
 export const EMPTY: Rich = { type: "doc", content: [{ type: "paragraph" }] };
@@ -61,9 +63,11 @@ export function richExtensions(opts: { placeholder?: string; tags?: boolean; tas
     PageBreak,
     Audio,
     Toc,
+    ...MORE_NODES,
     CommentMark,
     Find,
     LineSides,
+    LineLangs,
     ...(opts.tags ? [Hashtags] : []),
     Placeholder.configure({ placeholder: opts.placeholder ?? "" }),
   ];
@@ -79,6 +83,10 @@ export function plainOf(doc: Rich | null | undefined): string {
     }
     if (n.type === "hardBreak") {
       if (line) line.s += "\n";
+      return;
+    }
+    if (n.type === "status" || n.type === "equation") {
+      if (line) line.s += n.type === "status" ? (n.attrs?.label ?? "") : mathLine(String(n.attrs?.src ?? ""));
       return;
     }
     const block = n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";

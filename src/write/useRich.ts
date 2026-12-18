@@ -6,7 +6,14 @@ import { useEditor, type AnyExtension, type Editor } from "@tiptap/react";
 import { NodeSelection, Selection } from "@tiptap/pm/state";
 import { richExtensions, type Rich } from "./engine";
 import { pictureUrl } from "./media";
+import { loadToolOpts, saveToolOpts } from "../prefs";
 import { cleanPaste } from "./paste";
+
+/** Whether the system's spelling check underlines words, in both writing sections. */
+export function useSpell(): [boolean, (on: boolean) => void] {
+  const [on, set] = useState(() => loadToolOpts("write", { spell: true }).spell);
+  return [on, (v) => (set(v), saveToolOpts("write", { spell: v }))];
+}
 
 export async function insertPictures(editor: Editor, files: Blob[], pos?: number): Promise<number> {
   let done = 0;
@@ -27,7 +34,7 @@ const pictures = (list: FileList | undefined | null) => [...(list ?? [])].filter
 /** The text with a line to type on at its end, so the editor adds none itself (that would be undoable). */
 const withLastLine = (doc: Rich): Rich => (doc.content?.at(-1)?.type === "paragraph" ? doc : { ...doc, content: [...(doc.content ?? []), { type: "paragraph" }] });
 
-export function useRich(o: { doc: Rich; placeholder: string; tags?: boolean; taskLabel: string; editable?: boolean; label: string; autofocus?: boolean; extra?(): AnyExtension[]; onChange(e: Editor): void; onBadPicture(): void }): Editor | null {
+export function useRich(o: { doc: Rich; placeholder: string; tags?: boolean; taskLabel: string; editable?: boolean; spell?: boolean; label: string; autofocus?: boolean; extra?(): AnyExtension[]; onChange(e: Editor): void; onBadPicture(): void }): Editor | null {
   const live = useRef(o);
   live.current = o;
   const editor = useEditor({
@@ -44,7 +51,7 @@ export function useRich(o: { doc: Rich; placeholder: string; tags?: boolean; tas
     },
     onUpdate: ({ editor }) => live.current.onChange(editor),
     editorProps: {
-      attributes: { class: "rt", spellcheck: "true", "aria-label": o.label, role: "textbox", "aria-multiline": "true" },
+      attributes: () => ({ class: "rt", spellcheck: String(live.current.spell ?? true), "aria-label": o.label, role: "textbox", "aria-multiline": "true" }),
       transformPastedHTML: cleanPaste,
       handlePaste: (_, e) => {
         const files = pictures(e.clipboardData?.files);
@@ -68,6 +75,10 @@ export function useRich(o: { doc: Rich; placeholder: string; tags?: boolean; tas
   useEffect(() => {
     editor?.setEditable(o.editable ?? true, false);
   }, [editor, o.editable]);
+  useEffect(() => {
+    // An empty step makes the editor read its attributes again.
+    if (editor && editor.view.dom.getAttribute("spellcheck") !== String(o.spell ?? true)) editor.view.dispatch(editor.state.tr);
+  }, [editor, o.spell]);
   return editor;
 }
 

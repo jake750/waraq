@@ -1,14 +1,29 @@
 // HTML → DOCX, split from fromHtml.ts so the docx library loads only when a DOCX is written.
 import {
   AlignmentType,
+  Bookmark,
   BorderStyle,
+  CommentRangeEnd,
+  CommentRangeStart,
+  CommentReference,
   Document,
   ExternalHyperlink,
   Footer,
+  FootnoteReferenceRun,
   Header,
   HeadingLevel,
   ImageRun,
+  InternalHyperlink,
   LevelFormat,
+  Math as WordMath,
+  MathFraction,
+  MathIntegral,
+  MathRadical,
+  MathRun,
+  MathSubScript,
+  MathSubSuperScript,
+  MathSum,
+  MathSuperScript,
   NumberFormat,
   Packer,
   PageBreak,
@@ -23,9 +38,11 @@ import {
   WidthType,
   type IParagraphOptions,
   type IRunOptions,
+  type MathComponent,
   type ParagraphChild,
 } from "docx";
 import { BLOCK, parse, PAPER_MM, type PageOpts } from "./fromHtml";
+import { parseMath, type M } from "../write/math";
 import { cssColor, cssPt, styleOf } from "./css";
 
 const RTL_RE = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
@@ -38,7 +55,7 @@ const firstStrong = (s: string): "rtl" | "ltr" | null => {
 };
 
 /** What a page carries besides its text (documents written in Waraq). */
-export type DocxSetup = PageOpts & { header?: string; footer?: string; numbers?: "none" | "center" | "end"; skipFirst?: boolean; font?: string; sizePt?: number; pageColor?: string };
+export type DocxSetup = PageOpts & { header?: string; footer?: string; numbers?: "none" | "center" | "end"; skipFirst?: boolean; font?: string; sizePt?: number; pageColor?: string; /** What the spans marked data-comment are about. */ comments?: { id: string; text: string; at: number }[] };
 
 type Fmt = Partial<IRunOptions>;
 
@@ -134,7 +151,40 @@ function fmtOf(e: Element, fmt: Fmt): Fmt {
   return out;
 }
 
-type Ctx = { max: number; lists: number };
+type Ctx = {
+  max: number;
+  lists: number;
+  /** Comments by the id on their words: their number, and how many stretches of words are still to come. */
+  comments: Map<string, { n: number; left: number; open: boolean }>;
+};
+
+/** An equation as Word's own. Word writes a sum together with what it adds up, so that is given to it. */
+function mathParts(m: M): MathComponent[] {
+  const list = m.t === "row" ? m.c : [m];
+  const out: MathComponent[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    if (x.t === "row") out.push(...mathParts(x));
+    else if (x.t === "frac") out.push(new MathFraction({ numerator: mathParts(x.a), denominator: mathParts(x.b) }));
+    else if (x.t === "root") out.push(new MathRadical({ children: mathParts(x.a), ...(x.n ? { degree: mathParts(x.n) } : {}) }));
+    else if (x.t === "scr") {
+      const [sub, sup] = [x.sub && mathParts(x.sub), x.sup && mathParts(x.sup)];
+      const sign = x.base.t === "o" ? x.base.s : "";
+      if (sign === "∑" || sign === "∫") {
+        const next = list[i + 1];
+        const body = next && next.t !== "o" ? mathParts(list[++i]) : [new MathRun(" ")];
+        const o = { children: body, ...(sub ? { subScript: sub } : {}), ...(sup ? { superScript: sup } : {}) };
+        out.push(sign === "∑" ? new MathSum(o) : new MathIntegral(o));
+        continue;
+      }
+      const children = mathParts(x.base);
+      if (sub && sup) out.push(new MathSubSuperScript({ children, subScript: sub, superScript: sup }));
+      else if (sub) out.push(new MathSubScript({ children, subScript: sub }));
+      else if (sup) out.push(new MathSuperScript({ children, superScript: sup }));
+    } else out.push(new MathRun(x.s));
+  }
+  return out;
+}
 
 function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
   const out: ParagraphChild[] = [];
@@ -157,9 +207,20 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
       }
       case "A": {
         const href = e.getAttribute("href") ?? "";
-        const link = /^https?:/i.test(href);
-        const children = runs(e, ctx, link ? { color: "0563C1", underline: { type: "single" }, ...fmtOf(e, fmt) } : fmtOf(e, fmt)).filter((r): r is TextRun => r instanceof TextRun);
-        if (link && children.length) out.push(new ExternalHyperlink({ link: href, children }));
+        // A footnote's mark: Word numbers it and keeps the note at the foot of its page.
+        if (e.hasAttribute("data-fn")) {
+          out.push(new FootnoteReferenceRun(Number(e.getAttribute("data-fn"))));
+          break;
+        }
+        if (e.id && !e.textContent) {
+          out.push(new Bookmark({ id: e.id, children: [] }));
+          break;
+        }
+        const inside = /^#[A-Za-z]\w*$/.test(href);
+        const link = inside || /^https?:/i.test(href);
+        const children = runs(e, ctx, link ? { color: "0563C1", underline: { type: "single" }, ...fmtOf(e, fmt) } : fmtOf(e, fmt)).filter((r) => r instanceof TextRun || r instanceof CommentRangeStart || r instanceof CommentRangeEnd);
+        if (inside && children.length) out.push(new InternalHyperlink({ anchor: href.slice(1), children }));
+        else if (link && children.length) out.push(new ExternalHyperlink({ link: href, children }));
         else out.push(...children);
         break;
       }
@@ -167,8 +228,19 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
       case "UL":
       case "OL":
         break;
-      default:
+      default: {
+        if (e.hasAttribute("data-math")) {
+          out.push(new WordMath({ children: mathParts(parseMath(e.getAttribute("data-math")!)) }));
+          break;
+        }
+        const c = ctx.comments.get(e.getAttribute("data-comment") ?? "");
+        if (c && !c.open) {
+          c.open = true;
+          out.push(new CommentRangeStart(c.n));
+        }
         out.push(...runs(e, ctx, fmtOf(e, fmt)));
+        if (c && !--c.left) out.push(new CommentRangeEnd(c.n), new TextRun({ children: [new CommentReference(c.n)] }));
+      }
     }
   });
   return out;
@@ -199,6 +271,8 @@ function para(el: Element, ctx: Ctx, extra: Partial<IParagraphOptions> = {}, fmt
   const first = parseFloat(s["text-indent"] ?? "") || 0;
   const fill = hex(cssColor(s["background-color"]));
   const role = el.getAttribute("data-role");
+  const own = role === "subtitle" ? { ...fmt, size: 30, color: "5F6368" } : role === "caption" ? { ...fmt, size: 20, color: "5F6368" } : fmt;
+  const children = runs(el, ctx, fmtOf(el, own));
   return new Paragraph({
     bidirectional: rtl,
     alignment,
@@ -208,7 +282,8 @@ function para(el: Element, ctx: Ctx, extra: Partial<IParagraphOptions> = {}, fmt
     ...(el.hasAttribute("data-boxed") ? { border: { top: BOX, bottom: BOX, left: BOX, right: BOX } } : {}),
     ...(role === "title" ? { heading: HeadingLevel.TITLE } : {}),
     ...extra,
-    children: runs(el, ctx, fmtOf(el, role === "subtitle" ? { ...fmt, size: 30, color: "5F6368" } : fmt)),
+    // A heading the contents list or a link points at.
+    children: el.id ? [new Bookmark({ id: el.id, children })] : children,
   });
 }
 
@@ -297,6 +372,7 @@ function blocks(root: Element, ctx: Ctx, refs: Set<string>, fmt: Fmt = {}): (Par
     flushInline();
     const el = n as Element;
     const tag = el.tagName;
+    if (el.hasAttribute("data-footnotes")) return;
     if (el.hasAttribute("data-page-break")) out.push(new Paragraph({ children: [new PageBreak()] }));
     else if (/^H[1-6]$/.test(tag)) out.push(para(el, ctx, { heading: HEADINGS[Number(tag[1]) - 1] }, fmt));
     else if (tag === "UL" || tag === "OL") out.push(...list(el, ctx, 0, refs));
@@ -331,8 +407,16 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
   const width = setup?.landscape ? ph : pw;
   const [top, right, bottom, left] = setup ? (setup.margins ?? [setup.marginMm, setup.marginMm, setup.marginMm, setup.marginMm]) : [25.4, 25.4, 25.4, 25.4];
   const refs = new Set<string>();
-  const ctx: Ctx = { max: setup ? Math.round(((width - left - right) / 25.4) * 96) : 600, lists: 0 };
-  const children = blocks(parse(body), ctx, refs);
+  const ctx: Ctx = { max: setup ? Math.round(((width - left - right) / 25.4) * 96) : 600, lists: 0, comments: new Map() };
+  const root = parse(body);
+  const said = (setup?.comments ?? []).filter((c) => {
+    const left = [...root.querySelectorAll("span[data-comment]")].filter((s) => s.getAttribute("data-comment") === c.id).length;
+    if (left) ctx.comments.set(c.id, { n: ctx.comments.size, left, open: false });
+    return left > 0;
+  });
+  const plain = (text: string) => text.split("\n").map((l) => new Paragraph({ bidirectional: firstStrong(l) === "rtl", children: [new TextRun({ text: l, rightToLeft: RTL_RE.test(l) })] }));
+  const notes = [...root.querySelectorAll("section[data-footnotes] > p[data-note]")].map((p) => [p.getAttribute("data-note")!, { children: plain((p.textContent ?? "").replace(/^\d+\s*/, "")) }] as const);
+  const children = blocks(root, ctx, refs);
 
   const rtlLine = (text: string) => firstStrong(text) === "rtl";
   const line = (text: string) => new Paragraph({ alignment: AlignmentType.CENTER, bidirectional: rtlLine(text), children: [new TextRun({ text, rightToLeft: rtlLine(text), color: "5F6368", size: 18 })] });
@@ -342,6 +426,8 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
 
   const doc = new Document({
     title,
+    ...(notes.length ? { footnotes: Object.fromEntries(notes) } : {}),
+    ...(said.length ? { comments: { children: said.map((c, id) => ({ id, author: "Waraq", initials: "W", date: new Date(c.at), children: plain(c.text) })) } } : {}),
     ...(setup?.pageColor ? { background: { color: setup.pageColor.slice(1) } } : {}),
     numbering: {
       config: [...refs].map((reference) => {

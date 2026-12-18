@@ -17,7 +17,7 @@ export const FONTS: NoteFont[] = ["sans", "naskh", "ruqaa", "mono"];
 export type Reminder = { at: number; repeat?: Repeat };
 
 /** How a note looks; a new note starts with the last choice. */
-export type Look = { color: NoteColor; paper: Paper; font: NoteFont; size: 0 | 1 | 2; loose: boolean };
+export type Look = { color: NoteColor; paper: Paper; font: NoteFont; size: 0 | 1 | 2; loose: boolean; /** How wide the lines run (missing: the usual width). */ width?: "narrow" | "wide" };
 export const DEFAULT_LOOK: Look = { color: "plain", paper: "none", font: "sans", size: 1, loose: false };
 
 export type NoteMeta = Look & {
@@ -37,6 +37,8 @@ export type NoteMeta = Look & {
   /** The first few to-dos, shown (and ticked) on the card. */
   todos?: { text: string; done: boolean }[];
   audio: boolean;
+  /** Has an attached file. */
+  files?: boolean;
   pinned?: boolean;
   archived?: boolean;
   trashed?: number;
@@ -67,21 +69,23 @@ export const blankMeta = (id: string, look: Look, folder: string | null, now: nu
 export const tagsOf = (text: string): string[] => [...new Set([...text.matchAll(TAG_RE)].map((m) => m[2]))];
 
 /** What the list shows of a note, read from its text. */
-export function digest(doc: Rich): Pick<NoteMeta, "snippet" | "text" | "tags" | "tasks" | "audio" | "todos"> & { image?: string } {
+export function digest(doc: Rich): Pick<NoteMeta, "snippet" | "text" | "tags" | "tasks" | "audio" | "files" | "todos"> & { image?: string } {
   const text = plainOf(doc);
   const tasks: [number, number] = [0, 0];
   let audio = false;
+  let files = false;
   let image: string | undefined;
   eachNode(doc, (n) => {
     if (n.type === "taskItem") {
       tasks[1]++;
       if (n.attrs?.checked) tasks[0]++;
     } else if (n.type === "audio") audio = true;
+    else if (n.type === "attachment") files = true;
     else if (n.type === "image") image ??= n.attrs?.src as string | undefined;
   });
   const todos = tasks[1] ? firstTasks(doc) : undefined;
   const lines = text.split("\n").filter((l) => l.trim() && !todos?.some((t) => t.text === l));
-  return { todos, snippet: lines.slice(0, 8).join("\n").slice(0, 320), text: text.slice(0, SEARCH_MAX), tags: tagsOf(text), tasks, audio, image };
+  return { todos, snippet: lines.slice(0, 8).join("\n").slice(0, 320), text: text.slice(0, SEARCH_MAX), tags: tagsOf(text), tasks, audio, files, image };
 }
 
 /** Nothing in it: no words, no picture, no recording (it is thrown away when left). */
@@ -89,7 +93,7 @@ export const isEmptyNote = (title: string, doc: Rich): boolean => {
   if (title.trim() || plainOf(doc)) return false;
   let some = false;
   eachNode(doc, (n) => {
-    if (["image", "audio", "table", "horizontalRule", "taskItem"].includes(n.type ?? "")) some = true;
+    if (["image", "audio", "attachment", "equation", "table", "horizontalRule", "taskItem"].includes(n.type ?? "")) some = true;
   });
   return !some;
 };

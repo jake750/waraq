@@ -4,6 +4,8 @@
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { Mark } from "@tiptap/pm/model";
+import { cssPt } from "../convert/css";
+import type { StyleDef } from "../write/styles";
 import { arabicQuote, fixText, swapAt, type Swap, type TextFix } from "./docs";
 
 export type TypingOpts = { swaps: Swap[]; quotes: boolean };
@@ -109,6 +111,32 @@ export function paintBrush(editor: Editor, b: Brush): void {
     });
   }
   editor.view.dispatch(tr);
+}
+
+/** How the text at the cursor looks, as a style of the document; what it says nothing of stays as `now` has it. */
+export function readStyle(editor: Editor, now: StyleDef = {}): StyleDef {
+  const { $from, empty, from, to } = editor.state.selection;
+  const p = $from.parent.attrs;
+  let marks = $from.marks();
+  if (!empty)
+    editor.state.doc.nodesBetween(from, to, (n) => {
+      if (n.isText && marks === $from.marks()) marks = n.marks;
+    });
+  const text = marks.find((m) => m.type.name === "textStyle")?.attrs ?? {};
+  const has = (name: string) => marks.some((m) => m.type.name === name);
+  const size = cssPt(text.fontSize);
+  return {
+    ...now,
+    ...(text.fontFamily ? { font: String(text.fontFamily).replace(/["']/g, "").split(",")[0].trim() } : {}),
+    ...(size ? { sizePt: size } : {}),
+    ...(text.color ? { color: String(text.color) } : {}),
+    ...(has("bold") ? { bold: true } : {}),
+    ...(has("italic") ? { italic: true } : {}),
+    ...(p.textAlign ? { align: p.textAlign } : {}),
+    ...(p.spaceBefore !== null && p.spaceBefore !== undefined ? { before: p.spaceBefore } : {}),
+    ...(p.spaceAfter !== null && p.spaceAfter !== undefined ? { after: p.spaceAfter } : {}),
+    ...(p.lineHeight ? { lineHeight: p.lineHeight } : {}),
+  };
 }
 
 /** Sorts a table's rows (the heading row stays) by the column the cursor is in. */

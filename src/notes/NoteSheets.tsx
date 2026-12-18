@@ -49,6 +49,7 @@ export function PaperSheet({ show, look, onLook, onClose }: { show: boolean; loo
       {seg(w.font, N.FONTS, look.font, (v) => w.fonts[v], (font) => onLook({ font }))}
       {seg(w.textSize, [0, 1, 2] as const, look.size, (v) => [w.sizeSmall, w.sizeNormal, w.sizeLarge][v], (size) => onLook({ size }))}
       {seg(w.spacing, [false, true] as const, look.loose, (v) => (v ? w.spacingLoose : w.spacingNormal), (loose) => onLook({ loose }))}
+      {seg(w.writeWidth, ["narrow", "", "wide"] as const, look.width ?? "", (v) => (v === "narrow" ? w.widthNarrow : v === "wide" ? w.widthWide : w.sizeNormal), (v) => onLook({ width: v || undefined }))}
       <p className="settings-hint">{w.lookHint}</p>
     </WSheet>
   );

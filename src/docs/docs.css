@@ -522,6 +522,11 @@
   text-align: start;
   cursor: pointer;
 }
+.dc-outline button > svg {
+  margin-inline-end: var(--sp-2);
+  color: var(--accent-text);
+  vertical-align: middle;
+}
 .dc-outline button:hover {
   background: var(--surface-2);
 }

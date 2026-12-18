@@ -66,7 +66,8 @@ export function htmlToMarkdown(body: string): string {
       return `\n\n${line(rows[0])}\n|${" --- |".repeat(width)}\n${rows.slice(1).map(line).join("\n")}\n\n`;
     },
   });
-  td.remove(["img"]); // data: URLs would bloat the Markdown; images aren't kept (ledgered)
+  // data: URLs would bloat the Markdown; images aren't kept (ledgered). A rule, because turndown's own for pictures wins over remove().
+  td.addRule("noPictures", { filter: "img", replacement: () => "" });
   return td.turndown(parse(body)).trim() + "\n";
 }
 

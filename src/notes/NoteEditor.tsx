@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent } from "@tiptap/react";
 import {
   Archive, ArrowRight, Bell, BookOpen, Copy, CopyPlus, Download, Ellipsis, EyeOff, FileText, Folder as FolderIcon, History, LayoutTemplate, ListX, Maximize2, Palette, Pin, PinOff,
-  Printer, Search, Share2, SquareX, Trash2, Eye, ArrowDownToLine, PencilLine,
+  Printer, Search, Share2, SquareX, Trash2, Eye, ArrowDownToLine, PencilLine, SpellCheck,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useT } from "../i18n";
@@ -17,9 +17,10 @@ import { DEFAULT_SETUP, type PageSetup } from "../write/export";
 import { readInk, type Drawing } from "../write/ink";
 import { pickBlobs, pictureUrl } from "../write/media";
 import { AudioBar, audioAt, ExportSheet, FindBar, LinkBar, linkAsk, PictureBar, pictureAt, printRich, type Toast } from "../write/parts";
+import { attachFile, EquationSheet, ObjectBar, objectAt } from "../write/ObjectBar";
 import Recorder, { canRecord } from "../write/Recorder";
 import { useW } from "../write/strings";
-import { insertPictures, useAutosave, useRich, useTick } from "../write/useRich";
+import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../write/useRich";
 import WSheet, { AskSheet, type Ask } from "../write/WSheet";
 import * as N from "./notes";
 import NoteTools from "./NoteTools";
@@ -73,6 +74,7 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
   const titleBox = useRef<HTMLTextAreaElement>(null);
   const gone = useRef(false);
 
+  const [spell, setSpell] = useSpell();
   const editor = useRich({
     doc,
     placeholder: w.notePlaceholder,
@@ -81,8 +83,10 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     label: w.noteText,
     editable: !reading && !first.trashed,
     onChange: () => auto.touch(),
+    spell,
     onBadPicture: () => onToast(w.badPicture, undefined, "error"),
   });
+  const [math, setMath] = useState<string | null>(null);
   useTick(editor);
 
   const auto = useAutosave(async () => {
@@ -92,8 +96,8 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     stored.current = true;
     const next = await store.save({ ...metaRef.current, title: titleRef.current }, json);
     // Only what the words decide: the colour or folder may have been changed while this was saving.
-    const { snippet, text, tags, tasks, todos, audio, thumb, updated } = next;
-    metaRef.current = { ...metaRef.current, title: next.title, snippet, text, tags, tasks, todos, audio, thumb, updated };
+    const { snippet, text, tags, tasks, todos, audio, files, thumb, updated } = next;
+    metaRef.current = { ...metaRef.current, title: next.title, snippet, text, tags, tasks, todos, audio, files, thumb, updated };
     if (!gone.current) setMeta(metaRef.current);
   });
   flushRef.current = auto.flush;
@@ -143,7 +147,7 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     if (editor && files.length && (await insertPictures(editor, files)) < files.length) onToast(w.badPicture, undefined, "error");
   };
   const voice = () => (canRecord() ? setRec(true) : onToast(w.noMic, undefined, "error"));
-  const insert = { picture: () => void addPictures({}), camera: () => void addPictures({ camera: true }), scan: () => setScan(true), draw: () => setDraw({ start: null, edit: false }), voice };
+  const insert = { picture: () => void addPictures({}), camera: () => void addPictures({ camera: true }), scan: () => setScan(true), draw: () => setDraw({ start: null, edit: false }), voice, file: () => void (editor && attachFile(editor, onToast, w)) };
 
   // What the + menu asked for starts with the note; otherwise the cursor goes into the text.
   const began = useRef(false);
@@ -226,6 +230,7 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     { label: w.findIn, icon: Search, run: () => setFindBar({ q: "", replace: true }), group: 1, keys: "Ctrl F" },
     { label: w.readMode, icon: reading ? PencilLine : BookOpen, run: () => setReading(!reading), group: 1, checked: reading, toggle: true },
     { label: w.focusMode, icon: Maximize2, run: () => setFocus(!focus), group: 1, checked: focus, toggle: true },
+    { label: w.spell, icon: SpellCheck, run: () => (setSpell(!spell), onToast(spell ? w.spellOff : w.spellOn)), group: 1, checked: spell, toggle: true },
     ...(hasTasks
       ? [
           { label: w.hideDone, icon: hideDone ? Eye : EyeOff, run: () => setHideDone(!hideDone), group: 2, checked: hideDone, toggle: true },
@@ -302,7 +307,7 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
       </header>
       {find && <FindBar key={String(find.replace)} editor={editor} start={find.q} replace={find.replace} onClose={() => (setFindBar(null), editor.commands.focus())} onToast={onToast} />}
       <div className="nt-scroll" onClick={(e) => e.target === e.currentTarget && !reading && editor.commands.focus("end")}>
-        <div className="nt-page" data-font={meta.font} data-size={meta.size} data-loose={meta.loose || undefined}>
+        <div className="nt-page" data-font={meta.font} data-size={meta.size} data-loose={meta.loose || undefined} data-width={meta.width}>
           <textarea
             ref={titleBox}
             className="nt-title"
@@ -354,9 +359,10 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
         />
       )}
       <LinkBar editor={editor} onAsk={setAsk} />
-      {!reading && !trashed && (pictureAt(editor) ? <PictureBar editor={editor} onAsk={setAsk} onToast={onToast} onEditInk={(d) => setDraw({ start: d, edit: true })} /> : audioAt(editor) ? <AudioBar editor={editor} onAsk={setAsk} onToast={onToast} /> : <NoteTools editor={editor} insert={insert} onAsk={setAsk} locale={t.locale} />)}
+      <EquationSheet start={math} onClose={() => setMath(null)} onDone={(src) => (setMath(null), editor.chain().focus().updateAttributes("equation", { src }).run())} />
+      {!reading && !trashed && (pictureAt(editor) ? <PictureBar editor={editor} onAsk={setAsk} onToast={onToast} onEditInk={(d) => setDraw({ start: d, edit: true })} /> : audioAt(editor) ? <AudioBar editor={editor} onAsk={setAsk} onToast={onToast} /> : objectAt(editor) ? <ObjectBar editor={editor} onAsk={setAsk} onToast={onToast} onEquation={setMath} /> : <NoteTools editor={editor} insert={insert} onAsk={setAsk} locale={t.locale} />)}
 
-      <PaperSheet show={sheet === "paper"} look={meta} onClose={() => setSheet(null)} onLook={(l) => (change(l), onLook({ color: meta.color, paper: meta.paper, font: meta.font, size: meta.size, loose: meta.loose, ...l }))} />
+      <PaperSheet show={sheet === "paper"} look={meta} onClose={() => setSheet(null)} onLook={(l) => (change(l), onLook({ color: meta.color, paper: meta.paper, font: meta.font, size: meta.size, loose: meta.loose, width: meta.width, ...l }))} />
       <ReminderSheet show={sheet === "remind"} remind={meta.remind} onClose={() => setSheet(null)} onSet={(remind) => (change({ remind }), onToast(remind ? w.reminderSet(new Intl.DateTimeFormat(t.locale, { dateStyle: "medium", timeStyle: "short" }).format(remind.at)) : w.reminderOff))} onToast={onToast} />
       <ExportSheet show={sheet === "save"} title={name} fallback={w.note} html={html} setup={setup} onClose={() => setSheet(null)} onToast={onToast} />
       <VersionsSheet show={sheet === "versions"} load={() => store.body(meta.id).then((b) => b?.versions ?? [])} onClose={() => setSheet(null)} onPick={(v) => (editor.commands.setContent(v.doc, { emitUpdate: true }), setSheet(null), onToast(w.versionBack))} />

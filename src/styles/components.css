@@ -342,6 +342,24 @@
   font-weight: 600;
   color: var(--text);
 }
+/* A box and its words on one line. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+/* Full screen (a file being read or a document being written): the app's own bars go. */
+:root[data-fullscreen] :is(.sidebar, .tabbar, .scrim:not(.w-scrim)) {
+  display: none;
+}
 /* A setting's checkbox reads at the sheet's body size (14px), and its hint sits under the label,
    not under the box. */
 .sheet.settings .check {
