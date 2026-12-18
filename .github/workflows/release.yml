@@ -3,7 +3,7 @@ name: Release
 # Runs when a commit that changes "version" in src-tauri/tauri.conf.json lands on main (the release PR from
 # scripts/release.mjs): if no vX.Y.Z tag exists yet, it publishes that release and tauri-action creates the tag.
 # Pushing a vX.Y.Z tag by hand still works too.
-# tauri-action builds Windows and macOS, signs the updater bundles with TAURI_SIGNING_PRIVATE_KEY
+# tauri-action builds Windows, macOS and Linux (deb, rpm, AppImage), signs the updater bundles with TAURI_SIGNING_PRIVATE_KEY
 # and uploads latest.json, which the installed apps read to update themselves.
 # The android job builds the signed APK and attaches it to the same release.
 
@@ -71,6 +71,9 @@ jobs:
           # macos-14 is rejected for this account and macos-13 never gets a runner: keep macos-15.
           - platform: macos-15
             args: "--target universal-apple-darwin"
+          # The oldest supported Ubuntu: what it builds also runs on newer systems (glibc).
+          - platform: ubuntu-22.04
+            args: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -81,6 +84,10 @@ jobs:
         with:
           node-version: 20
           cache: npm
+
+      - name: Linux build libraries
+        if: matrix.platform == 'ubuntu-22.04'
+        run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:

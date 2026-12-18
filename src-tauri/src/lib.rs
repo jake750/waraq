@@ -8,6 +8,13 @@ mod update;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // WebKitGTK's DMA-BUF renderer shows an empty window on NVIDIA's own driver.
+    #[cfg(target_os = "linux")]
+    if std::path::Path::new("/proc/driver/nvidia/version").exists() && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // SAFETY: the first thing the program does, before any other thread exists.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+    }
+
     let builder = tauri::Builder::default();
 
     // Desktop: a second launch (double-clicking another PDF) hands its file to the open window.
@@ -63,7 +70,7 @@ pub fn run() {
             files::remove_temp_dir,
             launch::take_pending_files,
             launch::selftest_dir,
-            #[cfg(any(windows, target_os = "android"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "android"))]
             print::html_to_pdf,
             #[cfg(desktop)]
             office::office_status,

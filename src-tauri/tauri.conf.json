@@ -30,6 +30,7 @@
     "active": true,
     "targets": "all",
     "license": "MIT",
+    "category": "Productivity",
     "shortDescription": "Document converter, PDF reader and editor",
     "icon": [
       "icons/32x32.png",
@@ -45,6 +46,14 @@
           "Arabic"
         ],
         "displayLanguageSelector": false
+      }
+    },
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/waraq.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/waraq.desktop"
       }
     },
     "fileAssociations": [

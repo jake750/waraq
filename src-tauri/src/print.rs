@@ -1,5 +1,6 @@
 //! HTML → PDF with the platform browser engine, so Arabic is shaped exactly as the browser shows it
 //! and the PDF keeps real, selectable text. Windows: WebView2 `PrintToPdf` in a hidden window.
+//! Linux: WebKitGTK's print operation, printing to a file.
 //! Android: the Kotlin plugin (`WaraqPlugin.htmlToPdf`), reached through `mobile.rs`.
 //! macOS has no print path yet: the UI reports those conversions as unsupported (see native.ts).
 
@@ -46,10 +47,23 @@ pub fn check_print_paths(work: &std::path::Path, html: &str, out: &str) -> Resul
     Ok((html, out))
 }
 
+/// Takes the margin out of the page's own `@page` rule (fromHtml.ts writes it in mm) and returns the
+/// page without it. WebKitGTK versions differ on whether they follow `@page` margins, so on Linux
+/// the print operation sets them instead, the same everywhere.
+#[cfg(any(target_os = "linux", test))]
+pub fn take_page_margin(html: &str) -> Option<(String, f64)> {
+    let rule = html.find("@page {")?;
+    let end = rule + html[rule..].find('}')?;
+    let at = rule + html[rule..end].find("margin: ")? + "margin: ".len();
+    let len = html[at..end].find("mm")?;
+    let mm: f64 = html[at..at + len].parse().ok().filter(|m| (0.0..=100.0).contains(m))?;
+    Some((format!("{}0{}", &html[..at], &html[at + len..]), mm))
+}
+
 /// Where the hidden print window may navigate: the local page and the blank start page. A `data:`
 /// page would be a new document without the page's CSP (images inside the page are not navigations,
 /// so they still load).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn print_nav_allowed(scheme: &str) -> bool {
     matches!(scheme, "file" | "about")
 }
@@ -268,6 +282,134 @@ fn start_print(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: String, opts: PrintOpts) -> Result<(), String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tauri::webview::PageLoadEvent;
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    use webkit2gtk::{SettingsExt, WebViewExt};
+
+    let work = app.path().app_cache_dir().map_err(|_| "write-failed")?.join("work");
+    let (html, out) = check_print_paths(&work, &html_path, &out_path)?;
+    // Our own scratch page: its margin moves to the print operation.
+    let margin = match std::fs::read_to_string(&html).ok().as_deref().and_then(take_page_margin) {
+        Some((page, mm)) => std::fs::write(&html, page).map(|()| mm).map_err(|_| "write-failed")?,
+        None => 0.0,
+    };
+    // Same rule as on Windows: a temporary name first, renamed only on success.
+    let part = out.with_extension("pdf.part");
+    let _ = std::fs::remove_file(&part);
+
+    static N: AtomicU32 = AtomicU32::new(0);
+    let label = format!("print-{}", N.fetch_add(1, Ordering::Relaxed));
+    let page = tauri::Url::from_file_path(&html).map_err(|_| "bad-input".to_string())?.to_string();
+    let blank = tauri::Url::parse("about:blank").map_err(|e| e.to_string())?;
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+    let started = Arc::new(AtomicBool::new(false));
+    let part_for_load = part.clone();
+
+    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(blank))
+        .visible(false)
+        .focused(false)
+        .skip_taskbar(true)
+        .on_navigation(|u| print_nav_allowed(u.scheme()))
+        .on_page_load(move |win, payload| {
+            if payload.event() != PageLoadEvent::Finished || payload.url().scheme() != "file" || started.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let (win, tx, part) = (win.clone(), tx.clone(), part_for_load.clone());
+            std::thread::spawn(move || {
+                // Images are in once the load finishes; embedded fonts are decoded just after it.
+                std::thread::sleep(Duration::from_millis(250));
+                let tx_err = tx.clone();
+                let res = win.with_webview(move |wv| start_print(&wv.inner(), &part, opts, margin, tx));
+                if let Err(e) = res {
+                    let _ = tx_err.send(Err(e.to_string()));
+                }
+            });
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let _ = window.with_webview(move |wv| {
+        let view = wv.inner();
+        // The page is a document, never a program (its CSP already blocks scripts and the network).
+        if let Some(s) = WebViewExt::settings(&view) {
+            s.set_enable_javascript(false);
+        }
+        view.load_uri(&page);
+    });
+
+    let result = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(90)))
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = window.destroy();
+    let result = result.unwrap_or_else(|_| Err("timeout".into()));
+    match result {
+        Ok(()) => std::fs::rename(&part, &out).map_err(|_| {
+            let _ = std::fs::remove_file(&part);
+            "write-failed".to_string()
+        }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// Prints the page with GTK's "Print to File" printer, without a dialog.
+#[cfg(target_os = "linux")]
+fn start_print(view: &webkit2gtk::WebView, out: &std::path::Path, opts: PrintOpts, margin_mm: f64, tx: std::sync::mpsc::Sender<Result<(), String>>) {
+    use gtk::Unit;
+    use webkit2gtk::{PrintOperation, PrintOperationExt};
+
+    let Ok(uri) = tauri::Url::from_file_path(out) else {
+        let _ = tx.send(Err("bad-input".into()));
+        return;
+    };
+    let paper = gtk::PaperSize::new(Some(match opts.size {
+        PaperSize::A4 => "iso_a4",
+        PaperSize::Letter => "na_letter",
+    }));
+    let orientation = if opts.landscape { gtk::PageOrientation::Landscape } else { gtk::PageOrientation::Portrait };
+
+    let settings = gtk::PrintSettings::new();
+    // The file printer is found by its name, which GTK translates to the system's language.
+    settings.set_printer(&gtk::glib::dgettext(Some("gtk30"), "Print to File"));
+    settings.set("output-uri", Some(uri.as_str()));
+    settings.set("output-file-format", Some("pdf"));
+    settings.set_paper_size(&paper);
+    settings.set_orientation(orientation);
+
+    let setup = gtk::PageSetup::new();
+    setup.set_paper_size(&paper);
+    setup.set_orientation(orientation);
+    setup.set_top_margin(margin_mm, Unit::Mm);
+    setup.set_bottom_margin(margin_mm, Unit::Mm);
+    setup.set_left_margin(margin_mm, Unit::Mm);
+    setup.set_right_margin(margin_mm, Unit::Mm);
+
+    let op = PrintOperation::new(view);
+    op.set_print_settings(&settings);
+    op.set_page_setup(&setup);
+    let failed = tx.clone();
+    op.connect_failed(move |_, e| {
+        let _ = failed.send(Err(format!("engine-failed: {e}")));
+    });
+    // "finished" also follows "failed"; the first message wins. The closure keeps the operation
+    // alive until it is done.
+    let keep = std::cell::RefCell::new(Some(op.clone()));
+    op.connect_finished(move |_| {
+        let _ = tx.send(Ok(()));
+        keep.borrow_mut().take();
+    });
+    op.print();
+}
+
 #[cfg(target_os = "android")]
 #[tauri::command]
 pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: String, opts: PrintOpts) -> Result<(), String> {
@@ -306,6 +448,16 @@ mod tests {
         let not_pdf = job.join("page.exe");
         assert!(check_print_paths(&work, html.to_str().unwrap(), not_pdf.to_str().unwrap()).is_err());
         assert!(check_print_paths(&work, job.join("missing.html").to_str().unwrap(), job.join("n.pdf").to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn the_page_margin_moves_to_the_print_operation() {
+        let html = "<style>\n@page { size: A4 portrait; margin: 18mm; }\nbody { margin: 0; }</style>";
+        let (page, mm) = take_page_margin(html).unwrap();
+        assert_eq!(mm, 18.0);
+        assert!(page.contains("@page { size: A4 portrait; margin: 0mm; }") && page.contains("body { margin: 0; }"));
+        assert!(take_page_margin("<p>margin: 5mm</p>").is_none());
+        assert!(take_page_margin("@page { size: A4; } p { margin: 3mm }").is_none());
     }
 
     #[test]

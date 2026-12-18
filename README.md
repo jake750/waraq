@@ -1,8 +1,8 @@
 # Waraq · ورق
 
-A document converter, PDF reader and PDF editor for Windows, macOS and Android. Arabic first, with a full English interface.
+A document converter, PDF reader and PDF editor for Windows, macOS, Linux and Android. Arabic first, with a full English interface.
 
-**[Download the latest release](https://github.com/jake750/waraq/releases/latest)**: a Windows installer, a macOS app (universal) and an Android APK.
+**[Download the latest release](https://github.com/jake750/waraq/releases/latest)**: a Windows installer, a macOS app (universal), Linux packages (AppImage, deb and rpm) and an Android APK.
 
 ## What it does
 
@@ -33,9 +33,9 @@ Desktop builds need Rust and the Tauri prerequisites; Android builds need the An
 
 ## ورق
 
-محوّل مستندات وقارئ ومحرّر PDF لويندوز وماك وأندرويد، بواجهة عربية أولًا وترجمة إنجليزية كاملة.
+محوّل مستندات وقارئ ومحرّر PDF لويندوز وماك ولينكس وأندرويد، بواجهة عربية أولًا وترجمة إنجليزية كاملة.
 
-**[نزّل آخر إصدار](https://github.com/jake750/waraq/releases/latest)**: مثبّت ويندوز، وتطبيق ماك، وملف APK لأندرويد.
+**[نزّل آخر إصدار](https://github.com/jake750/waraq/releases/latest)**: مثبّت ويندوز، وتطبيق ماك، وحزم لينكس (AppImage وdeb وrpm)، وملف APK لأندرويد.
 
 - **القراءة**: تبويبات، وبحث يتجاهل الهمزات والتشكيل، وفهرس ومصغّرات وعلامات، وصفحات ليلية وبنّية، وقراءة بصوت عالٍ، ونص يُعاد ترتيبه على الشاشة.
 - **التعديل**: تظليل وتعليقات ورسم وأشكال ونصوص وأختام وتوقيعات وحقول نماذج وتنقيح، ثم حفظ نسخة جديدة.

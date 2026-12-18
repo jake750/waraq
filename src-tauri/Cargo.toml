@@ -40,6 +40,11 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", 
 # LibreOffice size check reads the length on the wire.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# HTML to PDF through WebKitGTK's print operation (print.rs); the versions Tauri itself uses.
+webkit2gtk = "2"
+gtk = "0.18"
+
 [target.'cfg(target_os = "android")'.dependencies]
 # Reads content:// URIs; desktop reads paths through its own read_file command.
 tauri-plugin-fs = "2"

@@ -2,7 +2,7 @@
 
 ## What this is
 
-**Waraq (ورق)**: document converter, PDF reader and PDF editor for Windows/macOS (Tauri desktop) and Android.
+**Waraq (ورق)**: document converter, PDF reader and PDF editor for Windows/macOS/Linux (Tauri desktop) and Android.
 Arabic-first UI (RTL) with a full English translation (`src/i18n.ts`). Desktop conversions use a per-user
 LibreOffice install; Android uses built-in engines only. Network use is limited to that optional LibreOffice
 download (SHA-256 pinned) and update checks against this repo's GitHub releases (`latest.json`, at launch, at most once an
@@ -45,6 +45,11 @@ dark mode; Rust changes pass `cargo test`; and nothing writes over an opened fil
   never by polling.
 - **macOS:** only `macos-15` runners work (14 rejected, 13 never starts); "not acquired by Runner" → `gh run
   rerun <id> --failed`. The app is unsigned: users need right-click → Open once.
+- **Linux:** built on `ubuntu-22.04` (x86_64) as AppImage, deb and rpm; `src-tauri/linux/waraq.desktop` is their
+  launcher (`%f` hands over the file). LibreOffice is the system's own; HTML → PDF is WebKitGTK's print operation
+  (`print.rs`, margins set by `take_page_margin`). Rust code under `cfg(target_os = "linux")` only compiles there:
+  check it on a runner (a temporary workflow on a branch; `WARAQ_SELFTEST` + `xvfb-run npx tauri dev` runs every
+  conversion).
 - **Updater key:** `bundle.createUpdaterArtifacts` is on, so builds need `TAURI_SIGNING_PRIVATE_KEY`
   (`~/.tauri/waraq.key`) and `_PASSWORD`, which are also repo secrets. The public key lives in
   `plugins.updater.pubkey`. Desktop updates itself through `tauri-plugin-updater` (`src/update/`).

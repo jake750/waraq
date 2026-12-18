@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Name[ar]=ورق
+Comment={{comment}}
+Comment[ar]=محوّل مستندات وقارئ ومحرّر PDF
+Exec={{exec}} %f
+Icon={{icon}}
+Terminal=false
+Categories={{categories}}
+Keywords=PDF;Reader;Editor;Convert;Arabic;
+MimeType={{mime_type}}
+StartupWMClass={{exec}}

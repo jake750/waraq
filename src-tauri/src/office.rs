@@ -170,7 +170,18 @@ fn installed_roots() -> Vec<PathBuf> {
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
-        vec![PathBuf::from("/usr/lib/libreoffice"), PathBuf::from("/opt/libreoffice")]
+        // Debian/Ubuntu/Arch, Fedora/openSUSE, and libreoffice.org's own packages (/opt/libreoffice26.2).
+        let mut v: Vec<PathBuf> = ["/usr/lib/libreoffice", "/usr/lib64/libreoffice"].map(PathBuf::from).into();
+        let mut own: Vec<PathBuf> = std::fs::read_dir("/opt")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("libreoffice"))
+            .map(|e| e.path())
+            .collect();
+        own.sort();
+        v.extend(own.into_iter().rev());
+        v
     }
 }
 
@@ -178,12 +189,12 @@ fn locate(app: &tauri::AppHandle) -> Option<(PathBuf, Source)> {
     find_soffice(&own_dir(app).ok()?, &installed_roots(), std::env::var_os("LIBREOFFICE_PATH").map(PathBuf::from))
 }
 
-/// The version a LibreOffice reports about itself: `program/version.ini` (Windows, Linux) or
-/// `Contents/Resources/versionrc` (macOS), key `MsiProductVersion` or `ProductVersion` … cut to
+/// The version a LibreOffice reports about itself: `program/version.ini` (Windows),
+/// `program/versionrc` (Linux) or `Contents/Resources/versionrc` (macOS), key `MsiProductVersion` or `ProductVersion` … cut to
 /// three parts ("26.2.7.2" → "26.2.7"). `None` when there is no such file or key.
 pub fn read_version(soffice: &Path) -> Option<String> {
     let program = soffice.parent()?;
-    let files = [program.join("version.ini"), program.parent()?.join("Resources").join("versionrc")];
+    let files = [program.join("version.ini"), program.join("versionrc"), program.parent()?.join("Resources").join("versionrc")];
     let text = files.iter().find_map(|f| std::fs::read_to_string(f).ok())?;
     version_from_ini(&text)
 }
@@ -675,6 +686,23 @@ pub async fn office_warm(app: tauri::AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+/// What the AppImage's start script sets for the app's own bundled GTK and WebKit.
+#[cfg(target_os = "linux")]
+const APPIMAGE_ENV: [&str; 12] = [
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "GTK_PATH",
+    "GTK_DATA_PREFIX",
+    "GTK_EXE_PREFIX",
+    "GTK_IM_MODULE_FILE",
+    "GDK_PIXBUF_MODULE_FILE",
+    "GIO_EXTRA_MODULES",
+    "GIO_MODULE_DIR",
+    "GSETTINGS_SCHEMA_DIR",
+    "PYTHONHOME",
+    "PYTHONPATH",
+];
+
 fn run_soffice(soffice: &Path, profile: &Path, args: &[&std::ffi::OsStr], stop: &dyn Fn() -> bool, timeout: Duration) -> Result<(), String> {
     let profile_url = tauri::Url::from_directory_path(profile).map_err(|_| "bad profile path")?;
     let mut cmd = Command::new(soffice);
@@ -689,6 +717,18 @@ fn run_soffice(soffice: &Path, profile: &Path, args: &[&std::ffi::OsStr], stop: 
         use std::os::windows::process::CommandExt;
         // Started suspended so it joins the job object before it can start soffice.bin.
         cmd.creation_flags(NO_WINDOW | CREATE_SUSPENDED);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // Its own process group: the launcher is a script, and a cancel must reach soffice.bin too.
+        cmd.process_group(0);
+        // An AppImage points these at its own libraries, which LibreOffice must not load.
+        if std::env::var_os("APPIMAGE").is_some() {
+            for v in APPIMAGE_ENV {
+                cmd.env_remove(v);
+            }
+        }
     }
     let mut child = cmd.spawn().map_err(|e| format!("engine-failed: {e}"))?;
     #[cfg(windows)]
@@ -708,6 +748,8 @@ fn run_soffice(soffice: &Path, profile: &Path, args: &[&std::ffi::OsStr], stop: 
             // Kill our launcher's whole process tree (it starts soffice.bin), never other LibreOffice windows.
             #[cfg(windows)]
             win::kill_tree(child.id());
+            #[cfg(target_os = "linux")]
+            let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", child.id())]).status();
             let _ = child.kill();
             let _ = child.wait();
             return Err(if cancelled { "cancelled".into() } else { "timeout".into() });
