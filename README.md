@@ -10,6 +10,7 @@ A document converter, PDF reader and PDF editor for Windows, macOS, Linux and An
 - **Edit**: highlight and mark up text, draw, add shapes, text boxes, notes, stamps, signatures and form fields, redact, find and replace, then save a copy.
 - **Tools**: merge, split, organize, compress, crop, page numbers, headers and footers, watermarks, OCR, compare, protect, sign, repair, accessibility check and more.
 - **Convert** Word, OpenDocument, RTF, EPUB, HTML, Markdown, text and images to and from PDF, PDF tables to Excel or CSV, and (on the PC, through LibreOffice) Excel and PowerPoint files to PDF.
+- **Scan** paper with the camera into a clean PDF, and, on the side, write **notes** (with tasks, reminders and hidden notes) and **documents** that save as PDF, Word and more.
 
 On a computer, press **?** in the reader or the editor (or open Settings) for the keyboard shortcuts.
 
@@ -41,6 +42,7 @@ Desktop builds need Rust and the Tauri prerequisites; Android builds need the An
 - **التعديل**: تظليل وتعليقات ورسم وأشكال ونصوص وأختام وتوقيعات وحقول نماذج وتنقيح، ثم حفظ نسخة جديدة.
 - **الأدوات**: دمج وتقسيم وترتيب وضغط وقص وترقيم وعلامات مائية وتعرّف ضوئي على النص ومقارنة وحماية وتوقيع وإصلاح وغيرها.
 - **التحويل** بين PDF وملفات وورد وأوبن دوكيومنت والكتب الإلكترونية والصور، وجداول PDF إلى إكسل، وملفات إكسل وباوربوينت إلى PDF على الكمبيوتر.
+- **المسح**: صوّر الورق بالكاميرا ليصير PDF نظيفًا. وإلى جانب ذلك **ملاحظات** (بمهام وتذكيرات وملاحظات مخفية) و**مستندات** تُحفظ PDF وWord وغيرهما.
 
 على الكمبيوتر، اضغط **?** في القارئ أو المحرّر (أو افتح الإعدادات) لترى اختصارات لوحة المفاتيح.
 

@@ -15,6 +15,8 @@ object IncomingFiles {
   private var uris: List<String> = emptyList()
   private var view = false
   private var shortcut: String? = null
+  /** The note whose reminder was tapped. */
+  private var note: String? = null
 
   /** Queues an intent's files. The newest request replaces one that was never taken. */
   @Synchronized
@@ -26,6 +28,11 @@ object IncomingFiles {
       shortcut = action.removePrefix(SHORTCUT)
       return
     }
+    if (action == Reminders.NOTE) {
+      intent.putExtra(QUEUED, true)
+      note = intent.getStringExtra(Reminders.NOTE)
+      return
+    }
     val found = urisOf(intent).map { it.toString() }
     if (found.isEmpty()) return
     intent.putExtra(QUEUED, true) // a recreated activity gets the same intent again
@@ -34,7 +41,7 @@ object IncomingFiles {
   }
 
   @Synchronized
-  fun isEmpty() = uris.isEmpty() && shortcut == null
+  fun isEmpty() = uris.isEmpty() && shortcut == null && note == null
 
   /** The files, whether to show them ("Open with"), and a launcher shortcut that was tapped. */
   @Synchronized
@@ -44,6 +51,9 @@ object IncomingFiles {
     shortcut = null
     return out
   }
+
+  @Synchronized
+  fun takeNote(): String? = note.also { note = null }
 
   private fun urisOf(intent: Intent): List<Uri> {
     @Suppress("DEPRECATION")

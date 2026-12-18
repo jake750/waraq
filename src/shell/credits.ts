@@ -16,6 +16,7 @@ export const CREDITS: { name: string; license: string; pkg?: string }[] = [
   { name: "marked", license: "MIT", pkg: "marked" },
   { name: "JSZip", license: "MIT", pkg: "jszip" },
   { name: "cfb", license: "Apache-2.0", pkg: "cfb" },
+  { name: "Tiptap", license: "MIT", pkg: "@tiptap/core" },
   { name: "Lucide", license: "ISC", pkg: "lucide-react" },
   { name: "IBM Plex Sans Arabic", license: "OFL-1.1", pkg: "@fontsource/ibm-plex-sans-arabic" },
   { name: "Noto Naskh Arabic", license: "OFL-1.1", pkg: "@fontsource/noto-naskh-arabic" },

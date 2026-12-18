@@ -17,6 +17,8 @@ pub struct PrintOpts {
 pub enum PaperSize {
     A4,
     Letter,
+    A5,
+    Legal,
 }
 
 /// Paper size in inches (portrait).
@@ -24,6 +26,8 @@ pub fn paper_inches(size: PaperSize) -> (f64, f64) {
     match size {
         PaperSize::A4 => (8.27, 11.69),
         PaperSize::Letter => (8.5, 11.0),
+        PaperSize::A5 => (5.83, 8.27),
+        PaperSize::Legal => (8.5, 14.0),
     }
 }
 
@@ -51,13 +55,22 @@ pub fn check_print_paths(work: &std::path::Path, html: &str, out: &str) -> Resul
 /// page without it. WebKitGTK versions differ on whether they follow `@page` margins, so on Linux
 /// the print operation sets them instead, the same everywhere.
 #[cfg(any(target_os = "linux", test))]
-pub fn take_page_margin(html: &str) -> Option<(String, f64)> {
+pub fn take_page_margin(html: &str) -> Option<(String, [f64; 4])> {
     let rule = html.find("@page {")?;
     let end = rule + html[rule..].find('}')?;
     let at = rule + html[rule..end].find("margin: ")? + "margin: ".len();
-    let len = html[at..end].find("mm")?;
-    let mm: f64 = html[at..at + len].parse().ok().filter(|m| (0.0..=100.0).contains(m))?;
-    Some((format!("{}0{}", &html[..at], &html[at + len..]), mm))
+    let len = html[at..end].find(';')?;
+    let mm: Vec<f64> = html[at..at + len]
+        .split(' ')
+        .map(|m| m.strip_suffix("mm")?.parse().ok().filter(|m| (0.0..=100.0).contains(m)))
+        .collect::<Option<_>>()?;
+    // One margin for all sides, or top, right, bottom, left.
+    let sides = match mm[..] {
+        [a] => [a; 4],
+        [t, r, b, l] => [t, r, b, l],
+        _ => return None,
+    };
+    Some((format!("{}0mm{}", &html[..at], &html[at + len..]), sides))
 }
 
 /// Where the hidden print window may navigate: the local page and the blank start page. A `data:`
@@ -298,7 +311,7 @@ pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: Str
     // Our own scratch page: its margin moves to the print operation.
     let margin = match std::fs::read_to_string(&html).ok().as_deref().and_then(take_page_margin) {
         Some((page, mm)) => std::fs::write(&html, page).map(|()| mm).map_err(|_| "write-failed")?,
-        None => 0.0,
+        None => [0.0; 4],
     };
     // Same rule as on Windows: a temporary name first, renamed only on success.
     let part = out.with_extension("pdf.part");
@@ -363,7 +376,7 @@ pub async fn html_to_pdf(app: tauri::AppHandle, html_path: String, out_path: Str
 
 /// Prints the page with GTK's "Print to File" printer, without a dialog.
 #[cfg(target_os = "linux")]
-fn start_print(view: &webkit2gtk::WebView, out: &std::path::Path, opts: PrintOpts, margin_mm: f64, tx: std::sync::mpsc::Sender<Result<(), String>>) {
+fn start_print(view: &webkit2gtk::WebView, out: &std::path::Path, opts: PrintOpts, [top, right, bottom, left]: [f64; 4], tx: std::sync::mpsc::Sender<Result<(), String>>) {
     use gtk::Unit;
     use webkit2gtk::{PrintOperation, PrintOperationExt};
 
@@ -374,6 +387,8 @@ fn start_print(view: &webkit2gtk::WebView, out: &std::path::Path, opts: PrintOpt
     let paper = gtk::PaperSize::new(Some(match opts.size {
         PaperSize::A4 => "iso_a4",
         PaperSize::Letter => "na_letter",
+        PaperSize::A5 => "iso_a5",
+        PaperSize::Legal => "na_legal",
     }));
     let orientation = if opts.landscape { gtk::PageOrientation::Landscape } else { gtk::PageOrientation::Portrait };
 
@@ -388,10 +403,10 @@ fn start_print(view: &webkit2gtk::WebView, out: &std::path::Path, opts: PrintOpt
     let setup = gtk::PageSetup::new();
     setup.set_paper_size(&paper);
     setup.set_orientation(orientation);
-    setup.set_top_margin(margin_mm, Unit::Mm);
-    setup.set_bottom_margin(margin_mm, Unit::Mm);
-    setup.set_left_margin(margin_mm, Unit::Mm);
-    setup.set_right_margin(margin_mm, Unit::Mm);
+    setup.set_top_margin(top, Unit::Mm);
+    setup.set_bottom_margin(bottom, Unit::Mm);
+    setup.set_left_margin(left, Unit::Mm);
+    setup.set_right_margin(right, Unit::Mm);
 
     let op = PrintOperation::new(view);
     op.set_print_settings(&settings);
@@ -454,7 +469,11 @@ mod tests {
     fn the_page_margin_moves_to_the_print_operation() {
         let html = "<style>\n@page { size: A4 portrait; margin: 18mm; }\nbody { margin: 0; }</style>";
         let (page, mm) = take_page_margin(html).unwrap();
-        assert_eq!(mm, 18.0);
+        assert_eq!(mm, [18.0; 4]);
+        let (sides, mm) = take_page_margin("@page { size: A5 portrait; margin: 10mm 15.5mm 20mm 25mm; }").unwrap();
+        assert_eq!(mm, [10.0, 15.5, 20.0, 25.0]);
+        assert!(sides.contains("margin: 0mm; }"));
+        assert!(take_page_margin("@page { size: A4; margin: 10mm 20mm; }").is_none());
         assert!(page.contains("@page { size: A4 portrait; margin: 0mm; }") && page.contains("body { margin: 0; }"));
         assert!(take_page_margin("<p>margin: 5mm</p>").is_none());
         assert!(take_page_margin("@page { size: A4; } p { margin: 3mm }").is_none());

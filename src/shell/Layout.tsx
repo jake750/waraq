@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { copyText } from "../ui/clipboard";
 import { plainNotes } from "../update/notes";
 import { CREDITS } from "./credits";
-import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, Settings, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
+import { PanelLeft, BookOpen, Bug, Check, Copy, Download, Keyboard, Trash2, Home as HomeIcon, RefreshCw, FileOutput, FileText, Settings, StickyNote, ShieldCheck, Wrench, X, ChevronDown } from "lucide-react";
 import { useLang, useT, type Lang } from "../i18n";
 import { BACK_DIALOG, useBack } from "./back";
 import { clearSearchHistory, loadLastUpdateCheck, loadResume, loadSearchHistory, saveResume, resolveTheme, TEXT_SCALES, type MotionPref, type ThemePref } from "../prefs";
@@ -10,13 +10,14 @@ import ShortcutsDialog, { readerShortcuts } from "./Shortcuts";
 import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
 import { reportUrl, systemName } from "./report";
+import { OPEN_SETTINGS } from "./events";
 import { ICON } from "./icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
 import { startLayout } from "../ui/breakpoints";
 import { lastCheckText } from "./time";
 
-export type Route = "home" | "convert" | "tools" | "reader" | "editor";
+export type Route = "home" | "convert" | "tools" | "notes" | "docs" | "reader" | "editor";
 
 type Props = {
   route: Route;
@@ -406,6 +407,11 @@ export default function Layout(p: Props) {
   const [settings, setSettings] = useState(false);
   const [keys, setKeys] = useState(false);
   useBack(settings, () => setSettings(false), BACK_DIALOG);
+  useEffect(() => {
+    const on = () => setSettings(true);
+    window.addEventListener(OPEN_SETTINGS, on);
+    return () => window.removeEventListener(OPEN_SETTINGS, on);
+  }, []);
   // Ctrl+, (⌘, on macOS) opens Settings from anywhere, as in most desktop apps.
   useEffect(() => {
     if (isAndroid()) return;
@@ -464,12 +470,15 @@ export default function Layout(p: Props) {
       ),
     },
     { r: "tools", label: t.navTools, icon: <Wrench size={ICON.md} /> },
+    { r: "notes", label: t.navNotes, icon: <StickyNote size={ICON.md} /> },
+    { r: "docs", label: t.navDocs, icon: <FileText size={ICON.md} /> },
     // The reader tab only exists while a document is open: no dead, disabled tab.
     ...(p.readerAvailable ? [{ r: "reader" as Route, label: t.navReader, icon: <BookOpen size={ICON.md} /> }] : []),
   ];
   // One ink pill per bar slides to the current item instead of each item lighting up on its own.
   const navIndex = items.findIndex((i) => i.r === current);
-  const tabOrder = [...items.filter((i) => i.r !== "reader").map((i) => i.r), "settings", ...items.filter((i) => i.r === "reader").map((i) => i.r)];
+  // Settings has no tab on phones: its gear is at the top of Home.
+  const tabOrder = items.map((i) => i.r);
   const tabIndex = tabOrder.indexOf(current);
   return (
     <div className={rail ? "shell rail" : "shell"}>
@@ -536,14 +545,6 @@ export default function Layout(p: Props) {
             {i.label}
           </button>
         ))}
-        <button
-          className={hasUpdate ? "has-update" : undefined}
-          onClick={() => setSettings(true)}
-          aria-label={hasUpdate ? `${t.settings} — ${t.updBadge}` : undefined}
-        >
-          {settingsIcon}
-          {t.settings}
-        </button>
         {items
           .filter((i) => i.r === "reader")
           .map((i) => (

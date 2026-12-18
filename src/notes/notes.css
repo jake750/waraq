@@ -1,0 +1,662 @@
+/* Notes: a warm wall of cards, coloured paper, and a pencil-yellow button. */
+
+.notes {
+  --check: var(--note-accent);
+  --tool-on: var(--note-soft);
+  --tool-on-text: var(--note-accent);
+  --rt-link: var(--note-accent);
+  display: flex;
+  block-size: 100%;
+  min-block-size: 0;
+  background: var(--note-desk);
+}
+.nt-list {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+.notes[data-beside] .nt-list {
+  flex: 0 0 380px;
+  border-inline-end: var(--hairline);
+}
+.notes[data-beside] .nt-head {
+  gap: 0;
+}
+.notes[data-beside] .nt-head h1 {
+  font-size: var(--fs-2xl);
+}
+.nt-tabs button {
+  display: grid;
+  place-items: center;
+  min-inline-size: 44px;
+}
+@media (max-width: 719px) {
+  .nt-tabs button {
+    min-inline-size: 38px;
+    padding-inline: 0;
+  }
+}
+.notes .segmented button[aria-pressed="true"] {
+  color: var(--note-accent);
+}
+.nt-pickbar {
+  background: var(--note-soft);
+}
+.nt-body {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--sp-4) calc(var(--sp-24) + env(safe-area-inset-bottom));
+}
+.nt-body > * + * {
+  margin-top: var(--sp-3);
+}
+.nt-section {
+  margin-block: var(--sp-4) var(--sp-2);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.nt-search {
+  display: grid;
+  gap: var(--sp-2);
+}
+.nt-chips {
+  flex-wrap: nowrap;
+  margin-inline: calc(-1 * var(--sp-4));
+  padding-inline: var(--sp-4);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nt-chips .chip {
+  flex: none;
+  gap: var(--sp-1-5);
+}
+.nt-chips .chip i {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--r-round);
+  background: var(--dot, var(--text-3));
+}
+.nt-chips small {
+  color: var(--text-3);
+}
+.notes .chip[aria-pressed="true"] {
+  border-color: var(--note-accent);
+  background: var(--note-soft);
+  color: var(--note-accent);
+}
+
+/* ---------- Colours ---------- one attribute sets the paper and the dot everywhere. */
+[data-color="plain"] {
+  --note: var(--surface);
+  --dot: var(--stroke-strong);
+}
+[data-color="amber"] {
+  --note: var(--note-amber);
+  --dot: var(--dot-amber);
+}
+[data-color="rose"] {
+  --note: var(--note-rose);
+  --dot: var(--dot-rose);
+}
+[data-color="green"] {
+  --note: var(--note-green);
+  --dot: var(--dot-green);
+}
+[data-color="blue"] {
+  --note: var(--note-blue);
+  --dot: var(--dot-blue);
+}
+[data-color="violet"] {
+  --note: var(--note-violet);
+  --dot: var(--dot-violet);
+}
+[data-color="gray"] {
+  --note: var(--note-gray);
+  --dot: var(--dot-gray);
+}
+
+/* ---------- Cards ---------- */
+.nt-grid {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2-5);
+}
+.nt-grid > div {
+  flex: 1;
+  min-inline-size: 0;
+  display: grid;
+  gap: var(--sp-2-5);
+}
+.nt-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  border-radius: var(--r-md);
+  background: var(--note);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+@media (hover: hover) {
+  .nt-card:hover {
+    box-shadow: var(--elev-2);
+  }
+}
+.nt-card:is([data-on], [data-open]) {
+  border-color: var(--note-accent);
+  box-shadow: 0 0 0 1px var(--note-accent);
+}
+.nt-open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.nt-card > img {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 180px;
+  object-fit: cover;
+  background: var(--page-bg);
+}
+.nt-card-body {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+}
+.nt-card h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nt-card p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-base-sm);
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+}
+.nt-card mark {
+  color: inherit;
+  background: var(--hit-bg);
+  border-radius: var(--r-2xs);
+}
+.nt-card-todos {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  font-size: var(--fs-base-sm);
+  list-style: none;
+}
+.nt-card-todos li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+/* Above the card's open button, so it can be ticked without opening the note. */
+.nt-card-todos .nt-check {
+  position: relative;
+}
+.nt-card-todos span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-card-todos li[data-done] span {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.nt-card footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.nt-card footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-0-5);
+}
+.nt-card footer [data-missed] {
+  color: var(--danger);
+}
+.nt-badge::before {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  margin-inline-end: var(--sp-0-5);
+  border-radius: var(--r-round);
+  background: var(--dot);
+}
+
+/* The yellow button, with the other kinds of note beside it. */
+.nt-fab {
+  position: absolute;
+  inset-block-end: calc(var(--sp-5) + env(safe-area-inset-bottom));
+  inset-inline-end: var(--sp-5);
+  z-index: var(--z-float);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+/* Its open menu goes over the tab bar. */
+.nt-fab:has(.tone-menu) {
+  z-index: var(--z-dialog);
+}
+.nt-fab-main,
+.nt-fab-more {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-round);
+  box-shadow: var(--elev-3);
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease-spring);
+}
+.nt-fab-main {
+  inline-size: 58px;
+  block-size: 58px;
+  background: var(--note-fab);
+  color: var(--mark-ink);
+}
+.nt-fab-more {
+  inline-size: 44px;
+  block-size: 44px;
+  background: var(--surface);
+  color: var(--note-accent);
+}
+:is(.nt-fab-main, .nt-fab-more):active {
+  transform: scale(0.93);
+}
+
+/* ---------- The note ---------- */
+.nt-editor {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--note);
+}
+.nt-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  cursor: text;
+}
+.nt-page {
+  --nt-size: 1.0625rem;
+  --nt-lh: 1.7;
+  max-inline-size: 760px;
+  margin-inline: auto;
+  padding: var(--sp-1) var(--sp-5) var(--sp-18);
+  cursor: auto;
+}
+.nt-page[data-size="0"] {
+  --nt-size: 0.9375rem;
+}
+.nt-page[data-size="2"] {
+  --nt-size: 1.3125rem;
+}
+.nt-page[data-loose] {
+  --nt-lh: 2.1;
+}
+.nt-title {
+  display: block;
+  inline-size: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-2xl);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.nt-title::placeholder {
+  color: var(--text-3);
+}
+.nt-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0 0 var(--sp-3);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.nt-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: 28px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.nt-text .rt {
+  --line: calc(var(--nt-size) * var(--nt-lh));
+  min-block-size: 45vh;
+  font-size: var(--nt-size);
+  line-height: var(--nt-lh);
+}
+.nt-text .rt p {
+  margin: 0;
+}
+.nt-text .rt h1 {
+  font-size: 1.5em;
+}
+.nt-text .rt h2 {
+  font-size: 1.28em;
+}
+.nt-text .rt h3 {
+  font-size: 1.12em;
+}
+.nt-page[data-font="naskh"] .rt {
+  font-family: "Noto Naskh Arabic", "IBM Plex Sans Arabic", serif;
+}
+.nt-page[data-font="ruqaa"] .rt {
+  font-family: "Aref Ruqaa", "IBM Plex Sans Arabic", serif;
+}
+.nt-page[data-font="mono"] .rt {
+  font-family: "Cascadia Mono", "Courier New", "IBM Plex Sans Arabic", monospace;
+}
+/* Paper under the text, ruled to its line height. */
+.nt-editor[data-paper="lines"] .nt-text .rt {
+  background: linear-gradient(to bottom, transparent calc(var(--line) - 1px), var(--rule) 0) 0 0 / 100% var(--line);
+}
+.nt-editor[data-paper="grid"] .nt-text .rt {
+  background:
+    linear-gradient(to bottom, transparent calc(var(--line) - 1px), var(--rule) 0) 0 0 / 100% var(--line),
+    linear-gradient(to right, transparent calc(var(--line) - 1px), var(--rule) 0) 0 0 / var(--line) 100%;
+}
+.nt-editor[data-paper="dots"] .nt-text .rt {
+  background: radial-gradient(circle, var(--rule) 1.4px, transparent 1.6px) 0 0 / var(--line) var(--line);
+}
+/* On ruled paper every line takes whole rows, so the words stay between the lines. */
+.nt-editor:is([data-paper="lines"], [data-paper="grid"], [data-paper="dots"]) .rt :is(h1, h2, h3, p, ul, ol, li > p) {
+  margin-block: 0;
+  line-height: var(--line);
+}
+.nt-editor[data-hide-done] .rt li[data-checked="true"] {
+  display: none;
+}
+.nt-bottom {
+  flex: none;
+  position: relative;
+  padding: var(--sp-1) var(--sp-2) calc(var(--sp-1) + env(safe-area-inset-bottom));
+  border-block-start: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+.nt-main {
+  justify-content: space-around;
+  max-inline-size: 760px;
+  margin-inline: auto;
+  overflow: visible;
+}
+/* Every button stays on the screen, however narrow. */
+.nt-main > * {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+.nt-main > .w-sep {
+  flex: none;
+}
+.nt-main .nt-plus > .w-tool {
+  inline-size: 100%;
+}
+.nt-panel {
+  display: grid;
+  gap: var(--sp-1);
+  max-inline-size: 760px;
+  margin: 0 auto var(--sp-1);
+  padding: var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--elev-2);
+  animation: rise var(--t-med) var(--ease-out);
+}
+.nt-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nt-row > .w-dot {
+  margin: var(--sp-1-5);
+}
+/* Menus at the bottom of the screen open upward. */
+@media (min-width: 720px) {
+  :is(.nt-plus, .nt-fab .tone-wrap) > .tone-menu {
+    top: auto;
+    bottom: calc(100% + var(--sp-1-5));
+    transform-origin: bottom;
+  }
+}
+
+/* ---------- Sheets ---------- */
+.nt-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.nt-swatch {
+  inline-size: 40px;
+  block-size: 40px;
+  padding: 0;
+  border: 2px solid var(--dot);
+  border-radius: var(--r-round);
+  background: var(--note);
+  cursor: pointer;
+}
+.nt-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--note-accent);
+}
+.nt-swatch-sm,
+.w-chips .nt-swatch {
+  inline-size: 24px;
+  block-size: 24px;
+}
+.nt-folders {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nt-folders li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-block: var(--sp-1);
+  border-block-end: var(--hairline);
+}
+.nt-folders .nt-swatch-sm {
+  margin-inline-end: var(--sp-2);
+}
+.nt-folders .settings-hint {
+  margin: 0;
+}
+.nt-folders .nt-colors {
+  flex-basis: 100%;
+  padding-block: var(--sp-2);
+}
+.nt-door {
+  max-inline-size: 360px;
+  margin: var(--sp-8) auto 0;
+}
+.w-sheet .nt-door {
+  max-inline-size: none;
+  margin: 0;
+}
+.nt-warn {
+  color: var(--warning);
+}
+
+/* ---------- Tasks ---------- */
+.nt-tasks {
+  max-inline-size: 760px;
+  margin-inline: auto;
+}
+.nt-add {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: 52px;
+  margin-bottom: var(--sp-3);
+  padding-inline: var(--sp-3);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--note-accent);
+}
+.nt-add:focus-within {
+  border-color: var(--note-accent);
+}
+.nt-add input,
+.nt-task-text {
+  flex: 1;
+  min-inline-size: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.nt-progress {
+  block-size: 4px;
+  margin-block: var(--sp-3);
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--stroke);
+}
+.nt-progress i {
+  display: block;
+  block-size: 100%;
+  background: var(--note-fab);
+  transform-origin: left;
+  transition: transform var(--t-slow) var(--ease-out);
+}
+.nt-progress i:dir(rtl) {
+  transform-origin: right;
+}
+.nt-tasklist {
+  display: grid;
+  gap: var(--sp-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nt-tasklist li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-block-size: 52px;
+  padding-inline: var(--sp-1);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.nt-tasklist li[data-done] {
+  padding-inline-start: var(--sp-3);
+}
+.nt-tasklist li[data-drag] {
+  opacity: 0.5;
+}
+.nt-tasklist li[data-before] {
+  box-shadow: 0 -3px 0 var(--note-accent);
+}
+.nt-tasklist[data-last] {
+  box-shadow: 0 3px 0 var(--note-accent);
+}
+.nt-tasklist .nt-check {
+  inline-size: 22px;
+  block-size: 22px;
+}
+.nt-grip {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  touch-action: none;
+  cursor: grab;
+}
+.nt-task {
+  flex: 1;
+  min-inline-size: 0;
+  display: grid;
+}
+.nt-task-text {
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding: 0;
+  text-overflow: ellipsis;
+}
+.nt-tasklist li[data-done] .nt-task-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.nt-task small {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.nt-task small[data-late] {
+  color: var(--danger);
+}
+.nt-flag {
+  flex: none;
+  color: var(--danger);
+}
+.nt-donehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: var(--sp-4) var(--sp-2);
+}
+.nt-donehead button:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.nt-donehead [data-folded] {
+  transform: rotate(-90deg);
+}
+@media (pointer: coarse) {
+  :is(.notes, .docs, .dc-editor) .more-sheet .more-keys {
+    display: none;
+  }
+}

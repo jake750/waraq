@@ -6,5 +6,6 @@ test("every shipped dependency is credited in About", () => {
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   const credited = new Set(CREDITS.map((c) => c.pkg).filter(Boolean));
   const shipped = Object.keys(pkg.dependencies).filter((d) => !d.startsWith("@tauri-apps/plugin-"));
-  expect(shipped.filter((d) => !credited.has(d) && d !== "react-dom")).toEqual([]);
+  // Tiptap ships as many packages under one name.
+  expect(shipped.filter((d) => !credited.has(d) && d !== "react-dom" && !d.startsWith("@tiptap/"))).toEqual([]);
 });

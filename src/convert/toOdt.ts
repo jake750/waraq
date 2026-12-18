@@ -3,6 +3,7 @@
 import JSZip from "jszip";
 import { escapeHtml as esc } from "./sanitize";
 import { ARABIC_SCRIPT } from "../text/arabic";
+import { cssColor, cssPt, styleOf } from "./css";
 
 const NS = [
   'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"',
@@ -37,10 +38,35 @@ const BLOCKS = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "O
 const rtlText = (s: string) => (s.match(new RegExp(ARABIC_SCRIPT.source, "g"))?.length ?? 0) > (s.match(/[A-Za-z]/g)?.length ?? 0);
 
 /** The document's content as ODF, plus its pictures. */
-export function odfBody(html: string): { xml: string; pictures: { name: string; type: string; bytes: Uint8Array }[] } {
+export function odfBody(html: string): { xml: string; styles: string; pictures: { name: string; type: string; bytes: Uint8Array }[] } {
   const doc = new DOMParser().parseFromString(`<!DOCTYPE html><html><body>${html}</body></html>`, "text/html");
   const pictures: { name: string; type: string; bytes: Uint8Array }[] = [];
   let tables = 0;
+  // Styles of their own for what the fixed ones don't cover, one per different look.
+  const made = new Map<string, string>();
+  const styleFor = (family: "text" | "paragraph", parent: string, inner: string) => {
+    const key = `style:family="${family}"${parent ? ` style:parent-style-name="${parent}"` : ""}>${inner}`;
+    let name = made.get(key);
+    if (!name) made.set(key, (name = `W${made.size + 1}`));
+    return name;
+  };
+  /** The look an inline element's style and tag give its words (null: none of its own). */
+  const look = (el: Element): string | null => {
+    const s = styleOf(el);
+    const out: string[] = [];
+    const color = cssColor(s.color);
+    const bg = cssColor(s["background-color"]) ?? (el.tagName === "MARK" ? "#FFF2A8" : null);
+    const size = cssPt(s["font-size"]);
+    const face = el.tagName === "CODE" ? "Consolas" : s["font-family"]?.split(",")[0].replace(/["']/g, "").trim();
+    if (color) out.push(`fo:color="${color}"`);
+    if (bg) out.push(`fo:background-color="${bg}"`);
+    if (size) out.push(`fo:font-size="${size}pt" style:font-size-complex="${size}pt"`);
+    if (face) out.push(`fo:font-family="${esc(face)}" style:font-family-complex="${esc(face)}"`);
+    if (["S", "DEL", "STRIKE"].includes(el.tagName)) out.push('style:text-line-through-style="solid"');
+    if (el.tagName === "SUB") out.push('style:text-position="sub 58%"');
+    if (el.tagName === "SUP") out.push('style:text-position="super 58%"');
+    return out.length ? styleFor("text", "", `<style:text-properties ${out.join(" ")}/>`) : null;
+  };
   const dirOf = (el: Element | null, text: string): "rtl" | "ltr" => {
     for (let e = el; e; e = e.parentElement) {
       const d = e.getAttribute("dir");
@@ -84,12 +110,26 @@ export function odfBody(html: string): { xml: string; pictures: { name: string; 
       }
       case "IMG":
         return picture(el);
-      default:
-        return kids();
+      default: {
+        const style = look(el);
+        return style ? `<text:span text:style-name="${style}">${kids()}</text:span>` : kids();
+      }
     }
   };
   const para = (el: Element | null, content: string, text: string, tag = "p", level = 0) => {
     const d = dirOf(el, text);
+    const s = el ? styleOf(el) : {};
+    const side = s["text-align"];
+    const indent = Number(el?.getAttribute("data-indent")) || 0;
+    const props = [
+      side && ["left", "right", "center", "justify"].includes(side) ? `fo:text-align="${side}"` : "",
+      parseFloat(s["line-height"] ?? "") > 0 ? `fo:line-height="${Math.round(parseFloat(s["line-height"]) * 100)}%"` : "",
+      indent ? `fo:margin-${d === "rtl" ? "right" : "left"}="${indent * 0.85}cm"` : "",
+    ].filter(Boolean);
+    if (props.length) {
+      const own = styleFor("paragraph", tag === "h" ? `Heading_20_${level}` : "Standard", `<style:paragraph-properties style:writing-mode="${d === "rtl" ? "rl-tb" : "lr-tb"}" ${props.join(" ")}/>`);
+      return tag === "h" ? `<text:h text:style-name="${own}" text:outline-level="${level}">${content}</text:h>` : `<text:p text:style-name="${own}">${content}</text:p>`;
+    }
     return tag === "h"
       ? `<text:h text:style-name="H${level}${d}" text:outline-level="${level}">${content}</text:h>`
       : `<text:p text:style-name="P${d}">${content}</text:p>`;
@@ -119,6 +159,7 @@ export function odfBody(html: string): { xml: string; pictures: { name: string; 
     if (/^H[1-6]$/.test(tag)) return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text, "h", Math.min(3, Number(tag[1])));
     if (tag === "P") return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text);
     if (tag === "PRE") return para(el, (el.textContent ?? "").split("\n").map(esc).join("<text:line-break/>"), text);
+    if (el.hasAttribute("data-page-break")) return `<text:p text:style-name="${styleFor("paragraph", "Standard", '<style:paragraph-properties fo:break-after="page"/>')}"/>`;
     if (tag === "HR") return '<text:p text:style-name="Pltr"/>';
     if (tag === "UL" || tag === "OL")
       return (
@@ -134,7 +175,7 @@ export function odfBody(html: string): { xml: string; pictures: { name: string; 
       const cols = Math.max(1, ...rows.map((r) => Array.from(r.children).filter((c) => c.tagName === "TD" || c.tagName === "TH").length));
       tables++;
       return (
-        `<table:table table:name="Table${tables}" table:style-name="Tbl"><table:table-column table:number-columns-repeated="${cols}"/>` +
+        `<table:table table:name="Table${tables}" table:style-name="${dirOf(el, el.textContent ?? "") === "rtl" ? "TblR" : "Tbl"}"><table:table-column table:number-columns-repeated="${cols}"/>` +
         rows
           .map((r) => {
             const cells = Array.from(r.children).filter((c) => c.tagName === "TD" || c.tagName === "TH");
@@ -152,7 +193,9 @@ export function odfBody(html: string): { xml: string; pictures: { name: string; 
     }
     return blocks(el);
   };
-  return { xml: blocks(doc.body), pictures };
+  const xml = blocks(doc.body);
+  const styles = [...made].map(([key, name]) => `<style:style style:name="${name}" ${key}</style:style>`).join("");
+  return { xml, styles, pictures };
 }
 
 const SIZES = ["20pt", "16pt", "13pt"];
@@ -170,6 +213,7 @@ const AUTO_STYLES =
   `<style:style style:name="Ti" style:family="text"><style:text-properties fo:font-style="italic" style:font-style-complex="italic"/></style:style>` +
   `<style:style style:name="Tu" style:family="text"><style:text-properties style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"/></style:style>` +
   `<style:style style:name="Tbl" style:family="table"><style:table-properties style:width="16cm" table:align="margins"/></style:style>` +
+  `<style:style style:name="TblR" style:family="table"><style:table-properties style:width="16cm" table:align="margins" style:writing-mode="rl-tb"/></style:style>` +
   `<style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:padding="0.1cm" fo:border="0.5pt solid #999999"/></style:style>` +
   `<text:list-style style:name="Lbul">${[1, 2, 3]
     .map((l) => `<text:list-level-style-bullet text:level="${l}" text:bullet-char="•"><style:list-level-properties text:space-before="${(l - 1) * 0.6 + 0.6}cm" text:min-label-width="0.6cm"/></text:list-level-style-bullet>`)
@@ -191,12 +235,12 @@ ${SIZES.map((s, i) => `<style:style style:name="Heading_20_${i + 1}" style:displ
 
 /** The ODT file of `title` and `body` (sanitized HTML). */
 export async function htmlToOdt(title: string, body: string): Promise<Uint8Array> {
-  const { xml, pictures } = odfBody(body);
+  const { xml, styles, pictures } = odfBody(body);
   const zip = new JSZip();
   zip.file("mimetype", "application/vnd.oasis.opendocument.text", { compression: "STORE" });
   zip.file(
     "content.xml",
-    `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content ${NS} office:version="1.3"><office:automatic-styles>${AUTO_STYLES}</office:automatic-styles><office:body><office:text>${xml || '<text:p text:style-name="Pltr"/>'}</office:text></office:body></office:document-content>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content ${NS} office:version="1.3"><office:automatic-styles>${AUTO_STYLES}${styles}</office:automatic-styles><office:body><office:text>${xml || '<text:p text:style-name="Pltr"/>'}</office:text></office:body></office:document-content>\n`,
   );
   zip.file("styles.xml", STYLES);
   zip.file(

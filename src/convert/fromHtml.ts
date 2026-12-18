@@ -2,7 +2,9 @@
 import TurndownService from "turndown";
 import { escapeHtml } from "./sanitize";
 
-export type PageOpts = { size: "A4" | "Letter"; landscape: boolean; marginMm: number };
+export type PageOpts = { size: "A4" | "Letter" | "A5" | "Legal"; landscape: boolean; marginMm: number; /** top, right, bottom, left in mm, when they differ from `marginMm`. */ margins?: [number, number, number, number] };
+/** Paper sizes in mm, upright. */
+export const PAPER_MM: Record<PageOpts["size"], [number, number]> = { A4: [210, 297], Letter: [215.9, 279.4], A5: [148, 210], Legal: [215.9, 355.6] };
 export const DEFAULT_PAGE: PageOpts = { size: "A4", landscape: false, marginMm: 18 };
 
 export const BLOCK = new Set(["P", "DIV", "SECTION", "ARTICLE", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "UL", "OL", "TABLE", "TR", "BLOCKQUOTE", "PRE", "FIGURE", "HEADER", "FOOTER", "DL", "DT", "DD", "HR"]);
@@ -71,14 +73,14 @@ export function htmlToMarkdown(body: string): string {
 // ---- Printable HTML page ---------------------------------------------------------------
 const FONTS = `"Traditional Arabic", "Simplified Arabic", "Noto Naskh Arabic", "Amiri", "Segoe UI", Arial, sans-serif`;
 
-export function htmlDocument(title: string, body: string, opts: PageOpts = DEFAULT_PAGE): string {
+export function htmlDocument(title: string, body: string, opts: PageOpts = DEFAULT_PAGE, css = ""): string {
   const size = `${opts.size} ${opts.landscape ? "landscape" : "portrait"}`;
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">
 <title>${escapeHtml(title)}</title>
 <style>
-@page { size: ${size}; margin: ${opts.marginMm}mm; }
+@page { size: ${size}; margin: ${opts.margins ? opts.margins.map((m) => `${m}mm`).join(" ") : `${opts.marginMm}mm`}; }
 html { font-family: ${FONTS}; font-size: 12pt; line-height: 1.6; color: #111; }
 body { margin: 0; unicode-bidi: plaintext; }
 h1 { font-size: 20pt; } h2 { font-size: 16pt; } h3 { font-size: 14pt; }
@@ -90,12 +92,13 @@ tr { page-break-inside: avoid; }
 td, th { border: 1px solid #888; padding: 4px 8px; vertical-align: top; text-align: start; }
 pre, code { font-family: Consolas, "Courier New", monospace; white-space: pre-wrap; }
 blockquote { margin: 0 1.5em; color: #333; }
+${css}
 </style></head>
 <body>${body}</body></html>`;
 }
 
 // ---- DOCX ----------------------------------------------------------------------------------
 // The writer and the docx library (about 240 kB) are loaded only when a DOCX is written.
-export async function htmlToDocx(title: string, body: string): Promise<Uint8Array> {
-  return (await import("./toDocx")).htmlToDocx(title, body);
+export async function htmlToDocx(title: string, body: string, setup?: import("./toDocx").DocxSetup): Promise<Uint8Array> {
+  return (await import("./toDocx")).htmlToDocx(title, body, setup);
 }

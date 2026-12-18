@@ -2,7 +2,7 @@
  * Files another Android app handed us. `view`: "Open with" (show it) rather than "Share".
  * `shortcut`: a launcher shortcut (long-press on the app icon) that was tapped.
  */
-export type Incoming = { uris: string[]; view: boolean; shortcut?: "open" | "last" | "convert" };
+export type Incoming = { uris: string[]; view: boolean; shortcut?: "open" | "last" | "convert"; /** The note whose reminder was tapped. */ note?: string };
 
 /**
  * Takes the files waiting in the Android plugin and passes them on. A failed take (the plugin not
@@ -23,7 +23,7 @@ export function incomingTaker(
         await wait(150 * (i + 1));
         continue;
       }
-      if (got.uris.length || got.shortcut) onFiles(got);
+      if (got.uris.length || got.shortcut || got.note) onFiles(got);
       return;
     }
   };

@@ -29,7 +29,10 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -39,7 +42,7 @@ import java.io.File
 import java.io.FileInputStream
 
 /** Android-only services for Waraq: saving outputs to Downloads, sharing, file names, HTML → PDF printing. */
-@TauriPlugin
+@TauriPlugin(permissions = [Permission(strings = ["android.permission.POST_NOTIFICATIONS"], alias = "notify")])
 class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
 
   private var page: WebView? = null
@@ -75,6 +78,7 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
     result.put("uris", list)
     result.put("view", view)
     if (shortcut != null) result.put("shortcut", shortcut)
+    IncomingFiles.takeNote()?.let { result.put("note", it) }
     invoke.resolve(result)
   }
 
@@ -233,6 +237,42 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject("no-app", e)
     }
+  }
+
+  /** Opens the system share sheet for words (a note's text). */
+  @Command
+  fun shareText(invoke: Invoke) {
+    val args = invoke.getArgs()
+    val send = Intent(Intent.ACTION_SEND).apply {
+      type = "text/plain"
+      putExtra(Intent.EXTRA_TEXT, args.getString("text") ?: "")
+      args.getString("title")?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
+    }
+    try {
+      activity.startActivity(Intent.createChooser(send, null))
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("no-app", e)
+    }
+  }
+
+  /** The notes' reminders, all of them: each gets an alarm that rings with the app closed. */
+  @Command
+  fun reminders(invoke: Invoke) {
+    Reminders.replace(activity.applicationContext, invoke.getArgs().getJSONArray("due"))
+    invoke.resolve()
+  }
+
+  /** Asks to show notifications (Android 13+ has a permission for it). */
+  @Command
+  fun askNotify(invoke: Invoke) {
+    if (Build.VERSION.SDK_INT < 33 || getPermissionState("notify") == PermissionState.GRANTED) return notifyAnswered(invoke)
+    requestPermissionForAlias("notify", invoke, "notifyAnswered")
+  }
+
+  @PermissionCallback
+  fun notifyAnswered(invoke: Invoke) {
+    invoke.resolve(JSObject().put("ok", androidx.core.app.NotificationManagerCompat.from(activity).areNotificationsEnabled()))
   }
 
   /** Opens the system installer on a downloaded update (the same signing key is required to install over this app). */
@@ -456,7 +496,12 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.getArgs()
     val htmlPath = args.getString("htmlPath") ?: return invoke.reject("bad-input")
     val outPath = args.getString("outPath") ?: return invoke.reject("bad-input")
-    val letter = args.getString("size") == "Letter"
+    val paper = when (args.getString("size")) {
+      "Letter" -> PrintAttributes.MediaSize.NA_LETTER
+      "Legal" -> PrintAttributes.MediaSize.NA_LEGAL
+      "A5" -> PrintAttributes.MediaSize.ISO_A5
+      else -> PrintAttributes.MediaSize.ISO_A4
+    }
     val landscape = args.getBoolean("landscape", false)
     // The page is read off the calling thread; a missing or unreadable file is bad input, not a crash.
     Thread {
@@ -465,12 +510,12 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
       } catch (e: Exception) {
         return@Thread invoke.reject("bad-input")
       }
-      activity.runOnUiThread { printHtml(invoke, html, File(outPath), letter, landscape) }
+      activity.runOnUiThread { printHtml(invoke, html, File(outPath), paper, landscape) }
     }.start()
   }
 
   /** Lays the page out in an offscreen WebView and prints it to `out`. Settles `invoke` exactly once. */
-  private fun printHtml(invoke: Invoke, html: String, out: File, letter: Boolean, landscape: Boolean) {
+  private fun printHtml(invoke: Invoke, html: String, out: File, paper: PrintAttributes.MediaSize, landscape: Boolean) {
     val wv = WebView(activity)
     val settled = java.util.concurrent.atomic.AtomicBoolean(false)
     val cancel = android.os.CancellationSignal()
@@ -498,8 +543,7 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
         if (started) return
         started = true
         try {
-          var media = if (letter) PrintAttributes.MediaSize.NA_LETTER else PrintAttributes.MediaSize.ISO_A4
-          if (landscape) media = media.asLandscape()
+          val media = if (landscape) paper.asLandscape() else paper
           val attrs = PrintAttributes.Builder()
             .setMediaSize(media)
             .setResolution(PrintAttributes.Resolution("pdf", "pdf", 300, 300))

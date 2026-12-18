@@ -2,4 +2,7 @@
     <string name="shortcut_open">فتح ملف</string>
     <string name="shortcut_last">آخر ملف</string>
     <string name="shortcut_convert">تحويل</string>
+    <string name="reminders">التذكيرات</string>
+    <string name="reminder">تذكير</string>
+    <string name="reminder_open">اضغط لفتح الملاحظة</string>
 </resources>

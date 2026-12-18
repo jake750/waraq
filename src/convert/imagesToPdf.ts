@@ -7,7 +7,7 @@ import { ConvertError } from "./errors";
 export type ImageInput = { bytes: Uint8Array; fmt: "png" | "jpg" };
 export type ImagesOpts = PageOpts & { fit: "page" | "image" };
 
-const SIZES = { A4: [595.28, 841.89], Letter: [612, 792] } as const;
+const SIZES = { A4: [595.28, 841.89], Letter: [612, 792], A5: [419.53, 595.28], Legal: [612, 1008] } as const;
 const MM = 72 / 25.4;
 const PX = 0.75; // 96 dpi pixels → points
 

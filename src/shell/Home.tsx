@@ -1,11 +1,12 @@
-import { FilePen, FileStack, FileUp, Minimize2, FileOutput } from "lucide-react";
+import { FilePen, FileStack, FileUp, Minimize2, FileOutput, ScanLine, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { isAndroid, isMac } from "../platform";
 import { onRovingKey } from "../ui/roving";
+import { OPEN_SETTINGS } from "./events";
 import { ICON } from "./icons";
 
-export type QuickAction = "convert" | "edit" | "merge" | "compress";
+export type QuickAction = "convert" | "edit" | "merge" | "compress" | "scan";
 
 type Props = {
   onOpen(): void;
@@ -13,16 +14,19 @@ type Props = {
   /** The pointer or focus reached a quick action: its screen's code can start loading. */
   onIntent?(a: QuickAction): void;
   dragOver: boolean;
+  /** A new version waits: the gear says so (phones). */
+  hasUpdate?: boolean;
   recent: ReactNode;
 };
 
-export default function Home({ onOpen, onQuick, onIntent, dragOver, recent }: Props) {
+export default function Home({ onOpen, onQuick, onIntent, dragOver, hasUpdate, recent }: Props) {
   const t = useT();
   const quick: [QuickAction, string, ReactNode][] = [
     ["convert", t.quickConvert, <FileOutput size={ICON.md} />],
     ["edit", t.quickEdit, <FilePen size={ICON.md} />],
     ["merge", t.quickMerge, <FileStack size={ICON.md} />],
     ["compress", t.quickCompress, <Minimize2 size={ICON.md} />],
+    ["scan", t.quickScan, <ScanLine size={ICON.md} />],
   ];
   return (
     <div className="home page-scroll">
@@ -31,6 +35,12 @@ export default function Home({ onOpen, onQuick, onIntent, dragOver, recent }: Pr
         <header className="home-brand">
           <img src="/logo.svg" alt="" />
           <span>{t.appName}</span>
+          <button type="button" className="icon-btn home-settings" onClick={() => window.dispatchEvent(new Event(OPEN_SETTINGS))} aria-label={hasUpdate ? `${t.settings} — ${t.updBadge}` : t.settings} title={t.settings}>
+            <span className="badge-wrap">
+              <Settings size={ICON.md} />
+              {hasUpdate && <span className="badge-dot" aria-hidden />}
+            </span>
+          </button>
         </header>
         <section className={`dropzone fold${dragOver ? " over" : ""}`}>
           <div className="dropzone-icon">

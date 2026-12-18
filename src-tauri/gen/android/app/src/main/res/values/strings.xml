@@ -4,4 +4,7 @@
     <string name="shortcut_open">Open a file</string>
     <string name="shortcut_last">Last file</string>
     <string name="shortcut_convert">Convert</string>
+    <string name="reminders">Reminders</string>
+    <string name="reminder">Reminder</string>
+    <string name="reminder_open">Tap to open the note</string>
 </resources>

@@ -47,7 +47,13 @@ async fn call<T>(_app: &tauri::AppHandle, _method: &'static str, _args: Value) -
 
 #[cfg(target_os = "android")]
 pub async fn html_to_pdf(app: &tauri::AppHandle, html_path: String, out_path: String, opts: crate::print::PrintOpts) -> Result<(), String> {
-    let size = if opts.size == crate::print::PaperSize::Letter { "Letter" } else { "A4" };
+    use crate::print::PaperSize;
+    let size = match opts.size {
+        PaperSize::A4 => "A4",
+        PaperSize::Letter => "Letter",
+        PaperSize::A5 => "A5",
+        PaperSize::Legal => "Legal",
+    };
     let _: Value = call(
         app,
         "htmlToPdf",
@@ -194,6 +200,48 @@ pub struct Incoming {
     /// A launcher shortcut that was tapped: "open", "last" or "convert".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shortcut: Option<String>,
+    /// The note whose reminder was tapped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+
+/// Ids of notes are letters, digits and dashes (made by the page); any app can send our activity an intent.
+pub fn note_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Due {
+    id: String,
+    title: String,
+    at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repeat: Option<String>,
+}
+
+/// Sets the alarms of the notes' reminders (Reminders.kt); the list replaces the one before.
+#[tauri::command]
+pub async fn android_reminders(app: tauri::AppHandle, due: Vec<Due>) -> Result<(), String> {
+    let _: Value = call(&app, "reminders", serde_json::json!({ "due": due })).await?;
+    Ok(())
+}
+
+/// Asks to show notifications where a permission is needed. False: refused.
+#[tauri::command]
+pub async fn android_ask_notify(app: tauri::AppHandle) -> Result<bool, String> {
+    let r: Flag = call(&app, "askNotify", serde_json::json!({})).await?;
+    Ok(r.ok)
+}
+
+/// The system share sheet with plain words.
+#[tauri::command]
+pub async fn android_share_text(app: tauri::AppHandle, text: String, title: String) -> Result<(), String> {
+    // An intent holds about a megabyte in all; a longer text is shared as a file.
+    if text.len() > 300_000 {
+        return Err("too-long".into());
+    }
+    let _: Value = call(&app, "shareText", serde_json::json!({ "text": text, "title": title })).await?;
+    Ok(())
 }
 
 /// Files another app asked us to open or shared with us, not yet handled.
@@ -203,6 +251,7 @@ pub async fn android_incoming(app: tauri::AppHandle) -> Result<Incoming, String>
     let mut got: Incoming = call(&app, "incoming", serde_json::json!({})).await?;
     got.uris.retain(|u| incoming_uri_ok(u));
     got.shortcut = got.shortcut.filter(|s| SHORTCUTS.contains(&s.as_str()));
+    got.note = got.note.filter(|n| note_id_ok(n));
     Ok(got)
 }
 
@@ -296,6 +345,14 @@ mod tests {
         assert!(is_package_mime("application/vnd.android.package-archive"));
         assert!(is_package_mime(" Application/VND.android.package-archive"));
         assert!(!is_package_mime("application/pdf"));
+    }
+
+    #[test]
+    fn note_ids_are_plain() {
+        assert!(note_id_ok("3f0c9a52-1b7e-4c2d-9a51-0d2b8c6e7f10"));
+        assert!(!note_id_ok(""));
+        assert!(!note_id_ok("../x"));
+        assert!(!note_id_ok(&"a".repeat(65)));
     }
 
     #[test]

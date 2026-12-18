@@ -217,6 +217,31 @@
   --t-theme: 700ms;
   --ease-theme: cubic-bezier(0.45, 0, 0.15, 1);
 
+  /* ---- Notes and Docs ---- pencil yellow for Notes; papers and their dots; ink on highlights. */
+  --note-accent: #8f5200;
+  --note-fab: #ffb627;
+  --note-soft: #fdeecb;
+  --note-desk: #f5f3ee;
+  --note-amber: #fff0c9;
+  --note-rose: #fde3e0;
+  --note-green: #e0f1df;
+  --note-blue: #dfebfc;
+  --note-violet: #ebe2fa;
+  --note-gray: #e8e8e5;
+  --dot-amber: #f0a81c;
+  --dot-rose: #e2746a;
+  --dot-green: #56a75c;
+  --dot-blue: #4b8ae0;
+  --dot-violet: #9268d6;
+  --dot-gray: #8b8d94;
+  --rule: rgba(20, 22, 29, 0.13);
+  --paper-line: #d5dbe8;
+  --mark-ink: #1b1f2a;
+  --mark-default: #fff2a8;
+  --comment-wash: rgba(255, 190, 40, 0.22);
+  --comment-line: rgba(224, 150, 0, 0.75);
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+
   color-scheme: light;
 }
 
@@ -266,6 +291,18 @@
   --text-disabled: #6b7180;
   /* Dark sheets are lit from above: a faint top edge instead of a shadow that black can't show. */
   --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --note-accent: #ffc55c;
+  --note-soft: #3a2d12;
+  --note-desk: #101116;
+  --note-amber: #3a2f17;
+  --note-rose: #3b2526;
+  --note-green: #1f3325;
+  --note-blue: #1d2b42;
+  --note-violet: #2e2642;
+  --note-gray: #2a2d35;
+  --rule: rgba(255, 255, 255, 0.11);
+  /* The check's fill is light here (pale ink, yellow), so its tick is dark. */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23171a22' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 

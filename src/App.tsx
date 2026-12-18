@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { pastedPaths } from "./files/pasted";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { dict, dirFor, LangContext, type Lang, type Strings } from "./i18n";
-import { loadLang, loadMotion, loadRecentSnapshot, loadResume, loadTextScale, loadTheme, resolveTheme, saveRecentSnapshot, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
+import { loadLang, loadMotion, loadRecentSnapshot, loadResume, loadSaveFolder, loadTextScale, loadTheme, resolveTheme, saveRecentSnapshot, saveLang, saveMotion, saveTextScale, saveTheme, type MotionPref, type ThemePref } from "./prefs";
 import { applyTheme, trackLastPress } from "./shell/themeSwitch";
 import Layout, { type Route } from "./shell/Layout";
 import Home, { type QuickAction } from "./shell/Home";
@@ -12,6 +12,8 @@ import { pickFolder, revealOutput, saveOutput } from "./convert/native";
 import type { Tool } from "./tools/ToolsScreen";
 import { OPEN_DOC, TOOL_DROP } from "./shell/events";
 import type { EditSource } from "./editor/EditorScreen";
+import type { Rich } from "./write/engine";
+import { dueBetween, loadDue } from "./notes/reminders";
 import { pickPdfs } from "./tools/pickPdfs";
 import ErrorBoundary from "./shell/ErrorBoundary";
 import NotPdfPrompt from "./convert/NotPdfPrompt";
@@ -67,6 +69,12 @@ const ToolsScreen = lazy(loadTools);
 // while a file is being read and opened, so opening a file waits for nothing more than before.
 const loadReader = () => import("./reader/ReaderScreen");
 const loadConvert = () => import("./convert/ConvertScreen");
+const loadNotes = () => import("./notes/NotesScreen");
+const loadDocs = () => import("./docs/DocsScreen");
+const loadScan = () => import("./scan/ScanSheet");
+const NotesScreen = lazy(loadNotes);
+const DocsScreen = lazy(loadDocs);
+const ScanSheet = lazy(loadScan);
 const ReaderScreen = lazy(loadReader);
 const ConvertScreen = lazy(loadConvert);
 /** Starts loading a screen's code as soon as the user heads for it (hover, focus, touch). */
@@ -75,6 +83,9 @@ const intentFor = (r: Route | QuickAction) => {
   else if (r === "editor" || r === "edit") void loadEditor().catch(() => {});
   else if (r === "convert") void loadConvert().catch(() => {});
   else if (r === "reader") void loadReader().catch(() => {});
+  else if (r === "notes") void loadNotes().catch(() => {});
+  else if (r === "docs") void loadDocs().catch(() => {});
+  else if (r === "scan") void loadScan().catch(() => {});
 };
 
 // id: one per open, so reopening the same file gets a fresh reader (no stale search text).
@@ -146,6 +157,10 @@ export default function App() {
   const updates = useUpdates();
   const [notPdf, setNotPdf] = useState<{ ref: DocRef; name: string; busy: boolean; progress?: number } | null>(null);
   const openAsPdfAbort = useRef<AbortController | null>(null);
+  // A note to open (its reminder was tapped), a note on its way to Docs, and the scanner.
+  const [noteId, setNoteId] = useState<string | null>(null);
+  const [toDocs, setToDocs] = useState<{ title: string; doc: Rich } | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [edit, setEdit] = useState<{ src: EditSource; from: Route } | null>(null);
   const recentStore = useMemo(() => new RecentStore(appKV()), []);
   // The text of recent files, for searching inside all of them (read once a session, at most 300 pages each).
@@ -192,7 +207,7 @@ export default function App() {
   // The window's title says where you are (the editor sets its own, with a mark for unsaved changes).
   useEffect(() => {
     if (route === "editor") return;
-    const place = route === "reader" && open ? open.name : route === "tools" ? t.navTools : route === "convert" ? t.navConvert : null;
+    const place = route === "reader" && open ? open.name : route === "tools" ? t.navTools : route === "convert" ? t.navConvert : route === "notes" ? t.navNotes : route === "docs" ? t.navDocs : null;
     document.title = place ? `${place} — ${t.appName}` : t.appName;
   }, [t, open, route]);
 
@@ -505,8 +520,27 @@ export default function App() {
     const [ref] = await pickPdfs(false);
     if (ref) openDocument(ref);
   };
-  const latest = useRef({ openDocument, t, handleFiles, route, onShortcut });
-  latest.current = { openDocument, t, handleFiles, route, onShortcut };
+  const openNote = useCallback(
+    (id: string) => {
+      setNoteId(id);
+      go("notes");
+    },
+    [go],
+  );
+  // Computers: a note's reminder shows as a message while the app is open (phones use the system's alarms).
+  useEffect(() => {
+    if (isAndroid()) return;
+    let last = Date.now();
+    const id = setInterval(() => {
+      const now = Date.now();
+      const due = dueBetween(loadDue(), last, now);
+      last = now;
+      if (due.length) showToast(t.reminderNow(due[0].title), () => openNote(due[0].id), "info", t.reminderOpen);
+    }, 20_000);
+    return () => clearInterval(id);
+  }, [t, showToast, openNote]);
+  const latest = useRef({ openDocument, t, handleFiles, route, onShortcut, openNote });
+  latest.current = { openDocument, t, handleFiles, route, onShortcut, openNote };
   useEffect(() => {
     if (!inTauri()) return;
     let alive = true;
@@ -522,7 +556,8 @@ export default function App() {
     // Android: files from "Open with" / "Share", at launch and whenever we come back to the front.
     const takeIncoming = incomingTaker(
       () => invoke<Incoming>("android_incoming"),
-      ({ uris, view, shortcut }) => {
+      ({ uris, view, shortcut, note }) => {
+        if (note) return alive && latest.current.openNote(note);
         if (shortcut) return alive && latest.current.onShortcut(shortcut);
         const { handleFiles, route } = latest.current;
         // "Open with" always shows the file; only a shared one joins an open conversion list.
@@ -628,6 +663,7 @@ export default function App() {
   // The editor works on its own copy of the bytes; protected files are refused before it opens.
   const onQuick = async (a: QuickAction) => {
     if (a === "convert") return go("convert");
+    if (a === "scan") return setScanning(true);
     if (a === "edit") {
       const [ref] = await pickPdfs(false);
       if (ref) editDocument(ref);
@@ -814,6 +850,18 @@ export default function App() {
               go("tools");
             }}
           />
+        ) : route === "notes" ? (
+          <NotesScreen
+            onToast={showToast}
+            openId={noteId}
+            onOpened={() => setNoteId(null)}
+            onToDocs={(title, doc) => {
+              setToDocs({ title, doc });
+              go("docs");
+            }}
+          />
+        ) : route === "docs" ? (
+          <DocsScreen onToast={showToast} incoming={toDocs} onTaken={() => setToDocs(null)} />
         ) : route === "reader" && open ? (
           <ReaderScreen
             key={open.id}
@@ -884,6 +932,7 @@ export default function App() {
             onOpen={onPick}
             onQuick={onQuick}
             onIntent={intentFor}
+            hasUpdate={["available", "permission", "failed"].includes(updates.state.status)}
             dragOver={dragOver}
             recent={
               <RecentList
@@ -935,6 +984,20 @@ export default function App() {
         </div>
         </ErrorBoundary>
       </Layout>
+      {scanning && (
+        <Suspense fallback={null}>
+          <ScanSheet
+            onClose={() => setScanning(false)}
+            onDone={async (pages) => {
+              const { scanPdf } = await import("./scan/toPdf");
+              const stamp = new Date().toLocaleString("sv-SE").slice(0, 16).replace(":", ".");
+              const s = await saveOutput(await scanPdf(pages), `${t.scanName} ${stamp}.pdf`, loadSaveFolder() ?? "", "application/pdf");
+              setScanning(false);
+              await openDocument(s.uri ? { kind: "uri", uri: s.uri } : { kind: "path", path: s.path });
+            }}
+          />
+        </Suspense>
+      )}
       <Presence show={!!locked} modal>
       {locked && (
         <PasswordPrompt

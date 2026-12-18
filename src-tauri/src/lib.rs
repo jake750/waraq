@@ -1,5 +1,6 @@
 mod files;
 mod launch;
+mod library;
 mod mobile;
 #[cfg(desktop)]
 mod office;
@@ -62,6 +63,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             files::read_file,
+            library::library_list,
+            library::library_read,
+            library::library_write,
+            library::library_remove,
             files::list_pdfs,
             files::save_output,
             files::open_output,
@@ -84,6 +89,9 @@ pub fn run() {
             office::office_cancel,
             mobile::android_save_to_downloads,
             mobile::android_share,
+            mobile::android_share_text,
+            mobile::android_reminders,
+            mobile::android_ask_notify,
             mobile::android_view,
             mobile::android_display_name,
             mobile::android_incoming,

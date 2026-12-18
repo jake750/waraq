@@ -1,0 +1,348 @@
+// The parts of Waraq's rich text that Tiptap does not have: page breaks, recordings, pictures with a
+// width and a place, a contents list, paragraph spacing, list marks, comments and #tags.
+
+import { Extension, Mark, Node, mergeAttributes } from "@tiptap/core";
+import Image from "@tiptap/extension-image";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { letterDir } from "../text/side";
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    waraq: {
+      insertPageBreak(): ReturnType;
+      insertAudio(a: { src: string; name: string; secs: number }): ReturnType;
+      insertToc(title: string): ReturnType;
+      /** Sets block attributes (indent, spacing …) on every paragraph and heading in the selection. */
+      setBlock(attrs: Record<string, unknown>): ReturnType;
+      indentBlock(by: 1 | -1): ReturnType;
+      setComment(id: string): ReturnType;
+      unsetComment(id: string): ReturnType;
+      setListMark(mark: string | null): ReturnType;
+    };
+  }
+}
+
+export const MAX_INDENT = 8;
+const BLOCKS = ["paragraph", "heading"];
+const num = (v: string | null) => (v && Number.isFinite(parseFloat(v)) ? parseFloat(v) : null);
+
+/** Indents, first-line indents, space around, shading and borders of paragraphs. */
+export const BlockLook = Extension.create({
+  name: "blockLook",
+  addGlobalAttributes() {
+    const style = (name: string, css: string, unit: string) => ({
+      default: null,
+      parseHTML: (el: HTMLElement) => num(el.style.getPropertyValue(css)),
+      renderHTML: (a: Record<string, unknown>) => (a[name] === null || a[name] === undefined ? {} : { style: `${css}: ${a[name]}${unit}` }),
+    });
+    return [
+      {
+        types: BLOCKS,
+        attributes: {
+          indent: {
+            default: 0,
+            parseHTML: (el) => Math.min(MAX_INDENT, Math.max(0, Number(el.getAttribute("data-indent")) || 0)),
+            renderHTML: (a) => (a.indent ? { "data-indent": a.indent, style: `margin-inline-start: ${a.indent * 2}em` } : {}),
+          },
+          firstLine: style("firstLine", "text-indent", "em"),
+          spaceBefore: style("spaceBefore", "margin-top", "pt"),
+          spaceAfter: style("spaceAfter", "margin-bottom", "pt"),
+          lineHeight: style("lineHeight", "line-height", ""),
+          shade: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-shade"),
+            renderHTML: (a) => (a.shade ? { "data-shade": a.shade, style: `background-color: ${a.shade}; padding: 0.4em 0.7em` } : {}),
+          },
+          boxed: {
+            default: false,
+            parseHTML: (el) => el.hasAttribute("data-boxed"),
+            renderHTML: (a) => (a.boxed ? { "data-boxed": "", style: "border: 1px solid #999999; padding: 0.4em 0.7em" } : {}),
+          },
+          /** "title" / "subtitle": the document's own title lines, above Heading 1. */
+          role: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-role"),
+            renderHTML: (a) => (a.role ? { "data-role": a.role } : {}),
+          },
+        },
+      },
+      {
+        types: ["bulletList", "orderedList"],
+        attributes: {
+          mark: {
+            default: null,
+            parseHTML: (el) => el.style.listStyleType || null,
+            renderHTML: (a) => (a.mark ? { style: `list-style-type: ${a.mark}` } : {}),
+          },
+        },
+      },
+      {
+        types: ["tableCell", "tableHeader"],
+        attributes: {
+          fill: {
+            default: null,
+            parseHTML: (el) => el.getAttribute("data-fill"),
+            renderHTML: (a) => (a.fill ? { "data-fill": a.fill, style: `background-color: ${a.fill}` } : {}),
+          },
+        },
+      },
+    ];
+  },
+  addCommands() {
+    const each =
+      (change: (n: PMNode) => Record<string, unknown> | null) =>
+      ({ tr, state, dispatch }: { tr: Transaction; state: EditorState; dispatch?: unknown }) => {
+        let any = false;
+        const { from, to } = state.selection;
+        state.doc.nodesBetween(from, to, (n, pos) => {
+          if (!BLOCKS.includes(n.type.name)) return;
+          const attrs = change(n);
+          if (!attrs) return;
+          any = true;
+          if (dispatch) tr.setNodeMarkup(pos, undefined, { ...n.attrs, ...attrs });
+        });
+        return any;
+      };
+    return {
+      setBlock: (attrs) => each(() => attrs),
+      indentBlock: (by) =>
+        each((n) => {
+          const next = Math.min(MAX_INDENT, Math.max(0, (n.attrs.indent ?? 0) + by));
+          return next === n.attrs.indent ? null : { indent: next };
+        }),
+      setListMark:
+        (mark) =>
+        ({ state, tr, dispatch }) => {
+          const { $from } = state.selection;
+          for (let d = $from.depth; d > 0; d--) {
+            const n = $from.node(d);
+            if (n.type.name !== "bulletList" && n.type.name !== "orderedList") continue;
+            if (dispatch) tr.setNodeMarkup($from.before(d), undefined, { ...n.attrs, mark });
+            return true;
+          }
+          return false;
+        },
+    };
+  },
+});
+
+export const PageBreak = Node.create({
+  name: "pageBreak",
+  group: "block",
+  selectable: true,
+  parseHTML: () => [{ tag: "div[data-page-break]" }],
+  renderHTML: () => ["div", { "data-page-break": "", style: "break-after: page" }],
+  addCommands() {
+    return { insertPageBreak: () => ({ chain }) => chain().insertContent([{ type: this.name }, { type: "paragraph" }]).run() };
+  },
+});
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+
+/** A recording, played where it is. */
+export const Audio = Node.create({
+  name: "audio",
+  group: "block",
+  atom: true,
+  draggable: true,
+  addAttributes: () => ({
+    src: { default: "", parseHTML: (el) => el.getAttribute("data-src") ?? "", renderHTML: (a) => ({ "data-src": a.src }) },
+    name: { default: "", parseHTML: (el) => el.getAttribute("data-name") ?? "", renderHTML: (a) => ({ "data-name": a.name }) },
+    secs: { default: 0, parseHTML: (el) => Number(el.getAttribute("data-secs")) || 0, renderHTML: (a) => ({ "data-secs": a.secs }) },
+  }),
+  parseHTML: () => [{ tag: "div[data-audio]" }],
+  renderHTML: ({ node, HTMLAttributes }) => ["div", mergeAttributes({ "data-audio": "" }, HTMLAttributes), `${node.attrs.name} (${clock(node.attrs.secs)})`],
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement("div");
+      dom.className = "rt-audio";
+      dom.contentEditable = "false";
+      const name = document.createElement("span");
+      name.dir = "auto";
+      name.textContent = node.attrs.name;
+      const player = document.createElement("audio");
+      player.controls = true;
+      player.preload = "metadata";
+      // Only a recording kept in the note: never a web address.
+      if (/^data:audio\//.test(node.attrs.src)) player.src = node.attrs.src;
+      dom.append(name, player);
+      return { dom, stopEvent: (e) => player.contains(e.target as HTMLElement), ignoreMutation: () => true };
+    };
+  },
+  addCommands() {
+    return { insertAudio: (attrs) => ({ chain }) => chain().insertContent([{ type: this.name, attrs }, { type: "paragraph" }]).run() };
+  },
+});
+
+const PLACE: Record<string, string> = { start: "0 auto", center: "auto", end: "auto 0" };
+/** A picture: its width in percent of the text, its place in the line, and (a drawing) its strokes. */
+export const Picture = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      pct: {
+        default: null,
+        parseHTML: (el: HTMLElement) => num(el.getAttribute("data-pct")),
+        renderHTML: (a: Record<string, unknown>) => (a.pct ? { "data-pct": a.pct, style: `width: ${a.pct}%` } : {}),
+      },
+      place: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.getAttribute("data-place"),
+        renderHTML: (a: Record<string, unknown>) => (typeof a.place === "string" && PLACE[a.place] ? { "data-place": a.place, style: `display: block; margin-inline: ${PLACE[a.place]}` } : {}),
+      },
+      ink: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-ink"), renderHTML: (a: Record<string, unknown>) => (a.ink ? { "data-ink": a.ink } : {}) },
+    };
+  },
+});
+
+export type Heading = { level: number; text: string; pos: number };
+/** The headings of a document, in order (the title and subtitle lines are not headings). */
+export function headingsOf(doc: PMNode): Heading[] {
+  const out: Heading[] = [];
+  doc.descendants((n, pos) => {
+    if (n.type.name === "heading" && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent.trim(), pos });
+    return n.type.name !== "table";
+  });
+  return out;
+}
+
+/** A contents list made from the headings; it follows them as they change. */
+export const Toc = Node.create({
+  name: "toc",
+  group: "block",
+  atom: true,
+  addAttributes: () => ({ title: { default: "", parseHTML: (el) => el.getAttribute("data-title") ?? "", renderHTML: (a) => ({ "data-title": a.title }) } }),
+  parseHTML: () => [{ tag: "div[data-toc]" }],
+  renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes({ "data-toc": "" }, HTMLAttributes)],
+  addNodeView() {
+    return ({ node, editor }) => {
+      const dom = document.createElement("div");
+      dom.className = "rt-toc";
+      dom.contentEditable = "false";
+      let shown = "";
+      const draw = () => {
+        const heads = headingsOf(editor.state.doc);
+        const key = JSON.stringify(heads.map((h) => [h.level, h.text]));
+        if (key === shown) return;
+        shown = key;
+        const title = document.createElement("strong");
+        title.dir = "auto";
+        title.textContent = node.attrs.title;
+        const rows = heads.map((h, i) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.dir = "auto";
+          b.dataset.level = String(h.level);
+          b.textContent = h.text;
+          b.onclick = () => {
+            const at = headingsOf(editor.state.doc)[i];
+            if (at) editor.chain().focus().setTextSelection(at.pos + 1).scrollIntoView().run();
+          };
+          return b;
+        });
+        dom.replaceChildren(title, ...rows);
+      };
+      draw();
+      editor.on("update", draw);
+      return { dom, destroy: () => void editor.off("update", draw), ignoreMutation: () => true, stopEvent: () => true };
+    };
+  },
+  addCommands() {
+    return { insertToc: (title) => ({ chain }) => chain().insertContent([{ type: this.name, attrs: { title } }, { type: "paragraph" }]).run() };
+  },
+});
+
+/** Words a comment is about; the comment itself is kept beside the document. */
+export const CommentMark = Mark.create({
+  name: "comment",
+  inclusive: false,
+  excludes: "",
+  addAttributes: () => ({ id: { default: null, parseHTML: (el) => el.getAttribute("data-comment"), renderHTML: (a) => ({ "data-comment": a.id }) } }),
+  parseHTML: () => [{ tag: "span[data-comment]" }],
+  renderHTML: ({ HTMLAttributes }) => ["span", mergeAttributes({ class: "rt-comment" }, HTMLAttributes), 0],
+  addCommands() {
+    return {
+      setComment: (id) => ({ commands }) => commands.setMark(this.name, { id }),
+      unsetComment:
+        (id) =>
+        ({ tr, state, dispatch }) => {
+          state.doc.descendants((n, pos) => {
+            const m = n.marks.find((x) => x.type.name === "comment" && x.attrs.id === id);
+            if (m && dispatch) tr.removeMark(pos, pos + n.nodeSize, m);
+          });
+          return true;
+        },
+    };
+  },
+});
+
+/** Letters, digits, marks and _ after a #, not inside a word (so "C#" and "a#b" are no tags). */
+export const TAG_RE = /(^|[\s(،,])#([\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]{0,39})/gu;
+
+/** #tags coloured as they are typed. */
+export const Hashtags = Extension.create({
+  name: "hashtags",
+  addProseMirrorPlugins() {
+    const find = (doc: PMNode) => {
+      const out: Decoration[] = [];
+      doc.descendants((n, pos) => {
+        if (n.type.name === "codeBlock") return false;
+        if (!n.isText || !n.text?.includes("#")) return;
+        for (const m of n.text.matchAll(TAG_RE)) {
+          const at = pos + m.index + m[1].length;
+          out.push(Decoration.inline(at, at + m[2].length + 1, { class: "rt-tag" }));
+        }
+      });
+      return DecorationSet.create(doc, out);
+    };
+    const key = new PluginKey<DecorationSet>("hashtags");
+    return [
+      new Plugin<DecorationSet>({
+        key,
+        state: { init: (_, s) => find(s.doc), apply: (tr, old) => (tr.docChanged ? find(tr.doc) : old) },
+        props: { decorations: (s) => key.getState(s) },
+      }),
+    ];
+  },
+});
+
+/** The lines `dir="auto"` gets wrong, with the side they belong on: an empty line starts where the
+ *  one before it did (the interface's side at the top), and a list or table follows its first letter. */
+export function lineSides(doc: PMNode, ui: "rtl" | "ltr"): { from: number; to: number; dir: "rtl" | "ltr" }[] {
+  const out: { from: number; to: number; dir: "rtl" | "ltr" }[] = [];
+  let last = ui;
+  doc.descendants((n, pos) => {
+    const set = n.attrs.dir === "rtl" || n.attrs.dir === "ltr" ? (n.attrs.dir as "rtl" | "ltr") : null;
+    if (n.type.spec.code) return false;
+    if (n.isTextblock) {
+      const own = set ?? letterDir(n.textContent);
+      if (own) last = own;
+      else out.push({ from: pos, to: pos + n.nodeSize, dir: last });
+      return false;
+    }
+    if (!set && /list|item|^(table|toc)$/i.test(n.type.name)) out.push({ from: pos, to: pos + n.nodeSize, dir: letterDir(n.textContent) ?? last });
+    return true;
+  });
+  return out;
+}
+
+export const LineSides = Extension.create({
+  name: "lineSides",
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DecorationSet>("lineSides");
+    const make = (doc: PMNode) =>
+      DecorationSet.create(
+        doc,
+        lineSides(doc, typeof document !== "undefined" && document.documentElement.dir === "ltr" ? "ltr" : "rtl").map((l) => Decoration.node(l.from, l.to, { class: `rt-${l.dir}` })),
+      );
+    return [
+      new Plugin<DecorationSet>({
+        key,
+        state: { init: (_, s) => make(s.doc), apply: (tr, old) => (tr.docChanged ? make(tr.doc) : old) },
+        props: { decorations: (s) => key.getState(s) },
+      }),
+    ];
+  },
+});

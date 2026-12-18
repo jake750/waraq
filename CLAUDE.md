@@ -86,7 +86,8 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   native JS (pdf.js, pdf-lib, mammoth/turndown), LibreOffice (desktop) or print-to-PDF. `sanitize.ts` strips
   anything that could run code or reach the network from converted HTML, and `htmlDocument()` adds a strict
   CSP. `exif.ts` fixes photo orientation.
-- **Reader** (`src/reader/`): pdf.js is the **legacy** build (old Android WebViews) + `pdfjsLigatureFix`.
+- **Reader** (`src/reader/`): pdf.js is the **legacy** build (old Android WebViews) + `pdfjsLigatureFix`
+  (which also adds `Promise.withResolvers` for WebViews before 119).
   Make page canvases with `pageCanvas()` (`src/pdf/pageCanvas.ts`, `dir="ltr"`): a canvas inherits RTL and
   garbles pdf.js Arabic. Night and sepia: `night.ts` recolours the canvas pixels (in `nightWorker.ts`) with `NightOptions`
   (`sepia: true` for sepia); photos are put back, already-dark pages left alone. `fullscreen.ts` sets
@@ -94,6 +95,15 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
 - **Editor** (`src/editor/`): marks live in PDF user space with history undo/redo. `write.ts` writes
   annotations with appearance streams, or flattens them. Text boxes are real shaped text (fontkit, `bidi.ts`).
   `forms.ts` hand-builds field appearances, because pdf-lib's own break mixed Arabic and Latin.
+- **Writing** (`src/write/`): the rich-text engine (Tiptap) both writing sections share: `engine.ts` (extensions),
+  `useRich.ts` (the editor and its autosave), `nodes.ts`, `paste.ts`, `find.ts`, `export.ts`/`saveOut.ts` (save as PDF, Word,
+  ODT, TXT, MD, HTML, EPUB, PNG), `strings.ts` (its own EN/AR strings, `useW()`). Both sections are extras of a PDF app.
+  **Notes** (`src/notes/`, Xiaomi Notes style: cards, tasks, reminders, hidden notes sealed with AES-256) and **Docs**
+  (`src/docs/`, Google Docs style: menus, pages, comments, outline) keep their data in the app's folder through
+  `library.rs` (written to a temporary file, then renamed). Feature lists: `docs/NOTES-200.md`, `docs/DOCS-200.md`.
+- **Reminders:** on Android `Reminders.kt` sets exact alarms (again after a restart) and the notification opens the note;
+  on desktop `App.tsx` checks while the app is open.
+- **Scan** (`src/scan/`): `paper.ts` finds the page in a photo, flattens and cleans it; the pages become a PDF.
 - **Tools** (`src/tools/`): `assemble()` takes bytes or a loaded `PDFDocument` per source. `compress.ts` gets
   its `Reencode` injected. Merge, split and organize drop forms and the outline by design.
 - **UI shell:** all raw values live in `src/styles/tokens.css` (colour roles, `--fs-*` rem type scale, `--sp-*`

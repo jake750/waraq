@@ -1,0 +1,815 @@
+/* Docs: white paper on a grey desk, a menu bar, one rounded toolbar. */
+
+.docs {
+  block-size: 100%;
+  overflow-y: auto;
+}
+.dc-inner {
+  max-inline-size: var(--page-max-wide);
+  margin-inline: auto;
+  padding-bottom: var(--sp-24);
+}
+.dc-search {
+  margin: 0 var(--sp-4) var(--sp-3);
+}
+.dc-start {
+  margin-block: var(--sp-2) var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--surface-2);
+}
+@media (min-width: 720px) {
+  .dc-start {
+    margin-inline: var(--sp-4);
+    border-radius: var(--r-lg);
+  }
+}
+.dc-starthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-3);
+}
+:is(.dc-starthead, .dc-listhead) h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.dc-starthead .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-block-size: 32px;
+  font-size: var(--fs-sm);
+}
+.dc-starthead [data-folded] {
+  transform: rotate(-90deg);
+}
+.dc-templates {
+  display: flex;
+  gap: var(--sp-4);
+  overflow-x: auto;
+  padding-bottom: var(--sp-2);
+  scrollbar-width: thin;
+}
+.dc-tpl {
+  position: relative;
+  flex: none;
+  inline-size: 124px;
+}
+.dc-tpl > button:first-child {
+  display: grid;
+  gap: var(--sp-2);
+  inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.dc-tpl > .icon-btn {
+  position: absolute;
+  inset-block-start: var(--sp-1);
+  inset-inline-end: var(--sp-1);
+}
+.dc-tpl > button:hover .dc-mini {
+  border-color: var(--accent);
+}
+/* A page drawn small: laid out about 560px wide, then scaled down to exactly its card. */
+.dc-mini {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  overflow: hidden;
+  aspect-ratio: 1 / 1.35;
+  border: var(--hairline);
+  border-radius: var(--r-xs);
+  background: var(--page-bg);
+  color: var(--page-ink);
+}
+.dc-mini-in {
+  position: absolute;
+  top: 0;
+  left: 0;
+  inline-size: calc(100% / 0.221);
+  padding: 52px;
+  font-size: 11pt;
+  line-height: 1.5;
+  transform: scale(0.221);
+  transform-origin: top left;
+  pointer-events: none;
+}
+.dc-mini.dc-blank {
+  display: grid;
+  place-items: center;
+  color: var(--page-accent);
+}
+.dc-pic {
+  font-size: 80px;
+  opacity: 0.3;
+}
+.dc-listhead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-4) var(--sp-2);
+}
+.dc-listhead .chip {
+  gap: var(--sp-1);
+}
+.dc-inner > .w-chips,
+.dc-inner > .settings-hint {
+  padding: 0 var(--sp-4) var(--sp-3);
+}
+.dc-folder {
+  display: inline-flex;
+  align-items: center;
+}
+.dc-folder .chip {
+  gap: var(--sp-1);
+}
+.dc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0 var(--sp-4);
+  list-style: none;
+}
+.dc-card {
+  overflow: hidden;
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  transition: border-color var(--t-fast) var(--ease-out);
+}
+.dc-card:hover {
+  border-color: var(--accent-line);
+}
+.dc-open {
+  display: block;
+  inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-card .dc-mini {
+  aspect-ratio: 1 / 1.1;
+  border: 0;
+  border-block-end: var(--hairline);
+  border-radius: 0;
+}
+.dc-card .dc-mini-in {
+  inline-size: calc(100% / 0.32);
+  transform: scale(0.32);
+}
+.dc-cardfoot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+  padding-inline: var(--sp-3) var(--sp-0-5);
+}
+.dc-cardfoot strong {
+  display: block;
+  overflow: hidden;
+  font-size: var(--fs-base-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-cardfoot small {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.dc-fileicon {
+  flex: none;
+  color: var(--accent-text);
+}
+.dc-starred {
+  color: var(--note-fab);
+  fill: currentColor;
+}
+.dc-grid[data-list] {
+  grid-template-columns: 1fr;
+  gap: var(--sp-1);
+}
+.dc-grid[data-list] .dc-card {
+  position: relative;
+}
+.dc-grid[data-list] .dc-open {
+  position: absolute;
+  inset: 0;
+}
+.dc-grid[data-list] .dc-cardfoot .icon-btn {
+  position: relative;
+}
+
+/* ---------- The editor ---------- */
+.dc-editor {
+  position: relative;
+  block-size: 100%;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--viewer-bg);
+}
+.dc-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface);
+}
+.dc-titles {
+  flex: 1;
+  min-inline-size: 0;
+}
+.dc-titlerow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.dc-title {
+  flex: 0 1 22rem;
+  min-inline-size: 5rem;
+  block-size: 34px;
+  padding-inline: var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.dc-title:hover {
+  border-color: var(--stroke);
+}
+.dc-title:focus {
+  border-color: var(--accent);
+  outline: 0;
+}
+.dc-menus {
+  display: flex;
+}
+.dc-menus button {
+  block-size: 28px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-base-sm);
+  cursor: pointer;
+}
+.dc-menus button:is(:hover, [aria-expanded="true"]) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.dc-bars {
+  flex: none;
+  padding: 0 var(--sp-3) var(--sp-2);
+  border-block-end: var(--hairline);
+  background: var(--surface);
+}
+.dc-toolbar,
+.dc-bars .w-pic {
+  flex-wrap: wrap;
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.dc-tablebar {
+  margin-top: var(--sp-1);
+}
+.dc-select {
+  flex: none;
+  block-size: 32px;
+  padding-inline: var(--sp-2) var(--sp-6);
+  border: 0;
+  border-radius: var(--r-sm);
+  background-color: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.dc-select:hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+.dc-select option {
+  background: var(--surface);
+  color: var(--text);
+}
+.dc-style {
+  inline-size: 8.5rem;
+}
+.dc-face {
+  inline-size: 8rem;
+}
+.dc-size {
+  flex: none;
+  inline-size: 42px;
+  block-size: 30px;
+  padding: 0;
+  border: var(--hairline);
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.dc-ink {
+  display: grid;
+  border-bottom: 3px solid var(--ink);
+}
+.dc-mid {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  display: flex;
+}
+.dc-desk-scroll {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-3) var(--sp-6) var(--sp-12);
+}
+.dc-desk-scroll[data-brush],
+.dc-desk-scroll[data-brush] .rt {
+  cursor: copy;
+}
+.dc-sheet {
+  position: relative;
+  max-inline-size: 820px;
+  margin-inline: auto;
+  background: var(--doc-paper, var(--page-bg));
+  color: var(--page-ink);
+  font-family: var(--doc-font);
+  box-shadow: var(--page-shadow);
+}
+.dc-sheet .rt {
+  min-block-size: 70vh;
+  padding: var(--sp-12);
+  font-size: var(--doc-size);
+  line-height: var(--doc-lh);
+}
+:is(.dc-sheet .rt, .dc-mini-in) h1 {
+  margin: 18pt 0 6pt;
+  font-size: 20pt;
+  font-weight: 400;
+}
+:is(.dc-sheet .rt, .dc-mini-in) h2 {
+  margin: 16pt 0 6pt;
+  font-size: 16pt;
+  font-weight: 400;
+}
+:is(.dc-sheet .rt, .dc-mini-in) h3 {
+  margin: 14pt 0 4pt;
+  font-size: 14pt;
+  font-weight: 400;
+}
+:is(.dc-sheet .rt, .dc-mini-in) p {
+  margin: 0 0 8pt;
+}
+.dc-sheet .rt li > p {
+  margin: 0 0 3pt;
+}
+.dc-sheet .rt :is(td, th) > p:last-child,
+.dc-sheet .rt > :last-child {
+  margin-bottom: 0;
+}
+.dc-sheet .rt > :first-child {
+  margin-top: 0;
+}
+.dc-editor[data-dark] .dc-sheet {
+  --page-ink-2: var(--page-ink-2-night);
+  --page-accent: var(--ink-400);
+  background: var(--page-bg-night);
+  color: var(--page-ink-night);
+}
+
+/* Pages: the sheet has the paper's width and margins; gaps between blocks show the desk. */
+.dc-editor[data-paged] .dc-sheet {
+  max-inline-size: none;
+  inline-size: var(--pw);
+}
+.dc-editor[data-paged] .dc-sheet .rt {
+  min-block-size: 0;
+  padding: var(--pt) var(--pr) calc(var(--pb) + var(--last, 0px)) var(--pl);
+}
+.dc-gap {
+  position: relative;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dc-desk {
+  position: absolute;
+  inset-inline: -20px;
+  bottom: var(--head);
+  block-size: 24px;
+  background: var(--viewer-bg);
+}
+.dc-foot,
+.dc-headline,
+.dc-header,
+.dc-lastfoot {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-4);
+  color: var(--page-ink-2);
+  font-size: 9pt;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.dc-foot {
+  bottom: calc(var(--head) + 24px);
+  block-size: var(--foot);
+}
+.dc-headline {
+  bottom: 0;
+  block-size: var(--head);
+}
+.dc-header {
+  top: 0;
+  z-index: 1;
+  block-size: var(--pt);
+}
+.dc-lastfoot {
+  bottom: 0;
+  block-size: var(--pb);
+}
+/* The page edges already show a page break; the dashed line is for the long sheet. */
+.dc-editor[data-paged] .rt div[data-page-break] {
+  margin: 0;
+  border: 0;
+}
+.dc-editor[data-marks] .rt :is(p, h1, h2, h3, h4, h5, h6)::after {
+  content: "¶";
+  color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.dc-ruler {
+  position: sticky;
+  top: calc(-1 * var(--sp-3));
+  z-index: 3;
+  block-size: 20px;
+  margin: 0 auto var(--sp-2);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 10px;
+}
+.dc-ruler > i {
+  position: absolute;
+  inset-block: 0;
+  background: var(--surface);
+}
+.dc-ruler > span {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+}
+.dc-ruler > b {
+  position: absolute;
+  bottom: 0;
+  inline-size: 12px;
+  block-size: 12px;
+  margin-inline: -6px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  touch-action: none;
+  cursor: ew-resize;
+}
+.dc-side {
+  flex: 0 0 260px;
+  overflow-y: auto;
+  padding: var(--sp-3);
+  background: var(--surface);
+  border-inline: var(--hairline);
+}
+.dc-sidehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-2);
+}
+.dc-sidehead h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.dc-outline {
+  display: grid;
+}
+.dc-outline button {
+  min-block-size: 36px;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-base-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.dc-outline button:hover {
+  background: var(--surface-2);
+}
+.dc-outline button[aria-current] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.dc-comments {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-comments li {
+  padding: var(--sp-2-5);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+}
+.dc-comments li[data-done] {
+  opacity: 0.6;
+}
+.dc-comments p {
+  margin: var(--sp-1-5) 0;
+  overflow-wrap: anywhere;
+}
+.dc-quote {
+  display: block;
+  inline-size: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dc-comments footer {
+  display: flex;
+  align-items: center;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.icon-btn.dc-outbtn {
+  position: absolute;
+  inset-block-start: var(--sp-3);
+  inset-inline-start: var(--sp-3);
+  background: var(--surface);
+  box-shadow: var(--elev-1);
+}
+.dc-chip {
+  position: absolute;
+  inset-block-end: var(--sp-3);
+  inset-inline-start: var(--sp-3);
+  overflow: hidden;
+  min-block-size: 32px;
+  padding-inline: var(--sp-3);
+  border: var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.dc-chip i {
+  position: absolute;
+  inset: 0;
+  background: var(--success-soft);
+  transform-origin: left;
+}
+.dc-chip i:dir(rtl) {
+  transform-origin: right;
+}
+.dc-chip span {
+  position: relative;
+}
+.dc-stop {
+  position: absolute;
+  inset-block-end: var(--sp-3);
+  inset-inline-end: var(--sp-3);
+  box-shadow: var(--elev-3);
+}
+.icon-btn.dc-unfocus {
+  position: absolute;
+  inset-block-start: var(--sp-2);
+  inset-inline-end: var(--sp-2);
+  background: var(--surface);
+}
+.dc-editor[data-focus] .dc-head {
+  display: none;
+}
+
+/* Phones: no desk, the page is the screen; the toolbar sits above the keyboard. */
+@media (max-width: 719px) {
+  .dc-desk-scroll {
+    padding: 0;
+    background: var(--page-bg);
+  }
+  .dc-editor[data-dark] .dc-desk-scroll {
+    background: var(--page-bg-night);
+  }
+  .dc-sheet {
+    min-block-size: 100%;
+    box-shadow: none;
+  }
+  .dc-sheet .rt {
+    padding: var(--sp-5) var(--sp-5) var(--sp-18);
+    font-size: calc(var(--doc-size) * 1.15);
+  }
+  .dc-bars {
+    padding: var(--sp-1) var(--sp-2) calc(var(--sp-1) + env(safe-area-inset-bottom));
+    border-block-start: var(--hairline);
+    border-block-end: 0;
+  }
+  .dc-toolbar,
+  .dc-bars .w-pic {
+    flex-wrap: nowrap;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .dc-tablebar {
+    margin: 0;
+  }
+  .dc-head {
+    gap: var(--sp-0-5);
+    padding: var(--sp-1);
+    border-block-end: var(--hairline);
+  }
+  .dc-title {
+    flex: 1;
+  }
+}
+
+/* ---------- Pickers and sheets ---------- */
+.dc-colors {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-2);
+}
+.dc-palette {
+  display: grid;
+  grid-template-columns: repeat(7, auto);
+  gap: var(--sp-1-5);
+}
+.dc-custom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.dc-tablepick > div {
+  display: grid;
+  grid-template-columns: repeat(8, 22px);
+  gap: var(--sp-0-5);
+}
+.dc-tablepick button {
+  block-size: 22px;
+  padding: 0;
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--r-2xs);
+  background: var(--surface);
+  cursor: pointer;
+}
+.dc-tablepick button[data-on] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.dc-tablepick p {
+  margin: var(--sp-1-5) 0 0;
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.dc-row {
+  display: flex;
+}
+.dc-stack {
+  display: grid;
+  min-inline-size: 11rem;
+}
+.dc-marks {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: var(--sp-1);
+}
+.dc-marks .dc-custom {
+  grid-column: 1 / -1;
+}
+.dc-chars {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+}
+.dc-chars button {
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-2xl);
+  cursor: pointer;
+}
+.dc-chars button:hover {
+  background: var(--surface-2);
+}
+.dc-setup {
+  display: grid;
+  gap: var(--sp-4);
+}
+@media (min-width: 720px) {
+  .dc-setup {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sheet.settings .dc-setup .pref {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+.dc-sides {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sp-2);
+}
+.dc-sides label,
+.dc-num {
+  display: grid;
+  gap: var(--sp-1);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.dc-sides input,
+.dc-num input {
+  inline-size: 100%;
+}
+.dc-nums {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: var(--sp-3);
+}
+.dc-count {
+  margin: 0;
+}
+.dc-count > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding-block: var(--sp-2);
+  border-block-end: var(--hairline);
+}
+.dc-count dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dc-commands {
+  display: grid;
+}
+.dc-commands h3 {
+  margin: var(--sp-3) 0 var(--sp-1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.dc-commands .more-item {
+  inline-size: 100%;
+}
+.dc-swaps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-swaps li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.dc-swapform {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.dc-swapform .text-input {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+}

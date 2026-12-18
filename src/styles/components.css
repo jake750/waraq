@@ -766,6 +766,12 @@ svg.lucide {
   font-family: inherit;
   font-size: var(--fs-xs);
 }
+/* A phone has no Ctrl key. */
+@media (hover: none) {
+  .more-keys {
+    display: none;
+  }
+}
 .more-sep {
   block-size: 1px;
   margin: var(--sp-1) var(--sp-2-5);
