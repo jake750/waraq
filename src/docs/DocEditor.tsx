@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NodeSelection } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
+  AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, ChevronDown, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
   FolderOpen, Highlighter, History, ImagePlus, IndentDecrease, IndentIncrease, Info, Italic, Keyboard, LayoutTemplate, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquarePlus, MessageSquareText, Minus,
   Palette, PenLine, PilcrowLeft, PilcrowRight, Plus, Printer, Quote, Redo2, Scissors, Search, SeparatorHorizontal, Settings2, Smile, Sigma, SquareCode, Star, Strikethrough, Subscript, Superscript, Table, TableOfContents,
   Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, Asterisk, Bookmark as BookmarkIcon, CircleDot, Maximize, Milestone, Minimize, Radical, RefreshCw, Signature, SpellCheck, type LucideIcon,
@@ -20,7 +20,7 @@ import Presence from "../ui/Presence";
 import { onRovingKey } from "../ui/roving";
 import { countText, eachNode, plainOf, type Rich } from "../write/engine";
 import type { PageSetup } from "../write/export";
-import { FACES } from "../write/fonts";
+import { deviceFaces, FACES, writesArabic } from "../write/fonts";
 import { readInk, type Drawing } from "../write/ink";
 import { newItemId } from "../write/library";
 import { blobUrl, pickBlobs } from "../write/media";
@@ -44,9 +44,17 @@ const DrawSheet = lazy(() => import("../write/DrawSheet"));
 // The signatures saved in the PDF editor; its styles come with it.
 const SignaturePad = lazy(() => Promise.all([import("../editor/SignaturePad"), import("../editor/editor.css")]).then(([m]) => m));
 
-type Prefs = { paged: boolean; ruler: boolean; dark: boolean; marks: boolean; zoom: number; live: boolean; auto: boolean; quotes: boolean };
-const PREFS: Prefs = { paged: true, ruler: true, dark: false, marks: false, zoom: 1, live: false, auto: true, quotes: true };
+type Prefs = { paged: boolean; ruler: boolean; dark: boolean; marks: boolean; scale: number; live: boolean; auto: boolean; quotes: boolean };
+const PREFS: Prefs = { paged: true, ruler: true, dark: false, marks: false, scale: 0, live: false, auto: true, quotes: true };
+/** `scale`: the page's zoom; FIT: no wider than the window, never over 100%; FILL: as wide as the window. */
+const FIT = 0;
+const FILL = -1;
 const ZOOMS = [0.5, 0.75, 0.9, 1, 1.25, 1.5, 2];
+const STYLE_LOOK: Record<StyleKey | "body", React.CSSProperties> = {
+  body: {}, title: { fontSize: "1.5rem" }, subtitle: { fontSize: "1.1rem", opacity: 0.75 },
+  h1: { fontSize: "1.35rem", fontWeight: 700 }, h2: { fontSize: "1.2rem", fontWeight: 700 }, h3: { fontSize: "1.08rem", fontWeight: 700 }, h4: { fontWeight: 700 }, h5: { fontSize: "0.9rem", fontWeight: 700 }, h6: { fontSize: "0.85rem", fontWeight: 600, opacity: 0.75 },
+  caption: { fontSize: "0.82rem", opacity: 0.75 },
+};
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 const LIST_MARKS: [string | null, "bulletList" | "orderedList", string][] = [
   ["disc", "bulletList", "●"], ["circle", "bulletList", "○"], ["square", "bulletList", "■"], ['"– "', "bulletList", "–"], ['"✓ "', "bulletList", "✓"],
@@ -100,6 +108,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const [focus, setFocus] = useState(false);
   const [panel, setPanel] = useState<"outline" | "comments" | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [room, setRoom] = useState(0);
   const [find, setFind] = useState<{ q: string; replace: boolean } | null>(query ? { q: query, replace: false } : null);
   const [sheet, setSheet] = useState<"save" | "setup" | "versions" | "count" | "commands" | "typing" | "keys" | "details" | "marks" | "para" | null>(null);
   const [chars, setChars] = useState<"symbol" | "emoji" | null>(null);
@@ -224,8 +233,30 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
+  // A bar that comes or goes above the page (the table's) must not move the words under the pointer.
+  const deskTop = useRef(0);
+  const extraBar = !!editor && (editor.isActive("table") || !!stepAt(editor));
+  const barWas = useRef(extraBar);
+  useLayoutEffect(() => {
+    const el = desk.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    if (barWas.current !== extraBar) el.scrollTop += top - deskTop.current;
+    barWas.current = extraBar;
+    deskTop.current = top;
+  });
+  // The room the page has, for a zoom that follows the window.
+  useEffect(() => {
+    const el = desk.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const see = new ResizeObserver(() => setRoom(el.clientWidth));
+    see.observe(el);
+    return () => see.disconnect();
+  }, [editor]);
   if (!editor) return null;
 
+  const fit = room ? Math.floor(Math.max(0.4, (room - 48) / pageBox(setup).w) * 100) / 100 : 1;
+  const zoom = prefs.scale > 0 ? prefs.scale : prefs.scale === FILL ? Math.min(2, fit) : Math.min(1, fit);
   const name = title.trim() || text.split("\n")[0]?.slice(0, 60) || w.untitled;
   const c = () => editor.chain().focus();
   const said = (p: Promise<unknown>, msg: string) => p.then(() => onToast(msg || null), () => onToast(t.actionFailed, undefined, "error"));
@@ -283,14 +314,21 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const places = bookmarksOf(editor.state.doc);
   const heads = headingsOf(editor.state.doc);
   const inTable = editor.isActive("table");
-  const fontSize = parseFloat(String(editor.getAttributes("textStyle").fontSize ?? "")) || (editor.isActive("heading", { level: 1 }) ? 20 : editor.isActive("heading", { level: 2 }) ? 16 : editor.isActive("heading", { level: 3 }) ? 14 : setup.sizePt);
-  const setSize = (v: number) => c().setFontSize(`${Math.max(6, Math.min(96, v))}pt`).run();
   const styleNow = () => {
     const role = editor.getAttributes("paragraph").role as string | null;
     if (role) return role;
     const h = [1, 2, 3, 4, 5, 6].find((l) => editor.isActive("heading", { level: l }));
     return h ? `h${h}` : "body";
   };
+  // The size of the words at the cursor: their own, their style's, or what the page draws that style at.
+  const sizeOfStyle = () => {
+    const { $from } = editor.state.selection;
+    const el = $from.depth ? editor.view.nodeDOM($from.before()) : null;
+    return el instanceof HTMLElement ? Math.round(parseFloat(getComputedStyle(el).fontSize) * 7.5) / 10 : setup.sizePt;
+  };
+  const look = setup.styles?.[styleNow() as StyleKey];
+  const fontSize = parseFloat(String(editor.getAttributes("textStyle").fontSize ?? "")) || look?.sizePt || (styleNow() === "body" ? setup.sizePt : sizeOfStyle());
+  const setSize = (v: number) => c().setFontSize(`${Math.max(6, Math.min(96, v))}pt`).run();
   const styleName = (v: string) => (v === "body" ? w.body : v === "title" ? w.docTitle : v === "subtitle" ? w.docSubtitle : v === "caption" ? w.caption : w.heading(v.slice(1)));
   const updateStyle = () => {
     const k = styleNow() as StyleKey;
@@ -305,6 +343,13 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const stepPast = () => {
     const s = editor.state.selection;
     if (s instanceof NodeSelection) editor.commands.setTextSelection(s.to);
+  };
+  const face = (editor.getAttributes("textStyle").fontFamily as string | undefined)?.replace(/["']/g, "").split(",")[0] ?? look?.font ?? setup.font;
+  // With nothing written yet it is the document's own; otherwise the selected words', or what is typed next.
+  const setFace = (f: string) => (editor.state.selection.empty && !text ? setSetup({ font: f }) : c().setFontFamily(f).run());
+  const openMenu = (id: string) => (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ id, x: document.dir === "rtl" ? r.right : r.left, y: r.bottom + 4 });
   };
   const mod = isMac() ? "⌘" : "Ctrl ";
   const item = (label: string, icon: LucideIcon | undefined, run: () => void, group = 0, keys?: string, checked?: boolean): MoreItem => ({ label, icon, run, group, keys: keys && keys.replace("Mod", mod), ...(checked === undefined ? {} : { checked, toggle: true }) });
@@ -421,6 +466,36 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     },
   ];
 
+  // The three lists of the toolbar: each choice drawn as it will look.
+  const faces = [...FACES.map((f) => ({ family: f.family, name: w.faces[f.id] })), ...deviceFaces().map((f) => ({ family: f, name: f }))];
+  if (!faces.some((f) => f.family === face)) faces.push({ family: face, name: face });
+  const lists: DocMenu[] = [
+    {
+      id: "style",
+      title: w.styles,
+      items: [
+        ...(["body", "title", "subtitle", "h1", "h2", "h3", "h4", "h5", "h6", "caption"] as const).map((v) => ({ ...item(styleName(v), undefined, () => setStyle(v)), checked: styleNow() === v, look: STYLE_LOOK[v] })),
+        item(w.styleUpdate(styleName(styleNow())), RefreshCw, updateStyle, 1),
+      ],
+    },
+    {
+      id: "font",
+      title: w.font,
+      items: [
+        ...faces.map((f, i) => ({ ...item(f.name, undefined, () => setFace(f.family), i < FACES.length ? 0 : 1), checked: f.family === face, look: { fontFamily: `"${f.family}"` }, sample: writesArabic(f.family) ? "نص بالعربية" : undefined })),
+        ...(face !== setup.font ? [item(w.fontAll, Type, () => (setSetup({ font: face }), onToast(w.fontAllDone)), 2)] : []),
+      ],
+    },
+    {
+      id: "zoom",
+      title: w.zoom,
+      items: [
+        { ...item(w.fitWindow, undefined, () => setPrefs({ scale: FIT })), checked: prefs.scale === FIT },
+        { ...item(w.fitWidth, undefined, () => setPrefs({ scale: FILL })), checked: prefs.scale === FILL },
+        ...ZOOMS.map((z) => ({ ...item(`${Math.round(z * 100)}%`, undefined, () => setPrefs({ scale: z }), 1), checked: prefs.scale === z })),
+      ],
+    },
+  ];
   keys.current = (e) => {
     if (document.querySelector('[aria-modal="true"]')) return;
     const m = e.ctrlKey || e.metaKey;
@@ -455,43 +530,28 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const al = (v: string) => editor.isActive({ textAlign: v });
   const color = editor.getAttributes("textStyle").color as string | undefined;
   const mark = editor.getAttributes("highlight").color as string | undefined;
-  const face = (editor.getAttributes("textStyle").fontFamily as string | undefined)?.replace(/["']/g, "").split(",")[0] ?? setup.font;
+  // The text takes the focus back, unless what was chosen opened something that wants it.
+  const closeMenu = () => {
+    setMenu(null);
+    if (!phone) setTimeout(() => document.activeElement === document.body && !document.querySelector('[aria-modal="true"]') && !editor.isDestroyed && editor.view.focus(), 60);
+  };
+  const list = (id: string, label: string, now: string, cls = "", look?: React.CSSProperties) => (
+    <button type="button" className={`w-tool dc-list ${cls}`} aria-haspopup="menu" aria-expanded={menu?.id === id} aria-label={`${label}: ${now}`} title={label} onClick={openMenu(id)}>
+      <span style={look}>{now}</span>
+      <ChevronDown size={ICON.sm} aria-hidden />
+    </button>
+  );
   const toolbar = (
     <div className="w-tools dc-toolbar" role="toolbar" aria-label={w.tools} onKeyDown={onRovingKey} {...keepFocus}>
       {tool(t.edUndo, Undo2, () => c().undo().run(), undefined, !editor.can().undo(), true)}
       {tool(t.edRedo, Redo2, () => c().redo().run(), undefined, !editor.can().redo(), true)}
       {tool(w.brush, BrushIcon, () => setBrush(brush ? null : takeBrush(editor)), !!brush)}
       {!phone && (
-        <select className="dc-select" aria-label={w.zoom} title={w.zoom} value={String(prefs.zoom)} onChange={(e) => setPrefs({ zoom: e.target.value === "fit" ? Math.max(0.3, Math.min(2, ((desk.current?.clientWidth ?? 900) - 48) / pageBox(setup).w)) : Number(e.target.value) })}>
-          {!ZOOMS.includes(prefs.zoom) && <option value={String(prefs.zoom)}>{Math.round(prefs.zoom * 100)}%</option>}
-          {ZOOMS.map((z) => (
-            <option key={z} value={String(z)}>
-              {Math.round(z * 100)}%
-            </option>
-          ))}
-          <option value="fit">{w.fitWidth}</option>
-        </select>
+        list("zoom", w.zoom, `${Math.round(zoom * 100)}%`)
       )}
       <i className="w-sep" />
-      <select className="dc-select dc-style" aria-label={w.styles} title={w.styles} value={styleNow()} onChange={(e) => setStyle(e.target.value)}>
-        <option value="body">{w.body}</option>
-        <option value="title">{w.docTitle}</option>
-        <option value="subtitle">{w.docSubtitle}</option>
-        {[1, 2, 3, 4, 5, 6].map((l) => (
-          <option key={l} value={`h${l}`}>
-            {w.heading(l)}
-          </option>
-        ))}
-        <option value="caption">{w.caption}</option>
-      </select>
-      <select className="dc-select dc-face" aria-label={w.font} title={w.font} value={face} onChange={(e) => (editor.state.selection.empty && !text ? setSetup({ font: e.target.value }) : c().setFontFamily(e.target.value).run())}>
-        {FACES.map((f) => (
-          <option key={f.id} value={f.family} style={{ fontFamily: f.family }}>
-            {w.faces[f.id]}
-          </option>
-        ))}
-        {!FACES.some((f) => f.family === face) && <option value={face}>{face}</option>}
-      </select>
+      {list("style", w.styles, styleName(styleNow()), "dc-style")}
+      {list("font", w.font, faces.find((f) => f.family === face)?.name ?? face, "dc-face", { fontFamily: `"${face}"` })}
       <i className="w-sep" />
       {tool(w.smaller, Minus, () => setSize([...SIZES].reverse().find((s) => s < fontSize) ?? fontSize - 1))}
       <input
@@ -633,9 +693,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     "--doc-size": `${setup.sizePt}pt`,
     "--doc-lh": setup.lineHeight,
     ...(setup.color && !prefs.dark ? { "--doc-paper": setup.color } : {}),
-    ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, zoom: prefs.zoom } : phone ? {} : { zoom: prefs.zoom }),
+    ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, zoom } : phone ? {} : { zoom }),
   };
-  const open = menu && menus.find((m) => m.id === menu.id);
+  const open = menu && [...menus, ...lists].find((m) => m.id === menu.id);
   const block = editor.getAttributes(editor.isActive("heading") ? "heading" : "paragraph");
   const numField = (label: string, key: string, step = 1) => (
     <label className="dc-num">
@@ -662,7 +722,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
                 setTitle(e.target.value);
                 keepSide({ title: e.target.value });
               }}
-              onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), editor.commands.focus())}
+              onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), editor.view.focus())}
             />
             <button type="button" className="icon-btn icon-btn-sm" aria-pressed={!!meta.starred} onClick={() => change({ starred: !meta.starred })} aria-label={meta.starred ? w.unstar : w.star} title={meta.starred ? w.unstar : w.star}>
               <Star size={ICON.sm} className={meta.starred ? "dc-starred" : undefined} />
@@ -680,10 +740,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
                   aria-haspopup="menu"
                   aria-expanded={menu?.id === m.id}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setMenu({ id: m.id, x: document.dir === "rtl" ? r.right : r.left, y: r.bottom + 4 });
-                  }}
+                  onClick={openMenu(m.id)}
                 >
                   {m.title}
                 </button>
@@ -700,6 +757,11 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
             {full && (
               <button type="button" className="icon-btn" onClick={() => setFull(false)} aria-label={w.fullScreenOff} title={w.fullScreenOff}>
                 <Minimize size={ICON.md} />
+              </button>
+            )}
+            {!phone && (
+              <button type="button" className="icon-btn" aria-pressed={panel === "outline"} onClick={() => setPanel(panel === "outline" ? null : "outline")} aria-label={w.outline} title={w.outline}>
+                <ListTree size={ICON.md} />
               </button>
             )}
             {!phone && (
@@ -745,7 +807,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
             });
           }}
         >
-          {paged && prefs.ruler && !focus && <Ruler setup={setup} zoom={prefs.zoom} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />}
+          {paged && prefs.ruler && !focus && <Ruler setup={setup} zoom={zoom} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />}
           {setup.styles && <style>{stylesCss(setup.styles, ".dc-sheet .rt")}</style>}
           <div className="dc-sheet" style={sheetStyle as React.CSSProperties}>
             {paged && setup.header && (
@@ -773,11 +835,6 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
             {panelBody}
           </aside>
         )}
-        {!phone && panel !== "outline" && !focus && (
-          <button type="button" className="icon-btn dc-outbtn" onClick={() => setPanel("outline")} aria-label={w.outline} title={w.outline}>
-            <ListTree size={ICON.md} />
-          </button>
-        )}
         {(prefs.live || goal > 0 || (paged && pages > 1)) && (
           <button type="button" className="dc-chip" onClick={() => setSheet("count")}>
             {goal > 0 && <i style={{ transform: `scaleX(${Math.min(1, counts.words / goal)})` }} />}
@@ -802,7 +859,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         </button>
       )}
 
-      {open && menu && <MoreMenu items={open.items} at={menu} label={open.title} onClose={() => setMenu(null)} />}
+      {open && menu && <MoreMenu items={open.items} at={phone ? null : menu} sheet={phone} title={phone ? open.title : undefined} label={open.title} onClose={closeMenu} />}
       <ExportSheet show={sheet === "save"} title={name} fallback={w.untitled} html={html} setup={setup} comments={comments.filter((x) => !x.done)} onClose={() => setSheet(null)} onToast={onToast} />
       <SetupSheet show={sheet === "setup"} setup={setup} onSet={setSetup} onClose={() => setSheet(null)} />
       <VersionsSheet show={sheet === "versions"} load={() => store.body(meta.id).then((b) => b?.versions ?? [])} onClose={() => setSheet(null)} onPick={(v: { doc: Rich }) => (editor.commands.setContent(v.doc, { emitUpdate: true }), setSheet(null), onToast(w.versionBack))} />

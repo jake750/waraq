@@ -21,7 +21,9 @@ import WSheet, { type Ask } from "./WSheet";
 import { OUT_FMTS, OUT_MIME, type OutComment, type OutFmt, type PageSetup } from "./export";
 
 /** Keeps the cursor (and the phone's keyboard) where it is when a toolbar button is pressed. */
-export const keepFocus = { onPointerDown: (e: React.PointerEvent) => e.pointerType === "mouse" && e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault() };
+// A field or a list inside the bar still takes the press: without it, it would neither open nor be typed in.
+const isField = (e: React.SyntheticEvent) => !!(e.target as HTMLElement).closest("input, select, textarea, label");
+export const keepFocus = { onPointerDown: (e: React.PointerEvent) => e.pointerType === "mouse" && !isField(e) && e.preventDefault(), onMouseDown: (e: React.MouseEvent) => !isField(e) && e.preventDefault() };
 
 export type Toast = (msg: string | null, undo?: () => void, kind?: "info" | "success" | "error", label?: string) => void;
 

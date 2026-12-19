@@ -181,6 +181,10 @@
   white-space: nowrap;
 }
 .dc-cardfoot small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
@@ -288,24 +292,21 @@
 .dc-tablebar {
   margin-top: var(--sp-1);
 }
-.dc-select {
-  flex: none;
-  block-size: 32px;
-  padding-inline: var(--sp-2) var(--sp-6);
-  border: 0;
-  border-radius: var(--r-sm);
-  background-color: transparent;
+.w-tool.dc-list {
+  justify-content: space-between;
+  gap: var(--sp-1);
+  padding-inline: var(--sp-2) var(--sp-1);
   color: var(--text);
-  font: inherit;
   font-size: var(--fs-sm);
-  cursor: pointer;
 }
-.dc-select:hover {
-  background-color: color-mix(in srgb, currentColor 8%, transparent);
+.dc-list > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.dc-select option {
-  background: var(--surface);
-  color: var(--text);
+.dc-list > svg {
+  flex: none;
+  opacity: 0.65;
 }
 .dc-style {
   inline-size: 8.5rem;
@@ -573,13 +574,6 @@
   align-items: center;
   color: var(--text-3);
   font-size: var(--fs-xs);
-}
-.icon-btn.dc-outbtn {
-  position: absolute;
-  inset-block-start: var(--sp-3);
-  inset-inline-start: var(--sp-3);
-  background: var(--surface);
-  box-shadow: var(--elev-1);
 }
 .dc-chip {
   position: absolute;

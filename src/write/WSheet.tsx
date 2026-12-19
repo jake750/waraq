@@ -56,8 +56,10 @@ export function AskSheet({ ask, onClose }: { ask: Ask | null; onClose(): void })
 function AskForm({ ask, onClose }: { ask: Ask; onClose(): void }) {
   const [v, setV] = useState(ask.value ?? "");
   return (
+    // An address may come without its "https://"; the browser's own check would refuse it.
     <form
       className="w-form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         if (!ask.empty && !v.trim()) return;

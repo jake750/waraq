@@ -30,23 +30,13 @@
   color: var(--text-2);
 }
 
-select {
+/* Only these lists: this file comes with its screen, and its rules stay on every screen after it.
+   A list's own look (and its arrow) is in motion.css. */
+:is(.convert-select, .job-fmt) select {
   min-height: 40px;
   max-width: 280px;
-  padding-inline: var(--sp-3) var(--sp-2);
-  border: 1px solid var(--stroke-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
   font-size: var(--fs-base-sm);
   text-overflow: ellipsis;
-}
-
-select:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .convert-note {

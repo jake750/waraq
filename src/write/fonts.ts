@@ -30,6 +30,37 @@ export const FACES: Face[] = [
 ];
 export const DEFAULT_FACE = FACES[0];
 
+/** Well-known faces a device may have besides ours. */
+const COMMON = ["Amiri", "Arabic Typesetting", "Cairo", "Calibri", "Cambria", "Dubai", "Garamond", "Georgia", "Geeza Pro", "Helvetica Neue", "Sakkal Majalla", "Segoe UI", "Simplified Arabic", "Tahoma", "Tajawal", "Traditional Arabic", "Verdana"];
+const FALLBACKS = ["monospace", "serif", "sans-serif"];
+/** Whether the device draws this text in this face itself: a face it lacks, or one without those
+    letters, measures exactly like what it falls back to. */
+export function drawsIn(family: string, text: string, width: (font: string, text: string) => number): boolean {
+  return FALLBACKS.some((f) => width(`"${family}", ${f}`, text) !== width(f, text));
+}
+// No space: a face without Arabic still draws its own space, and would pass for one that has it.
+const LETTERS = "أبجدهوز";
+let pen: CanvasRenderingContext2D | null | undefined;
+const widthOf = (font: string, text: string) => {
+  pen ??= document.createElement("canvas").getContext("2d");
+  if (!pen) return 0;
+  pen.font = `40px ${font}`;
+  return pen.measureText(text).width;
+};
+let found: string[] | undefined;
+/** Those of them this device really has. */
+export const deviceFaces = (): string[] => (found ??= COMMON.filter((f) => drawsIn(f, "mmWilQ", widthOf) || drawsIn(f, LETTERS, widthOf)));
+
+const arabic = new Map<string, boolean>();
+/** Whether a face has Arabic letters of its own. Ours do, and may not be loaded yet to be measured. */
+export function writesArabic(family: string): boolean {
+  if (FACES.some((f) => f.files && f.family === family)) return true;
+  // Windows and macOS draw Arabic with these two where a face has none, so measuring cannot tell them apart.
+  if (family === "Arial" || family === "Times New Roman") return /Windows|Mac OS/.test(navigator.userAgent);
+  if (!arabic.has(family)) arabic.set(family, drawsIn(family, LETTERS, widthOf));
+  return arabic.get(family)!;
+}
+
 const ARABIC = "U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC";
 
 /** `@font-face` rules, files inside, for the bundled families named in `html` (and `base`). */

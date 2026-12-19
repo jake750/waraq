@@ -125,6 +125,8 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   (`src/editor/toolKeys.ts`); the "?" lists come from `src/shell/Shortcuts.tsx`, so add a new key there too.
   Forgiving search (case, hamza, diacritics) is `foldText`/`matchWords` in `src/text/fold.ts`. `at` opens a menu
   at a point (context menus). Toolbars and radio groups get arrow keys from `onRovingKey` (`src/ui/roving.ts`).
+  Toolbars over a text editor keep its focus with `keepFocus` (`src/write/parts.tsx`): test them with real mouse presses
+  (a scripted `.click()` skips `mousedown` and hides dead controls), and use `MoreMenu`, not a native `<select>`, in them.
   Alt+←/→ walk the reader's jump history (`src/reader/jumps.ts`); every jump goes through `jumped()`.
   ReaderScreen moves the pages through `controls` (`ReaderControls`, filled on every render), never
   through the side panel's render (it is often shut). `goTo(page, top)` lands on a place in the page.

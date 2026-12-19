@@ -57,7 +57,7 @@ export function Pop({ label, icon, text, pressed, children, className }: { label
         createPortal(
           <>
             <div className="w-pop-scrim" onClick={close} onMouseDown={(e) => e.preventDefault()} />
-            <div ref={box} className="w-pop" role="dialog" aria-label={label} onMouseDown={(e) => !(e.target as HTMLElement).closest("input,select,textarea") && e.preventDefault()}>
+            <div ref={box} className="w-pop" role="dialog" aria-label={label} onMouseDown={(e) => !(e.target as HTMLElement).closest("input,select,textarea,label") && e.preventDefault()} onKeyDown={(e) => e.stopPropagation()}>
               {children(close)}
             </div>
           </>,
@@ -74,6 +74,16 @@ const PALETTE = [
 ];
 export function ColorPick({ value, onPick, none }: { value: string | null; onPick(c: string | null): void; none: string }) {
   const w = useW();
+  // React's onChange speaks while a colour is still being looked for; the element's own `change` comes once it is chosen.
+  const own = useRef<HTMLInputElement>(null);
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    const el = own.current!;
+    const on = () => pick.current(el.value);
+    el.addEventListener("change", on);
+    return () => el.removeEventListener("change", on);
+  }, []);
   return (
     <div className="dc-colors">
       <button type="button" className="btn btn-sm btn-ghost" onClick={() => onPick(null)}>
@@ -86,7 +96,7 @@ export function ColorPick({ value, onPick, none }: { value: string | null; onPic
       </div>
       <label className="dc-custom">
         {w.customColor}
-        <input type="color" defaultValue={/^#[0-9a-f]{6}$/i.test(value ?? "") ? value! : "#1a73e8"} onChange={(e) => onPick(e.target.value)} />
+        <input ref={own} type="color" defaultValue={/^#[0-9a-f]{6}$/i.test(value ?? "") ? value! : "#1a73e8"} />
       </label>
     </div>
   );

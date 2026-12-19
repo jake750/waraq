@@ -2,6 +2,7 @@ import type { Strings } from "../i18n";
 import { useT } from "../i18n";
 import { isMac } from "../platform";
 import { TOOL_KEYS } from "../editor/toolKeys";
+import { useEscape } from "../ui/useEscape";
 
 /** A group of shortcuts: its heading, then rows of keys (shown side by side) and what they do. */
 export type ShortcutSection = { title: string; rows: [string[], string][] };
@@ -100,10 +101,11 @@ export const toolKeyRows = (names: Partial<Record<string, string>>): [string, st
 /** The keyboard shortcuts, grouped (opened with "?", or from Settings). */
 export default function ShortcutsDialog({ sections, onClose }: { sections: ShortcutSection[]; onClose(): void }) {
   const t = useT();
+  useEscape(onClose);
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <div className="dialog kbd-dialog" role="dialog" aria-modal="true" aria-labelledby="kbd-title" onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <div className="dialog kbd-dialog" role="dialog" aria-modal="true" aria-labelledby="kbd-title">
         <h2 id="kbd-title">{t.kbdTitle}</h2>
         <div className="kbd-sections">
           {sections.map((sec) => (

@@ -3,6 +3,7 @@ import { UndoStack } from "./undoStack";
 import { ImageUp, Undo2, X } from "lucide-react";
 import { useT } from "../i18n";
 import { BACK_DIALOG, useBack } from "../shell/back";
+import { useEscape } from "../ui/useEscape";
 import { appKV } from "../files/kv";
 import { ICON } from "../shell/icons";
 import { inkBounds, inkFromPhoto } from "./photoSign";
@@ -109,6 +110,7 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
   const t = useT();
   const KEY = KEYS[kind];
   useBack(true, onCancel, BACK_DIALOG);
+  useEscape(onCancel);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [saved, setSaved] = useState<string[]>([]);
   const [empty, setEmpty] = useState(true);
@@ -248,8 +250,7 @@ export default function SignaturePad({ kind = "signature", onUse, onCancel }: { 
     <>
       <div className="scrim" onClick={onCancel} />
       <div className="dialog sig-dialog" role="dialog" aria-modal="true" aria-labelledby="sig-title" onKeyDown={(e) => {
-          if (e.key === "Escape") onCancel();
-          else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && mode === "draw" && !(e.target as HTMLElement).closest("input")) {
+          if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && mode === "draw" && !(e.target as HTMLElement).closest("input")) {
             e.preventDefault();
             undo();
           }

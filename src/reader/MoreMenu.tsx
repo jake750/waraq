@@ -9,7 +9,7 @@ import { typeahead } from "./typeahead";
 /** `group`: items of one group sit together, a line between groups. `keys`: its shortcut, shown at the end (desktop). */
 /** A row: its words, an icon (optional: a list of values such as zoom steps reads better without), and what it does. */
 /** `toggle`: a `checked` item that switches on and off by itself (a checkbox), not one of a group of choices. */
-export type MoreItem = { label: string; icon?: LucideIcon; run(): void; group?: number; keys?: string; checked?: boolean; toggle?: boolean };
+export type MoreItem = { label: string; icon?: LucideIcon; run(): void; group?: number; keys?: string; checked?: boolean; toggle?: boolean; /** How its words are drawn (a typeface in its own letters). */ look?: React.CSSProperties; /** Words shown at the row's end in the same look. */ sample?: string };
 
 /**
  * A menu of the reader bar (the ⋯ actions, the View choices): a list of rows (icon, label, shortcut)
@@ -42,14 +42,20 @@ export default function MoreMenu({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!at || !el) return;
-    const r = el.getBoundingClientRect();
+    // Its laid-out size: the box on screen is still growing while the menu opens.
+    const r = { width: el.offsetWidth, height: el.offsetHeight };
     const rtl = getComputedStyle(el).direction === "rtl";
     const M = 8;
     let left = rtl ? at.x - r.width : at.x;
     if (left + r.width > innerWidth - M) left = at.x - r.width;
     if (left < M) left = Math.min(at.x, innerWidth - M - r.width);
     let top = at.y;
-    if (top + r.height > innerHeight - M) top = Math.max(M, at.y - r.height);
+    if (top + r.height > innerHeight - M) {
+      const below = innerHeight - M - at.y;
+      // Too long for either side (a list of typefaces): it stays where it opened, and scrolls.
+      if (r.height > at.y - M && below > 240) el.style.maxBlockSize = `${below}px`;
+      else top = Math.max(M, at.y - r.height);
+    }
     el.style.left = `${Math.max(M, left)}px`;
     el.style.top = `${top}px`;
   }, [at]);
@@ -59,7 +65,11 @@ export default function MoreMenu({
 
   // Focus the chosen item (or the first); Escape or a tap outside closes the menu.
   useEffect(() => {
-    (ref.current?.querySelector<HTMLElement>('.more-item[aria-checked="true"]') ?? ref.current?.querySelector<HTMLElement>(".more-item"))?.focus();
+    const el = ref.current;
+    const row = el?.querySelector<HTMLElement>('.more-item[aria-checked="true"]') ?? el?.querySelector<HTMLElement>(".more-item");
+    // Scrolled here only as far as the row needs: the browser would scroll the menu's title away.
+    row?.focus({ preventScroll: true });
+    if (el && row) el.scrollTop = Math.max(0, row.offsetTop + row.offsetHeight + 8 - el.clientHeight);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -97,7 +107,7 @@ export default function MoreMenu({
             {title}
           </p>
         )}
-        {items.map(({ label, icon: Icon, run, group, keys, checked, toggle }, i) => (
+        {items.map(({ label, icon: Icon, run, group, keys, checked, toggle, look, sample }, i) => (
           <Fragment key={label}>
             {i > 0 && group !== items[i - 1].group && <div className="more-sep" role="separator" />}
             <button
@@ -110,7 +120,12 @@ export default function MoreMenu({
               }}
             >
               {Icon ? <Icon size={ICON.md} aria-hidden /> : <span className="more-icon-gap" aria-hidden />}
-              <span className="more-label">{label}</span>
+              <span className="more-label" style={look}>{label}</span>
+              {sample && (
+                <span className="more-sample" style={look} lang="ar" dir="rtl" aria-hidden>
+                  {sample}
+                </span>
+              )}
               {checked && <Check size={ICON.sm} className="more-check" aria-hidden />}
               {keys && (
                 <kbd className="more-keys" dir="ltr">
