@@ -5,6 +5,7 @@ import { countText, plainOf, type Rich } from "../write/engine";
 import { DEFAULT_SETUP, type PageSetup } from "../write/export";
 import { cleanStyles } from "../write/styles";
 import type { Version } from "../write/versions";
+import type { Source, CiteStyle } from "./cite";
 
 export type DocMeta = {
   id: string;
@@ -22,8 +23,12 @@ export type DocMeta = {
   preview: string;
   color: string | null;
 };
-export type Comment = { id: string; quote: string; text: string; at: number; done?: boolean };
-export type DocBody = { doc: Rich; setup: PageSetup; comments: Comment[]; versions?: Version[]; /** Where the cursor was. */ at?: number; goal?: number };
+export type Reply = { id: string; text: string; at: number };
+export type Comment = { replies?: Reply[]; tab?: string; id: string; quote: string; text: string; at: number; done?: boolean };
+/** One of a document's texts; the first is `DocBody.doc`, under the name `first`. */
+export type Tab = { id: string; name: string; doc: Rich };
+export const FIRST_TAB = "first";
+export type DocBody = { doc: Rich; tabs?: Tab[]; first?: string; sources?: Source[]; citeStyle?: CiteStyle; setup: PageSetup; comments: Comment[]; versions?: Version[]; /** Where the cursor was. */ at?: number; goal?: number };
 
 export const SEARCH_MAX = 60_000;
 export const TRASH_DAYS = 30;
@@ -121,31 +126,74 @@ export const arabicQuote = (before: string): string => (/(^|[\s([{«])$/.test(be
 // ---- pages ----
 
 export const PX_MM = 96 / 25.4;
-export type Block = { h: number; mt: number; mb: number; /** A page break: what follows starts a new page. */ breaks?: boolean };
-export type Gap = { /** Index of the block the next page starts with. */ before: number; /** Empty space left on the page that ends. */ rest: number; page: number };
+/** Something laid out on the pages, in the order it is read; `top` and `bottom` as they lie with no pages at all. */
+export type Unit = {
+  top: number;
+  bottom: number;
+  /** Its place in the document. */
+  at: number;
+  /** What comes before it was a page break. */
+  fresh?: boolean;
+  /** A heading: never the last thing on a page. */
+  keep?: boolean;
+  /** How tall its heading row is, when every page it runs onto repeats it. */
+  head?: number;
+  /** Its parts (list items, table rows), when it may end on another page than it starts. */
+  kids?(): Unit[];
+  /** The first line that does not fit above `limit` (its top and its place), or null when none of it should stay. */
+  line?(limit: number): { y: number; at: number } | null;
+};
+/** A page ends here. `end`: where its last line ends; `limit`: where its room does. */
+export type Break = { at: number; end: number; limit: number; line: boolean; /** Room taken by the repeated heading row. */ head: number };
 
-/** Where pages end between blocks, and the room left on each. A block taller than a page runs on. */
-export function paginate(blocks: Block[], pageH: number): { gaps: Gap[]; pages: number; rest: number } {
-  const gaps: Gap[] = [];
-  let y = 0;
-  let mb = 0;
-  let page = 1;
-  let fresh = true;
-  blocks.forEach((b, i) => {
-    const top = fresh ? 0 : Math.max(mb, b.mt);
-    const forced = i > 0 && blocks[i - 1].breaks;
-    if (!fresh && (forced || y + top + b.h > pageH + 0.5)) {
-      gaps.push({ before: i, rest: Math.max(0, pageH - y), page });
-      page++;
-      y = b.h;
-    } else y += top + b.h;
-    // A very tall block (a long table) fills whole pages and ends inside the last of them.
-    while (y > pageH + 0.5 && b.h > pageH) {
-      y -= pageH;
-      page++;
+/** Where pages end: between blocks, list items and table rows, and between the lines of a paragraph. */
+export function breakPages(units: Unit[], room: number): { breaks: Break[]; pages: number } {
+  const breaks: Break[] = [];
+  if (!units.length) return { breaks, pages: 1 };
+  let start = units[0].top;
+  let pages = 1;
+  const begun = (y: number) => y <= start + 0.5;
+  const cut = (at: number, y: number, end: number, line: boolean, head = 0) => {
+    breaks.push({ at, end, limit: start + room, line, head });
+    start = y - head;
+    pages++;
+  };
+  // False: the first of the list does not fit, so what holds the list goes to the next page with it.
+  const place = (list: Unit[], outer: boolean, head = 0): boolean => {
+    for (let i = 0; i < list.length; i++) {
+      const u = list[i];
+      const before = (): "outer" | "done" | "no" => {
+        let k = i;
+        while (k > 0 && list[k - 1].keep && !begun(list[k - 1].top)) k--;
+        if (begun(list[k].top)) return "no";
+        if (!k) return outer ? "no" : "outer";
+        cut(list[k].at, list[k].top, list[k - 1].bottom, false, head);
+        return "done";
+      };
+      if (u.fresh && i) cut(u.at, u.top, list[i - 1].bottom, false);
+      while (u.bottom > start + room + 0.5) {
+        if (u.kids) {
+          const kids = u.kids();
+          if (kids.length && place(kids, false, u.head)) break;
+        } else if (u.line) {
+          const l = u.line(start + room);
+          if (l && l.y > Math.max(start, u.top) + 0.5) {
+            cut(l.at, l.y, l.y, true);
+            continue;
+          }
+        }
+        const did = before();
+        if (did === "outer") return false;
+        if (did === "done") continue;
+        // Taller than a page, and in one piece: it runs on over the pages after it.
+        while (u.bottom > start + room + 0.5) {
+          start += room;
+          pages++;
+        }
+      }
     }
-    mb = b.mb;
-    fresh = false;
-  });
-  return { gaps, pages: page, rest: Math.max(0, pageH - y) };
+    return true;
+  };
+  place(units, true);
+  return { breaks, pages };
 }

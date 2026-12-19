@@ -76,6 +76,12 @@
   --highlight-current-contrast: rgba(255, 70, 170, 0.6);
   --page-selection-contrast: rgba(0, 170, 255, 0.55);
   --page-ink: #10172a;
+  /* Suggested edits on the page, and the words of the comment being read. */
+  --suggest-add: #18713a;
+  --suggest-del: #b3261e;
+  --suggest-add-night: #81c995;
+  --suggest-del-night: #f28b82;
+  --comment-now: #ffd24d99;
   --page-ink-2: #6b7489;
   /* Text drawn by the app on a night or sepia page (the text view). */
   --page-ink-night: #d8d5ce;

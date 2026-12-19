@@ -6,13 +6,18 @@ import {
   CommentRangeEnd,
   CommentRangeStart,
   CommentReference,
+  DeletedTextRun,
   Document,
   ExternalHyperlink,
   Footer,
   FootnoteReferenceRun,
   Header,
   HeadingLevel,
+  HeightRule,
+  HorizontalPositionAlign,
+  HorizontalPositionRelativeFrom,
   ImageRun,
+  InsertedTextRun,
   InternalHyperlink,
   LevelFormat,
   Math as WordMath,
@@ -35,6 +40,9 @@ import {
   TableCell,
   TableRow,
   TextRun,
+  TextWrappingType,
+  VerticalAlign,
+  VerticalPositionRelativeFrom,
   WidthType,
   type IParagraphOptions,
   type IRunOptions,
@@ -42,6 +50,8 @@ import {
   type ParagraphChild,
 } from "docx";
 import { BLOCK, parse, PAPER_MM, type PageOpts } from "./fromHtml";
+import type { PageSetup } from "../write/export";
+import { fieldOf, type Which } from "../write/margins";
 import { parseMath, type M } from "../write/math";
 import { cssColor, cssPt, styleOf } from "./css";
 
@@ -55,7 +65,7 @@ const firstStrong = (s: string): "rtl" | "ltr" | null => {
 };
 
 /** What a page carries besides its text (documents written in Waraq). */
-export type DocxSetup = PageOpts & { header?: string; footer?: string; numbers?: "none" | "center" | "end"; skipFirst?: boolean; font?: string; sizePt?: number; pageColor?: string; /** What the spans marked data-comment are about. */ comments?: { id: string; text: string; at: number }[] };
+export type DocxSetup = PageOpts & { /** The whole setup: what the first and even pages have, how pages are numbered. */ more?: PageSetup; header?: string; footer?: string; numbers?: "none" | "center" | "end"; skipFirst?: boolean; font?: string; sizePt?: number; pageColor?: string; /** What the spans marked data-comment are about. */ comments?: { id: string; text: string; at: number }[] };
 
 type Fmt = Partial<IRunOptions>;
 
@@ -89,9 +99,23 @@ function dataImage(el: Element, max: number): ImageRun | null {
   const pct = Number(el.getAttribute("data-pct"));
   const k = pct > 0 ? (max * Math.min(100, pct)) / 100 / w : Math.min(1, max / w);
   const alt = el.getAttribute("alt") ?? "";
+  const place = el.getAttribute("data-place");
+  const line = /^([\d.]+) #([0-9a-f]{6})$/i.exec(el.getAttribute("data-line") ?? "");
+  const px = (v: number) => Math.round(v * 9525);
   return new ImageRun({
     type,
     data,
+    ...(line && Number(line[1]) ? { outline: { type: "solidFill" as const, solidFillType: "rgb" as const, value: line[2], width: px(Number(line[1])) } } : {}),
+    ...(place === "wrapLeft" || place === "wrapRight"
+      ? {
+          floating: {
+            horizontalPosition: { relative: HorizontalPositionRelativeFrom.MARGIN, align: place === "wrapLeft" ? HorizontalPositionAlign.LEFT : HorizontalPositionAlign.RIGHT },
+            verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: 0 },
+            wrap: { type: TextWrappingType.SQUARE },
+            margins: { top: px(4), bottom: px(8), left: px(16), right: px(16) },
+          },
+        }
+      : {}),
     transformation: { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) },
     ...(alt ? { altText: { name: alt, description: alt, title: alt } } : {}),
   });
@@ -148,11 +172,18 @@ function fmtOf(e: Element, fmt: Fmt): Fmt {
   if (spacing) set.characterSpacing = Math.round(spacing * 20);
   if (/^(bold|[6-9]00)$/.test(s["font-weight"] ?? "")) set.bold = true;
   if (s["font-style"] === "italic") set.italics = true;
+  if (/small-caps/.test(s["font-variant"] ?? "")) set.smallCaps = true;
   return out;
 }
 
+/** A suggested edit the words are part of. */
+type Edit = { id: number; date: string; gone: boolean };
 type Ctx = {
   max: number;
+  edit?: Edit;
+  edits: number;
+  /** Pictures the words run beside: tied to the next line. */
+  beside: ImageRun[];
   lists: number;
   /** Comments by the id on their words: their number, and how many stretches of words are still to come. */
   comments: Map<string, { n: number; left: number; open: boolean }>;
@@ -191,7 +222,9 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
   el.childNodes.forEach((n) => {
     if (n.nodeType === 3) {
       const text = (n.textContent ?? "").replace(/\s+/g, " ");
-      if (text) out.push(new TextRun({ ...fmt, text, rightToLeft: RTL_RE.test(text) }));
+      const run = { ...fmt, text, rightToLeft: RTL_RE.test(text) };
+      const e = ctx.edit && { id: ctx.edit.id, author: "Waraq", date: ctx.edit.date };
+      if (text) out.push(e ? (ctx.edit!.gone ? new DeletedTextRun({ ...run, ...e }) : new InsertedTextRun({ ...run, ...e })) : new TextRun(run));
       return;
     }
     if (n.nodeType !== 1) return;
@@ -218,7 +251,7 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
         }
         const inside = /^#[A-Za-z]\w*$/.test(href);
         const link = inside || /^https?:/i.test(href);
-        const children = runs(e, ctx, link ? { color: "0563C1", underline: { type: "single" }, ...fmtOf(e, fmt) } : fmtOf(e, fmt)).filter((r) => r instanceof TextRun || r instanceof CommentRangeStart || r instanceof CommentRangeEnd);
+        const children = runs(e, ctx, link ? { color: "0563C1", underline: { type: "single" }, ...fmtOf(e, fmt) } : fmtOf(e, fmt)).filter((r) => r instanceof TextRun || r instanceof InsertedTextRun || r instanceof DeletedTextRun || r instanceof CommentRangeStart || r instanceof CommentRangeEnd);
         if (inside && children.length) out.push(new InternalHyperlink({ anchor: href.slice(1), children }));
         else if (link && children.length) out.push(new ExternalHyperlink({ link: href, children }));
         else out.push(...children);
@@ -231,6 +264,13 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
       default: {
         if (e.hasAttribute("data-math")) {
           out.push(new WordMath({ children: mathParts(parseMath(e.getAttribute("data-math")!)) }));
+          break;
+        }
+        if (e.hasAttribute("data-edit") && /^(INS|DEL)$/.test(e.tagName)) {
+          const was = ctx.edit;
+          ctx.edit = { id: ++ctx.edits, date: new Date(Number(e.getAttribute("data-at")) || Date.now()).toISOString(), gone: e.tagName === "DEL" };
+          out.push(...runs(e, ctx, fmt));
+          ctx.edit = was;
           break;
         }
         const c = ctx.comments.get(e.getAttribute("data-comment") ?? "");
@@ -272,12 +312,17 @@ function para(el: Element, ctx: Ctx, extra: Partial<IParagraphOptions> = {}, fmt
   const fill = hex(cssColor(s["background-color"]));
   const role = el.getAttribute("data-role");
   const own = role === "subtitle" ? { ...fmt, size: 30, color: "5F6368" } : role === "caption" ? { ...fmt, size: 20, color: "5F6368" } : fmt;
-  const children = runs(el, ctx, fmtOf(el, own));
+  const children = [...ctx.beside.splice(0), ...runs(el, ctx, fmtOf(el, own))];
+  const end = Number(el.getAttribute("data-indent-end")) || 0;
   return new Paragraph({
+    ...(el.hasAttribute("data-keep") ? { keepNext: true } : {}),
+    ...(el.hasAttribute("data-new-page") ? { pageBreakBefore: true } : {}),
     bidirectional: rtl,
     alignment,
     ...(Object.keys(spacing).length ? { spacing } : {}),
-    ...(start || first ? { indent: { ...(start ? { start: start * 480 } : {}), ...(first ? { firstLine: Math.round(first * 240) } : {}) } } : {}),
+    ...(start || first || end
+      ? { indent: { ...(start ? { start: Math.round(start * 480) } : {}), ...(end ? { end: Math.round(end * 480) } : {}), ...(first > 0 ? { firstLine: Math.round(first * 240) } : first < 0 ? { hanging: Math.round(-first * 240) } : {}) } }
+      : {}),
     ...(fill ? { shading: { type: ShadingType.CLEAR, fill } } : {}),
     ...(el.hasAttribute("data-boxed") ? { border: { top: BOX, bottom: BOX, left: BOX, right: BOX } } : {}),
     ...(role === "title" ? { heading: HeadingLevel.TITLE } : {}),
@@ -329,17 +374,26 @@ function table(el: Element, ctx: Ctx, refs: Set<string>): Table | null {
     rows: rows.map(
       (tr, i) =>
         new TableRow({
+          ...(Number(tr.getAttribute("data-height")) ? { height: { value: twips(Number(tr.getAttribute("data-height"))), rule: HeightRule.ATLEAST } } : {}),
+          cantSplit: true,
           // A heading row is repeated at the top of every page the table runs onto.
           tableHeader: i === 0 && tr.children.length > 0 && Array.from(tr.children).every((c) => c.tagName === "TH"),
           children: Array.from(tr.children).map((td) => {
             const inner = blocks(td, ctx, refs, td.tagName === "TH" ? { bold: true } : {}).filter((b): b is Paragraph => b instanceof Paragraph);
             const fill = hex(cssColor(styleOf(td)["background-color"])) ?? (td.tagName === "TH" ? "F1F3F4" : undefined);
+            const line = /^([\d.]+) #([0-9a-f]{6})$/i.exec(td.getAttribute("data-line") ?? "");
+            const edge = line && { style: Number(line[1]) ? BorderStyle.SINGLE : BorderStyle.NIL, size: Math.round(Number(line[1]) * 6), color: line[2] };
+            const valign = styleOf(td)["vertical-align"];
+            const pad = Number(td.getAttribute("data-pad"));
             const span = (name: string) => Math.max(1, Math.min(100, Number(td.getAttribute(name)) || 1));
             return new TableCell({
               children: inner.length ? inner : [new Paragraph("")],
               ...(span("colspan") > 1 ? { columnSpan: span("colspan") } : {}),
               ...(span("rowspan") > 1 ? { rowSpan: span("rowspan") } : {}),
               ...(fill ? { shading: { type: ShadingType.CLEAR, fill } } : {}),
+              ...(edge ? { borders: { top: edge, bottom: edge, left: edge, right: edge } } : {}),
+              ...(valign === "middle" || valign === "bottom" ? { verticalAlign: valign === "middle" ? VerticalAlign.CENTER : VerticalAlign.BOTTOM } : {}),
+              ...(td.hasAttribute("data-pad") ? { margins: { top: twips(pad), bottom: twips(pad), left: twips(pad), right: twips(pad) } } : {}),
             });
           }),
         }),
@@ -363,6 +417,7 @@ function blocks(root: Element, ctx: Ctx, refs: Set<string>, fmt: Fmt = {}): (Par
         flushInline();
         const img = dataImage(n as Element, ctx.max);
         const place = (n as Element).getAttribute("data-place");
+        if (img && place?.startsWith("wrap")) return void ctx.beside.push(img);
         if (img) out.push(new Paragraph({ alignment: place === "center" ? AlignmentType.CENTER : place === "end" ? AlignmentType.END : AlignmentType.START, children: [img] }));
         return;
       }
@@ -397,6 +452,7 @@ function blocks(root: Element, ctx: Ctx, refs: Set<string>, fmt: Fmt = {}): (Par
     } else out.push(...blocks(el, ctx, refs, fmt));
   });
   flushInline();
+  if (ctx.beside.length && root.tagName === "BODY") out.push(new Paragraph({ children: ctx.beside.splice(0) }));
   return out;
 }
 
@@ -407,7 +463,7 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
   const width = setup?.landscape ? ph : pw;
   const [top, right, bottom, left] = setup ? (setup.margins ?? [setup.marginMm, setup.marginMm, setup.marginMm, setup.marginMm]) : [25.4, 25.4, 25.4, 25.4];
   const refs = new Set<string>();
-  const ctx: Ctx = { max: setup ? Math.round(((width - left - right) / 25.4) * 96) : 600, lists: 0, comments: new Map() };
+  const ctx: Ctx = { max: setup ? Math.round(((width - left - right) / 25.4) * 96) : 600, lists: 0, edits: 1000, beside: [], comments: new Map() };
   const root = parse(body);
   const said = (setup?.comments ?? []).filter((c) => {
     const left = [...root.querySelectorAll("span[data-comment]")].filter((s) => s.getAttribute("data-comment") === c.id).length;
@@ -419,13 +475,39 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
   const children = blocks(root, ctx, refs);
 
   const rtlLine = (text: string) => firstStrong(text) === "rtl";
-  const line = (text: string) => new Paragraph({ alignment: AlignmentType.CENTER, bidirectional: rtlLine(text), children: [new TextRun({ text, rightToLeft: rtlLine(text), color: "5F6368", size: 18 })] });
-  const number = setup?.numbers === "center" || setup?.numbers === "end" ? new Paragraph({ alignment: setup.numbers === "center" ? AlignmentType.CENTER : AlignmentType.END, children: [new TextRun({ children: [PageNumber.CURRENT], color: "5F6368", size: 18 })] }) : null;
-  const foot = [...(setup?.footer ? [line(setup.footer)] : []), ...(number ? [number] : [])];
+  const more: Partial<PageSetup> = setup?.more ?? { header: setup?.header ?? "", footer: setup?.footer ?? "", numbers: setup?.numbers ?? "none", skipFirst: setup?.skipFirst };
+  const small = { color: "5F6368", size: 18 };
+  const lines = (text: string) =>
+    text.split("\n").map((l) => {
+      const at = more.headAlign ?? "center";
+      return new Paragraph({ alignment: at === "center" ? AlignmentType.CENTER : at === "end" ? AlignmentType.END : AlignmentType.START, bidirectional: rtlLine(l), children: [new TextRun({ ...small, text: l, rightToLeft: rtlLine(l) })] });
+    });
+  // "Page {n} of {total}", with Word's own counters in the places.
+  const numberLine = () => {
+    const text = more.numberText || "{n}";
+    const rtl = rtlLine(text);
+    return new Paragraph({
+      alignment: more.numbers === "center" ? AlignmentType.CENTER : AlignmentType.END,
+      bidirectional: rtl,
+      children: text.split(/(\{n\}|\{total\})/).filter(Boolean).map((p) => new TextRun({ ...small, rightToLeft: rtl, children: [p === "{n}" ? PageNumber.CURRENT : p === "{total}" ? PageNumber.TOTAL_PAGES : p] })),
+    });
+  };
+  const side = (which: Which, kind: "header" | "footer") => {
+    const text = String(more[fieldOf(which, kind)] ?? "").trim();
+    return [...(text ? lines(text) : []), ...(which !== "first" && more.numbers && more.numbers !== "none" && !!more.numbersTop === (kind === "header") ? [numberLine()] : [])];
+  };
+  const whichs: Which[] = ["default", ...(more.skipFirst ? (["first"] as const) : []), ...(more.oddEven ? (["even"] as const) : [])];
+  const part = <T>(kind: "header" | "footer", make: (children: Paragraph[]) => T) => {
+    const all = whichs.map((k) => [k, side(k, kind)] as const);
+    return all.some(([, c]) => c.length) ? Object.fromEntries(all.map(([k, c]) => [k, make(c.length ? c : [new Paragraph("")])])) : null;
+  };
+  const headers = part("header", (children) => new Header({ children }));
+  const footers = part("footer", (children) => new Footer({ children }));
   const font = setup?.font ?? "Calibri";
 
   const doc = new Document({
     title,
+    ...(more.oddEven ? { evenAndOddHeaderAndFooters: true } : {}),
     ...(notes.length ? { footnotes: Object.fromEntries(notes) } : {}),
     ...(said.length ? { comments: { children: said.map((c, id) => ({ id, author: "Waraq", initials: "W", date: new Date(c.at), children: plain(c.text) })) } } : {}),
     ...(setup?.pageColor ? { background: { color: setup.pageColor.slice(1) } } : {}),
@@ -451,15 +533,15 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
         ...(setup
           ? {
               properties: {
-                titlePage: !!setup.skipFirst && !!(setup.header || foot.length),
+                titlePage: !!more.skipFirst && !!(headers || footers),
                 page: {
                   size: { width: mm(pw), height: mm(ph), orientation: setup.landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT },
                   margin: { top: mm(top), right: mm(right), bottom: mm(bottom), left: mm(left) },
-                  pageNumbers: { formatType: NumberFormat.DECIMAL },
+                  pageNumbers: { formatType: more.numberStyle === "roman" ? NumberFormat.LOWER_ROMAN : more.numberStyle === "hindi" ? NumberFormat.HINDI_NUMBERS : NumberFormat.DECIMAL, ...((more.startAt ?? 1) > 1 ? { start: more.startAt } : {}) },
                 },
               },
-              ...(setup.header ? { headers: { default: new Header({ children: [line(setup.header)] }) } } : {}),
-              ...(foot.length ? { footers: { default: new Footer({ children: foot }) } } : {}),
+              ...(headers ? { headers } : {}),
+              ...(footers ? { footers } : {}),
             }
           : {}),
         children: children.length ? children : [new Paragraph("")],

@@ -6,3 +6,5 @@ export const OPEN_DOC = "waraq-open-doc";
 export const TOOL_DROP = "waraq-tool-drop";
 /** Home (phones, where Settings has no tab) asks the layout to open Settings. */
 export const OPEN_SETTINGS = "waraq-open-settings";
+/** A document is open for writing (detail: true) or closed: the sidebar folds for it. */
+export const DOC_OPEN = "waraq-doc-open";

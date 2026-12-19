@@ -44,3 +44,36 @@ export function docTemplate(id: DocTemplateId, lang: Lang, locale: string, now =
     setup: { ...DEFAULT_SETUP, ...(id === "paper" ? { margins: [25, 25, 25, 25] as PageSetup["margins"], lineHeight: 1.8 } : {}), ...(formal ? { numbers: "center" as const, skipFirst: id === "paper" } : {}) },
   };
 }
+
+export type BuildingBlock = "meeting" | "email" | "tracker" | "roadmap" | "decisions" | "contacts";
+export const BUILDING_BLOCKS: BuildingBlock[] = ["meeting", "email", "tracker", "roadmap", "decisions", "contacts"];
+const blank = (s: string) => `<span data-blank-text="" data-blank="${s}">${s}</span>`;
+const choice = (...o: string[]) => `<span data-options="${o.join("&#10;")}" data-value="${o[0]}">${o[0]}</span>`;
+
+/** A ready part of a document, put in where the cursor is. */
+export function buildingBlock(id: BuildingBlock, lang: Lang, locale: string, now = Date.now()): string {
+  const ar = lang === "ar";
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(now);
+  const day = `<span data-day="${new Date(now).toISOString().slice(0, 10)}" data-text="${date}">${date}</span>`;
+  const state = ar ? choice("لم تبدأ", "قيد العمل", "متوقفة", "اكتملت") : choice("Not started", "In progress", "Blocked", "Done");
+  const b = (x: string, y: string) => blank(ar ? x : y);
+  const t = (x: string, y: string) => (ar ? x : y);
+  const name = b("الاسم", "Name");
+  const what = b("المهمة", "Task");
+  const strong = (x: string, y: string, rest = "") => p(`<strong>${t(x, y)}</strong>${rest}`);
+  const three = (row: string[]) => [row, row, row];
+  switch (id) {
+    case "meeting":
+      return h2(t("ملاحظات الاجتماع", "Meeting notes")) + strong("التاريخ:", "Date:", ` ${day}`) + strong("الحاضرون:", "Attendees:", ` ${b("الأسماء", "Names")}`) + strong("الملاحظات", "Notes") + ul("") + strong("المهام", "Action items") + todo("", "");
+    case "email":
+      return table([t("إلى", "To"), b("العنوان", "Address")], [t("نسخة", "Cc"), b("العنوان", "Address")], [t("الموضوع", "Subject"), b("الموضوع", "Subject")]) + p();
+    case "tracker":
+      return table(ar ? ["المهمة", "المسؤول", "الموعد", "الحالة", "ملاحظات"] : ["Task", "Owner", "Due", "Status", "Notes"], ...three([what, name, day, state, ""]));
+    case "roadmap":
+      return table(ar ? ["المرحلة", "الحالة", "البداية", "النهاية"] : ["Phase", "Status", "Start", "End"], ...[t("التخطيط", "Planning"), t("التنفيذ", "Building"), t("الإطلاق", "Launch")].map((x) => [x, state, day, day]));
+    case "decisions":
+      return table(ar ? ["القرار", "السبب", "من قرّر", "التاريخ"] : ["Decision", "Reason", "Decided by", "Date"], ...three([b("القرار", "Decision"), "", name, day]).slice(1));
+    case "contacts":
+      return table(ar ? ["الاسم", "الدور", "الهاتف", "البريد"] : ["Name", "Role", "Phone", "Email"], ...three([name, "", "", ""]));
+  }
+}

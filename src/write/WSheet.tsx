@@ -42,7 +42,7 @@ export default function WSheet({ show, title, onClose, children, wide }: { show:
   );
 }
 
-export type Ask = { title: string; value?: string; label: string; ok: string; hint?: string; type?: "text" | "url" | "password"; run(value: string): void; empty?: boolean; extra?: { label: string; run(): void; danger?: boolean } };
+export type Ask = { title: string; value?: string; label: string; ok: string; hint?: string; type?: "text" | "url" | "password" | "date"; run(value: string): void; empty?: boolean; extra?: { label: string; run(): void; danger?: boolean } };
 
 /** One question with one answer: a name, an address, a description. */
 export function AskSheet({ ask, onClose }: { ask: Ask | null; onClose(): void }) {

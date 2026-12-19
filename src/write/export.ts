@@ -6,7 +6,9 @@ import { letterDir } from "../text/side";
 import type { PageOpts } from "../convert/fromHtml";
 import type { DocxSetup } from "../convert/toDocx";
 import { safeLink, sanitizeFragment } from "../convert/sanitize";
+import type { NumberStyle } from "./margins";
 import { mathLine, toMathML } from "./math";
+import { settledHtml } from "./review";
 import { bakeStyles, type Styles } from "./styles";
 
 /** "png": one long picture; "pages": a picture of each page. */
@@ -42,6 +44,18 @@ export type PageSetup = {
   font: string;
   sizePt: number;
   lineHeight: number;
+  /** What the first page has instead, when `skipFirst`; and the even pages, when `oddEven`. */
+  firstHeader?: string;
+  firstFooter?: string;
+  oddEven?: boolean;
+  evenHeader?: string;
+  evenFooter?: string;
+  headAlign?: "start" | "center" | "end";
+  numberStyle?: NumberStyle;
+  /** Around the number: "Page {n} of {total}". */
+  numberText?: string;
+  numbersTop?: boolean;
+  startAt?: number;
   /** The document's own looks for its styles. */
   styles?: Styles;
 };
@@ -75,6 +89,17 @@ const idOf = (href: string) => {
 export function exportBody(html: string, fmt: OutFmt = "html", styles?: Styles): string {
   const root = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, "text/html").body;
   const doc = root.ownerDocument;
+  // Word holds suggested edits as its own; any other file gets the text with them taken in.
+  if (fmt !== "docx") settledHtml(root);
+  for (const i of root.querySelectorAll("img[data-edits],img[data-orig]")) ["data-edits", "data-orig"].forEach((a) => i.removeAttribute(a));
+  root.querySelectorAll("span[data-day],span[data-options],span[data-blank-text]").forEach((s) => s.replaceWith(...s.childNodes));
+  // A heading row is repeated at the top of every page its table runs onto.
+  for (const row of root.querySelectorAll("table > tbody > tr:first-child"))
+    if (fmt !== "docx" && DRAWN.has(fmt) && row.children.length && row.nextElementSibling && [...row.children].every((c) => c.tagName === "TH" && c.getAttribute("rowspan") !== "2")) {
+      const head = doc.createElement("thead");
+      row.parentElement!.before(head);
+      head.append(row);
+    }
   // To-dos: a box and the words, one paragraph each, nested ones further in.
   const tasks = (ul: Element, depth: number): Node[] =>
     [...ul.children].flatMap((li) => {
@@ -224,7 +249,7 @@ ul, ol { margin: 0 0 8pt; padding-inline-start: 2em; } li > p { margin: 0 0 3pt;
 blockquote { margin: 0 0 8pt; padding-inline-start: 1em; border-inline-start: 3px solid #bbb; }
 pre { background: #f4f4f4; padding: 8pt; border-radius: 4px; } mark { background: #fff2a8; }
 th { background: #f1f3f4; text-align: start; } td > p, th > p { margin: 0; }
-thead { display: table-header-group; } img { break-inside: avoid; }
+thead { display: table-header-group; } img, tr { break-inside: avoid; } h1, h2, h3, h4, h5, h6, p[data-role="title"] { break-after: avoid; } p { orphans: 2; widows: 2; }
 hr { border: 0; border-top: 1px solid #bbb; margin: 12pt 0; } a { color: #0b57d0; }
 table { table-layout: fixed; }`;
 
@@ -251,12 +276,14 @@ html { font-family: "${s.font}", "IBM Plex Sans Arabic", sans-serif; font-size: 
 ${s.columns > 1 ? `body { column-count: ${s.columns}; column-gap: 10mm; }` : ""}`;
   let pdf = await deps.printPdf(htmlDocument(title, body, pageOpts(s), css), pageOpts(s), signal);
   // What sits in the margins is drawn on the finished pages: print engines differ too much there.
-  if (s.color || s.watermark.trim() || s.header.trim() || s.footer.trim() || s.numbers !== "none") {
-    const { addHeaderFooter, renderWatermark, watermarkPdf } = await import("../tools/watermark");
+  const said = [s.header, s.footer, s.firstHeader, s.firstFooter, s.evenHeader, s.evenFooter].some((x) => x?.trim());
+  if (s.color || s.watermark.trim() || said || s.numbers !== "none") {
     if (s.color) pdf = await (await import("./pageColor")).colorPages(pdf, s.color);
-    if (s.watermark.trim()) pdf = await watermarkPdf(pdf, await renderWatermark(s.watermark.trim(), "#777777"), { opacity: 0.16, diagonal: true });
-    if (s.header.trim() || s.footer.trim()) pdf = await addHeaderFooter(pdf, { header: s.header, footer: s.footer, align: s.numbers === "center" && s.footer.trim() ? "start" : "center", size: 9, skipFirst: s.skipFirst });
-    if (s.numbers !== "none") pdf = await (await import("../tools/stamp")).numberPages(pdf, { pos: s.numbers === "center" ? "center" : "outer", start: s.skipFirst ? 2 : 1, format: "n", skipFirst: s.skipFirst });
+    if (s.watermark.trim()) {
+      const { renderWatermark, watermarkPdf } = await import("../tools/watermark");
+      pdf = await watermarkPdf(pdf, await renderWatermark(s.watermark.trim(), "#777777"), { opacity: 0.16, diagonal: true });
+    }
+    pdf = await (await import("./margins")).stampMargins(pdf, s);
   }
   return pdf;
 }
@@ -274,9 +301,9 @@ export async function makeFile(fmt: Exclude<OutFmt, "pages">, title: string, htm
     case "pdf":
       return makePdf(title, body, setup, deps, signal);
     case "png":
-      return deps.longPicture(await makePdf(title, body, { ...setup, numbers: "none", header: "", footer: "" }, deps, signal), true);
+      return deps.longPicture(await makePdf(title, body, { ...setup, numbers: "none", header: "", footer: "", firstHeader: "", firstFooter: "", evenHeader: "", evenFooter: "" }, deps, signal), true);
     case "docx": {
-      const o: DocxSetup = { ...pageOpts(setup), header: setup.header.trim(), footer: setup.footer.trim(), numbers: setup.numbers, skipFirst: setup.skipFirst, font: setup.font, sizePt: setup.sizePt, pageColor: setup.color ?? undefined };
+      const o: DocxSetup = { ...pageOpts(setup), header: setup.header.trim(), footer: setup.footer.trim(), numbers: setup.numbers, skipFirst: setup.skipFirst, font: setup.font, sizePt: setup.sizePt, pageColor: setup.color ?? undefined, more: setup };
       return w.htmlToDocx(title, body, { ...o, comments });
     }
     case "odt":

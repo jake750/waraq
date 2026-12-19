@@ -25,8 +25,9 @@ declare module "@tiptap/core" {
   }
 }
 
-export const MAX_INDENT = 8;
+export const MAX_INDENT = 20;
 const BLOCKS = ["paragraph", "heading"];
+const LINE = /^[0-6](\.\d)? #[0-9a-f]{6}$/i;
 const num = (v: string | null) => (v && Number.isFinite(parseFloat(v)) ? parseFloat(v) : null);
 
 /** Indents, first-line indents, space around, shading and borders of paragraphs. */
@@ -47,6 +48,13 @@ export const BlockLook = Extension.create({
             parseHTML: (el) => Math.min(MAX_INDENT, Math.max(0, Number(el.getAttribute("data-indent")) || 0)),
             renderHTML: (a) => (a.indent ? { "data-indent": a.indent, style: `margin-inline-start: ${a.indent * 2}em` } : {}),
           },
+          indentEnd: {
+            default: 0,
+            parseHTML: (el) => Math.min(MAX_INDENT, Math.max(0, Number(el.getAttribute("data-indent-end")) || 0)),
+            renderHTML: (a) => (a.indentEnd ? { "data-indent-end": a.indentEnd, style: `margin-inline-end: ${a.indentEnd * 2}em` } : {}),
+          },
+          keepNext: { default: false, parseHTML: (el) => el.hasAttribute("data-keep"), renderHTML: (a) => (a.keepNext ? { "data-keep": "", style: "break-after: avoid" } : {}) },
+          newPage: { default: false, keepOnSplit: false, parseHTML: (el) => el.hasAttribute("data-new-page"), renderHTML: (a) => (a.newPage ? { "data-new-page": "", style: "break-before: page" } : {}) },
           firstLine: style("firstLine", "text-indent", "em"),
           spaceBefore: style("spaceBefore", "margin-top", "pt"),
           spaceAfter: style("spaceAfter", "margin-bottom", "pt"),
@@ -89,7 +97,27 @@ export const BlockLook = Extension.create({
             parseHTML: (el) => el.getAttribute("data-fill"),
             renderHTML: (a) => (a.fill ? { "data-fill": a.fill, style: `background-color: ${a.fill}` } : {}),
           },
+          valign: {
+            default: null,
+            parseHTML: (el) => (/^(middle|bottom)$/.test(el.style.verticalAlign) ? el.style.verticalAlign : null),
+            renderHTML: (a) => (a.valign ? { style: `vertical-align: ${a.valign}` } : {}),
+          },
+          /** Its border: "2 #cc0000", a width in pixels and a colour ("0 …": none). */
+          line: {
+            default: null,
+            parseHTML: (el) => (LINE.test(el.getAttribute("data-line") ?? "") ? el.getAttribute("data-line") : null),
+            renderHTML: (a) => {
+              if (!a.line) return {};
+              const [w, c] = String(a.line).split(" ");
+              return { "data-line": a.line, style: `border: ${w}px ${w === "0" ? "none" : "solid"} ${c}` };
+            },
+          },
+          pad: { default: null, parseHTML: (el) => num(el.getAttribute("data-pad")), renderHTML: (a) => (a.pad === null ? {} : { "data-pad": a.pad, style: `padding: ${a.pad}pt` }) },
         },
+      },
+      {
+        types: ["tableRow"],
+        attributes: { height: { default: null, parseHTML: (el) => num(el.getAttribute("data-height")), renderHTML: (a) => (a.height ? { "data-height": a.height, style: `height: ${a.height}pt` } : {}) } },
       },
     ];
   },
@@ -112,7 +140,7 @@ export const BlockLook = Extension.create({
       setBlock: (attrs) => each(() => attrs),
       indentBlock: (by) =>
         each((n) => {
-          const next = Math.min(MAX_INDENT, Math.max(0, (n.attrs.indent ?? 0) + by));
+          const next = Math.min(MAX_INDENT, Math.max(0, Math.round((n.attrs.indent ?? 0) + by)));
           return next === n.attrs.indent ? null : { indent: next };
         }),
       setListMark:
@@ -180,6 +208,8 @@ export const Audio = Node.create({
 });
 
 const PLACE: Record<string, string> = { start: "0 auto", center: "auto", end: "auto 0" };
+/** Beside the words, which run on next to it. */
+export const WRAP: Record<string, string> = { wrapLeft: "float: left; margin: 3pt 12pt 6pt 0", wrapRight: "float: right; margin: 3pt 0 6pt 12pt" };
 /** A picture: its width in percent of the text, its place in the line, and (a drawing) its strokes. */
 export const Picture = Image.extend({
   addAttributes() {
@@ -193,8 +223,16 @@ export const Picture = Image.extend({
       place: {
         default: null,
         parseHTML: (el: HTMLElement) => el.getAttribute("data-place"),
-        renderHTML: (a: Record<string, unknown>) => (typeof a.place === "string" && PLACE[a.place] ? { "data-place": a.place, style: `display: block; margin-inline: ${PLACE[a.place]}` } : {}),
+        renderHTML: (a: Record<string, unknown>) => (typeof a.place === "string" && PLACE[a.place] ? { "data-place": a.place, style: `display: block; margin-inline: ${PLACE[a.place]}` } : typeof a.place === "string" && WRAP[a.place] ? { "data-place": a.place, style: WRAP[a.place] } : {}),
       },
+      border: {
+        default: null,
+        parseHTML: (el: HTMLElement) => (LINE.test(el.getAttribute("data-line") ?? "") ? el.getAttribute("data-line") : null),
+        renderHTML: (a: Record<string, unknown>) => (a.border ? { "data-line": a.border, style: `border: ${String(a.border).replace(" ", "px solid ")}` } : {}),
+      },
+      /** What was done to it (picture.ts), and the picture as it was before. */
+      edit: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-edits"), renderHTML: (a: Record<string, unknown>) => (a.edit ? { "data-edits": a.edit } : {}) },
+      orig: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-orig"), renderHTML: (a: Record<string, unknown>) => (a.orig ? { "data-orig": a.orig } : {}) },
       ink: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-ink"), renderHTML: (a: Record<string, unknown>) => (a.ink ? { "data-ink": a.ink } : {}) },
     };
   },

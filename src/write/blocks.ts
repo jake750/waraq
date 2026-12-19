@@ -295,6 +295,7 @@ export function pictureView({ node: first, editor, getPos }: NodeViewRendererPro
     img.alt = a.alt ?? "";
     dom.style.inlineSize = a.pct ? `${a.pct}%` : "";
     dom.dataset.place = a.place ?? "start";
+    img.style.border = a.border ? String(a.border).replace(" ", "px solid ") : "";
     dom.toggleAttribute("data-ink", !!a.ink);
   };
   draw();

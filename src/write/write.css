@@ -115,6 +115,41 @@
 .rt-pic[data-place="end"] {
   margin-inline: auto 0;
 }
+.rt-pic[data-place="wrapLeft"] {
+  float: left;
+  margin: 3pt 12pt 6pt 0;
+}
+.rt-pic[data-place="wrapRight"] {
+  float: right;
+  margin: 3pt 0 6pt 12pt;
+}
+/* Smart chips: a day, a list to choose from, a place for words. */
+.rt-chip {
+  display: inline-block;
+  max-inline-size: 100%;
+  padding: 0.05em 0.5em;
+  border-radius: 1em;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  cursor: pointer;
+}
+.rt-choice::after {
+  content: "\a0▾";
+  opacity: 0.6;
+}
+.rt-blank {
+  border: 1px dashed color-mix(in srgb, currentColor 45%, transparent);
+  background: none;
+  opacity: 0.75;
+}
+/* Suggested edits. */
+.rt ins.rt-ins {
+  color: var(--suggest-add);
+  text-decoration: underline;
+}
+.rt del.rt-del {
+  color: var(--suggest-del);
+  text-decoration: line-through;
+}
 .rt .rt-pic img {
   inline-size: 100%;
   margin: 0;

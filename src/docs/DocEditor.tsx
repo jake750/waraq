@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { NodeSelection } from "@tiptap/pm/state";
+import { DOMSerializer, Node as PMNode } from "@tiptap/pm/model";
+import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, ChevronDown, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
   FolderOpen, Highlighter, History, ImagePlus, IndentDecrease, IndentIncrease, Info, Italic, Keyboard, LayoutTemplate, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquarePlus, MessageSquareText, Minus,
   Palette, PenLine, PilcrowLeft, PilcrowRight, Plus, Printer, Quote, Redo2, Scissors, Search, SeparatorHorizontal, Settings2, Smile, Sigma, SquareCode, Star, Strikethrough, Subscript, Superscript, Table, TableOfContents,
-  Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, Asterisk, Bookmark as BookmarkIcon, CircleDot, Maximize, Milestone, Minimize, Radical, RefreshCw, Signature, SpellCheck, type LucideIcon,
+  ArrowDown, ArrowUp, Blocks, CalendarClock, CaseSensitive, ClipboardPaste, ClipboardType, Copy, Ellipsis, Eye, FileDiff, LibraryBig, ListCollapse, PencilLine, SquarePen, SquareDashed, Tag, Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, Asterisk, Bookmark as BookmarkIcon, CircleDot, Maximize, Milestone, Minimize, Radical, RefreshCw, Signature, SpellCheck, type LucideIcon,
 } from "lucide-react";
-import { useT } from "../i18n";
+import { useLang, useT } from "../i18n";
 import { isMac } from "../platform";
 import { loadToolOpts, saveToolOpts } from "../prefs";
 import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
@@ -26,6 +27,10 @@ import { newItemId } from "../write/library";
 import { blobUrl, pickBlobs } from "../write/media";
 import { EquationSheet, ObjectBar, objectAt } from "../write/ObjectBar";
 import { cleanStyles, stylesCss, type StyleKey } from "../write/styles";
+import PictureSheet from "../write/PictureSheet";
+import { setSuggesting, settle, Suggesting, suggestionsOf } from "../write/review";
+import { openLink } from "../reader/links";
+import { DOC_OPEN } from "../shell/events";
 import { bookmarksOf, stepAt } from "../write/blocks";
 import { setFullscreen } from "../reader/fullscreen";
 import { headingsOf } from "../write/nodes";
@@ -33,19 +38,34 @@ import { ExportSheet, FindBar, keepFocus, LinkBar, linkAsk, PictureBar, pictureA
 import { useW } from "../write/strings";
 import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../write/useRich";
 import WSheet, { AskSheet, type Ask } from "../write/WSheet";
-import { VersionsSheet } from "../notes/NoteEditor";
-import { SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type TextFix } from "./docs";
-import { CharSheet, ColorPick, CommandSheet, Comments, CountSheet, Outline, Pop, Ruler, SetupSheet, TablePick, TypingSheet, type DocMenu } from "./DocParts";
-import { pageBox, Pages, setPages } from "./pages";
+import AtMenu from "./AtMenu";
+import { compareDocs } from "./compare";
+import { FIRST_TAB, SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type Tab, type TextFix } from "./docs";
+import { CiteSheet, CompareSheet, DocVersions, TableSheet } from "./DocSheets";
+import { MarginEditor, marginAt, PageSheets, type MarginAt } from "./PageSheets";
+import { Rail, type Draft } from "./Rail";
+import { BUILDING_BLOCKS, buildingBlock } from "./templates";
+import { useD } from "./words";
+import { SideRuler, type ParaEdges, CharSheet, ColorPick, CommandSheet, Comments, CountSheet, Outline, Pop, Ruler, SetupSheet, TablePick, TypingSheet, type DocMenu } from "./DocParts";
+import { DESK, pageBox, Pages, setPages } from "./pages";
 import type { DocsStore } from "./store";
-import { evenColumns, paintBrush, readStyle, runFix, sortTable, takeBrush, Typing, type Brush } from "./typing";
+import { evenColumns, moveInTable, moveLine, paintBrush, readStyle, runFix, sortTable, takeBrush, Typing, type Brush } from "./typing";
 
 const DrawSheet = lazy(() => import("../write/DrawSheet"));
 // The signatures saved in the PDF editor; its styles come with it.
 const SignaturePad = lazy(() => Promise.all([import("../editor/SignaturePad"), import("../editor/editor.css")]).then(([m]) => m));
 
-type Prefs = { paged: boolean; ruler: boolean; dark: boolean; marks: boolean; scale: number; live: boolean; auto: boolean; quotes: boolean };
-const PREFS: Prefs = { paged: true, ruler: true, dark: false, marks: false, scale: 0, live: false, auto: true, quotes: true };
+type Prefs = { paged: boolean; ruler: boolean; dark: boolean; marks: boolean; scale: number; live: boolean; auto: boolean; quotes: boolean; outline: boolean; notes: boolean };
+const PREFS: Prefs = { paged: true, ruler: true, dark: false, marks: false, scale: 0, live: false, auto: true, quotes: true, outline: true, notes: true };
+type Mode = "edit" | "suggest" | "view";
+const MODES: Mode[] = ["edit", "suggest", "view"];
+const MODE_ICON = { edit: PencilLine, suggest: SquarePen, view: Eye };
+/** A panel and the page fit side by side from here on. */
+const WIDE = 1280;
+/** Room for the cards beside the page. */
+const RAIL = 288;
+/** The text with a line to type on at its end. */
+const ended = (doc: Rich): Rich => (doc.content?.at(-1)?.type === "paragraph" ? doc : { ...doc, content: [...(doc.content ?? []), { type: "paragraph" }] });
 /** `scale`: the page's zoom; FIT: no wider than the window, never over 100%; FILL: as wide as the window. */
 const FIT = 0;
 const FILL = -1;
@@ -72,13 +92,17 @@ type Props = {
   onNew(): void;
   onOpenFile(): void;
   onCopy(id: string): void;
+  /** Opens a new document with this in it. */
+  onStart(title: string, body: Partial<DocBody>): void;
   onToast: Toast;
   flushRef: { current: (() => Promise<void>) | null };
 };
 
-export default function DocEditor({ store, meta: first, body, isNew, query, phone, onClose, onNew, onOpenFile, onCopy, onToast, flushRef }: Props) {
+export default function DocEditor({ store, meta: first, body, isNew, query, phone, onClose, onNew, onOpenFile, onCopy, onStart, onToast, flushRef }: Props) {
   const t = useT();
   const w = useW();
+  const d = useD();
+  const { lang } = useLang();
   const [meta, setMeta] = useState(first);
   const metaRef = useRef(meta);
   const stored = useRef(!isNew);
@@ -86,7 +110,12 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const [setup, setSetupState] = useState(body.setup);
   const [comments, setCommentsState] = useState(body.comments);
   const [goal, setGoalState] = useState(body.goal ?? 0);
-  const side = useRef({ title, setup, comments, goal });
+  const [tabs, setTabsState] = useState<Tab[]>(body.tabs ?? []);
+  const [firstName, setFirstName] = useState(body.first ?? "");
+  const [tab, setTab] = useState(FIRST_TAB);
+  const [sources, setSourcesState] = useState(body.sources ?? []);
+  const [citeStyle, setCiteStyle] = useState(body.citeStyle ?? "apa");
+  const side = useRef({ title, setup, comments, goal, tabs, first: firstName, tab: FIRST_TAB, firstDoc: body.doc, sources, citeStyle });
   const [prefs, setPrefsState] = useState(() => loadToolOpts("docs", PREFS as Prefs & Record<string, unknown>) as Prefs);
   const setPrefs = (p: Partial<Prefs>) => {
     const next = { ...prefs, ...p };
@@ -104,13 +133,28 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const typing = useRef({ swaps: [] as Swap[], quotes: true });
   typing.current = { swaps: [...mine, ...(prefs.auto ? SWAPS : [])], quotes: prefs.quotes };
   const [pages, setPagesCount] = useState(1);
-  const [reading, setReading] = useState(false);
+  const [mode, setModeState] = useState<Mode>("edit");
+  const reading = mode === "view";
   const [focus, setFocus] = useState(false);
-  const [panel, setPanel] = useState<"outline" | "comments" | null>(null);
+  const [panel, setPanelState] = useState<"outline" | "comments" | null>(() => (!phone && prefs.outline && innerWidth >= WIDE ? "outline" : null));
+  const setPanel = (p: typeof panel) => {
+    setPanelState(p);
+    if (!phone && innerWidth >= WIDE && (p === "outline") !== prefs.outline) setPrefs({ outline: p === "outline" });
+  };
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [room, setRoom] = useState(0);
   const [find, setFind] = useState<{ q: string; replace: boolean } | null>(query ? { q: query, replace: false } : null);
-  const [sheet, setSheet] = useState<"save" | "setup" | "versions" | "count" | "commands" | "typing" | "keys" | "details" | "marks" | "para" | null>(null);
+  const [sheet, setSheet] = useState<"save" | "setup" | "versions" | "count" | "commands" | "typing" | "keys" | "details" | "marks" | "para" | "table" | "picture" | "compare" | "cite" | null>(null);
+  /** A menu of the moment: right-click, a chip's choices, the modes. */
+  const [ctx, setCtx] = useState<{ items: MoreItem[]; title: string; x: number; y: number } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [margin, setMargin] = useState<MarginAt | null>(null);
+  const [tools, setTools] = useState<"" | "more" | "open">("");
+  const [outAll, setOutAll] = useState(true);
+  const held = useRef(false);
+  const native = useRef(false);
+  const copied = useRef<Brush | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const [chars, setChars] = useState<"symbol" | "emoji" | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [draw, setDraw] = useState<{ start: Drawing | null; edit: boolean } | null>(null);
@@ -130,20 +174,26 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     taskLabel: w.todo,
     label: w.docText,
     editable: !reading && !first.trashed,
-    extra: () => [Pages.configure({ onPages: (p) => setPagesCount(p.pages) }), Typing.configure({ get: () => typing.current })],
+    extra: () => [Pages.configure({ onPages: setPagesCount }), Suggesting, Typing.configure({ get: () => typing.current })],
     spell,
     onChange: () => auto.touch(),
     onBadPicture: () => onToast(w.badPicture, undefined, "error"),
   });
   useTick(editor);
 
+  /** Every tab's text, the open one as it is in the editor. */
+  const whole = (): { doc: Rich; tabs: Tab[] } => {
+    const s = side.current;
+    const now = editor!.getJSON();
+    return { doc: s.tab === FIRST_TAB ? now : s.firstDoc, tabs: s.tabs.map((x) => (x.id === s.tab ? { ...x, doc: now } : x)) };
+  };
   const auto = useAutosave(async () => {
     if (gone.current || !editor) return;
-    const doc = editor.getJSON();
+    const { doc, tabs } = whole();
     const s = side.current;
-    if (!stored.current && !s.title.trim() && !plainOf(doc)) return;
+    if (!stored.current && !s.title.trim() && !plainOf(doc) && !tabs.length) return;
     stored.current = true;
-    const next = await store.save({ ...metaRef.current, title: s.title }, { doc, setup: s.setup, comments: s.comments, goal: s.goal, at: editor.state.selection.from });
+    const next = await store.save({ ...metaRef.current, title: s.title }, { doc, ...(tabs.length ? { tabs } : {}), ...(s.first ? { first: s.first } : {}), ...(s.sources.length ? { sources: s.sources } : {}), citeStyle: s.citeStyle, setup: s.setup, comments: s.comments, goal: s.goal, at: s.tab === FIRST_TAB ? editor.state.selection.from : 0 });
     metaRef.current = { ...metaRef.current, title: next.title, text: next.text, words: next.words, preview: next.preview, color: next.color, updated: next.updated };
     if (!gone.current) setMeta(metaRef.current);
   }, 1000);
@@ -170,6 +220,53 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   useEffect(() => {
     if (editor) setPages(editor, paged ? setup : null);
   }, [editor, paged, setup]);
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    if (m === "suggest") onToast(d.suggestOn);
+  };
+  useEffect(() => {
+    if (editor) setSuggesting(editor, mode === "suggest");
+  }, [editor, mode]);
+  /** Puts another text in the editor: its undo steps start afresh, so they never reach into another tab. */
+  const load = (doc: Rich) => {
+    if (!editor) return;
+    const node = PMNode.fromJSON(editor.schema, ended(doc));
+    editor.view.updateState(EditorState.create({ doc: node, plugins: editor.state.plugins }));
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atStart(editor.state.doc)).setMeta("addToHistory", false));
+    setDraft(null);
+    setMargin(null);
+    desk.current?.scrollTo({ top: 0 });
+  };
+  const keepTabs = () => {
+    const now = whole();
+    side.current = { ...side.current, firstDoc: now.doc, tabs: now.tabs };
+  };
+  const goTab = (id: string) => {
+    if (id === side.current.tab) return;
+    keepTabs();
+    side.current.tab = id;
+    setTab(id);
+    load(id === FIRST_TAB ? side.current.firstDoc : side.current.tabs.find((x) => x.id === id)!.doc);
+  };
+  const setTabs = (list: Tab[]) => {
+    setTabsState(list);
+    keepSide({ tabs: list });
+  };
+  const addTab = () => {
+    keepTabs();
+    const x = { id: newItemId(), name: d.tab(side.current.tabs.length + 2), doc: { type: "doc", content: [{ type: "paragraph" }] } };
+    setTabs([...side.current.tabs, x]);
+    goTab(x.id);
+    if (!phone) editor?.commands.focus("start");
+  };
+  // The toolbar is one row; what does not fit opens under it.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const see = new ResizeObserver(() => setTools((x) => ([...el.children].some((c) => (c as HTMLElement).offsetTop > 24) ? x || "more" : "")));
+    see.observe(el);
+    return () => see.disconnect();
+  });
   const close = async () => {
     await auto.flush();
     onClose();
@@ -245,6 +342,11 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     barWas.current = extraBar;
     deskTop.current = top;
   });
+  useEffect(() => {
+    const say = (open: boolean) => void window.dispatchEvent(new CustomEvent(DOC_OPEN, { detail: open }));
+    say(true);
+    return () => say(false);
+  }, []);
   // The room the page has, for a zoom that follows the window.
   useEffect(() => {
     const el = desk.current;
@@ -255,12 +357,33 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   }, [editor]);
   if (!editor) return null;
 
-  const fit = room ? Math.floor(Math.max(0.4, (room - 48) / pageBox(setup).w) * 100) / 100 : 1;
+  const unsolved = comments.filter((x) => !x.done);
+  const edits = suggestionsOf(editor.state.doc);
+  const railOn = !phone && prefs.notes && panel !== "comments" && !focus;
+  const marked = new Set<string>();
+  if (railOn && unsolved.length) editor.state.doc.descendants((n) => n.marks.forEach((m) => m.type.name === "comment" && marked.add(m.attrs.id as string)));
+  const cards = railOn && (!!draft || edits.length > 0 || unsolved.some((x) => marked.has(x.id)));
+  const fit = room ? Math.floor(Math.max(0.4, (room - 72 - (cards ? RAIL : 0)) / pageBox(setup).w) * 100) / 100 : 1;
   const zoom = prefs.scale > 0 ? prefs.scale : prefs.scale === FILL ? Math.min(2, fit) : Math.min(1, fit);
   const name = title.trim() || text.split("\n")[0]?.slice(0, 60) || w.untitled;
   const c = () => editor.chain().focus();
   const said = (p: Promise<unknown>, msg: string) => p.then(() => onToast(msg || null), () => onToast(t.actionFailed, undefined, "error"));
-  const html = () => editor.getHTML();
+  /** The text to save or print: this tab, or every tab on pages of its own. */
+  const html = () => {
+    if (!tabs.length || !outAll) return editor.getHTML();
+    const all = whole();
+    const out = document.createElement("div");
+    [all.doc, ...all.tabs.map((x) => x.doc)].forEach((doc, i) => {
+      if (i) {
+        const cut = document.createElement("div");
+        cut.setAttribute("data-page-break", "");
+        cut.style.breakAfter = "page";
+        out.append(cut);
+      }
+      out.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(PMNode.fromJSON(editor.schema, doc).content));
+    });
+    return out.innerHTML;
+  };
   const print = () => {
     onToast(t.printPreparing);
     said(printRich(name, html(), setup), "");
@@ -274,17 +397,22 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     const { from, to, empty } = editor.state.selection;
     if (empty) return onToast(w.commentSelect);
     const quote = editor.state.doc.textBetween(from, to, " ").slice(0, 200);
+    if (railOn) return setDraft({ from, to, quote });
     setAsk({
       title: w.comment,
       label: w.commentLabel,
       ok: w.add,
       run: (v) => {
-        const id = newItemId();
-        editor.chain().setTextSelection({ from, to }).setComment(id).run();
-        setComments([{ id, quote, text: v, at: Date.now() }, ...side.current.comments]);
+        sayComment(v, { from, to, quote });
         setPanel("comments");
       },
     });
+  };
+  const sayComment = (text: string, { from, to, quote }: Draft) => {
+    const id = newItemId();
+    editor.chain().setTextSelection({ from, to }).setComment(id).setTextSelection(to).run();
+    setComments([{ id, quote, text, at: Date.now() }, ...side.current.comments]);
+    setDraft(null);
   };
   const fix = (f: TextFix) => onToast(w.fixed(runFix(editor, f)));
   const trash = async () => {
@@ -310,6 +438,72 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const timeline = () => {
     const day = (n: number) => new Intl.DateTimeFormat(t.locale, { dateStyle: "medium" }).format(Date.now() + n * 86_400_000);
     c().insertTimeline([0, 7, 14].map((n) => ({ date: day(n), text: w.timelineText }))).run();
+  };
+  const dayText = (iso: string) => new Intl.DateTimeFormat(t.locale, { dateStyle: "long" }).format(new Date(`${iso}T12:00`));
+  const day = (by: number) => {
+    const at = new Date(Date.now() + by * 86_400_000);
+    const iso = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+    return { iso, text: dayText(iso) };
+  };
+  const setChip = (pos: number, attrs: Record<string, unknown>) => {
+    const n = editor.state.doc.nodeAt(pos);
+    if (n) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...n.attrs, ...attrs }));
+  };
+  const pickDay = (pos: number | null, now: string) =>
+    setAsk({
+      title: d.datePick,
+      label: d.dateLabel,
+      type: "date",
+      value: now,
+      ok: w.done,
+      run: (iso) => (pos === null ? c().insertDate(iso, dayText(iso)).run() : setChip(pos, { day: iso, text: dayText(iso) })),
+    });
+  const askChoices = (pos: number | null, now: string) =>
+    setAsk({
+      title: d.choice,
+      label: d.choiceLabel,
+      value: now,
+      ok: w.done,
+      run: (v) => {
+        const options = v.split(/[,،]/).map((x) => x.trim()).filter(Boolean);
+        if (!options.length) return;
+        if (pos === null) return void c().insertChoice(options).run();
+        const old = editor.state.doc.nodeAt(pos)?.attrs.value as string;
+        setChip(pos, { options: options.join("\n"), value: options.includes(old) ? old : options[0] });
+      },
+    });
+  const addBlock = (id: (typeof BUILDING_BLOCKS)[number]) => c().insertContent(buildingBlock(id, lang, t.locale)).run();
+  /** The selection, cut or copied as the system does it. */
+  const clip = (what: "cut" | "copy") => {
+    editor.view.focus();
+    document.execCommand(what);
+  };
+  const paste = async (plain: boolean) => {
+    editor.view.focus();
+    try {
+      const all = plain || !navigator.clipboard.read ? [] : await navigator.clipboard.read();
+      for (const x of all) {
+        if (x.types.includes("text/html")) return void editor.view.pasteHTML(await (await x.getType("text/html")).text());
+        const pic = x.types.find((y) => y.startsWith("image/"));
+        if (pic) return void (await insertPictures(editor, [await x.getType(pic)]));
+      }
+      editor.view.pasteText(await navigator.clipboard.readText());
+    } catch {
+      onToast(plain ? w.pasteKeys : d.pasteBlocked);
+    }
+  };
+  const copyLook = () => {
+    copied.current = takeBrush(editor);
+    onToast(d.lookCopied);
+  };
+  const pasteLook = () => copied.current && paintBrush(editor, copied.current);
+  const compareWith = async (m: DocMeta) => {
+    setSheet(null);
+    const other = await store.body(m.id).catch(() => null);
+    if (!other) return onToast(w.docUnreadable, undefined, "error");
+    const r = compareDocs(whole().doc, other.doc);
+    onStart(d.compared(name, m.title || w.untitled), { doc: r.doc, setup });
+    onToast(d.changes(r.changes));
   };
   const places = bookmarksOf(editor.state.doc);
   const heads = headingsOf(editor.state.doc);
@@ -365,7 +559,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.saveAs, Download, () => setSheet("save"), 1, "ModS"),
         item(w.print, Printer, print, 1, "ModP"),
         item(w.pageSetup, Settings2, () => setSheet("setup"), 2),
-        item(w.versions, History, () => setSheet("versions"), 2),
+        item(w.versions, History, () => void auto.flush().then(() => setSheet("versions")), 2),
+        item(d.versionName, Tag, () => setAsk({ title: d.versionName, label: w.name, value: date({ dateStyle: "medium", timeStyle: "short" }), ok: w.save, run: (v) => void auto.flush().then(() => store.nameVersion(meta.id, v)).then(() => onToast(d.versionNamed)) }), 2),
+        item(d.compare, FileDiff, () => setSheet("compare"), 2),
         item(w.asTemplate, LayoutTemplate, () => setAsk({ title: w.asTemplate, label: w.name, value: name, ok: w.save, run: (v) => (store.setTemplates([{ id: newItemId(), title: v, doc: editor.getJSON(), setup }, ...store.get().templates]), onToast(w.templateSaved)) }), 2),
         item(w.details, Info, () => setSheet("details"), 2),
         item(w.toTrash, Trash2, () => void trash(), 3),
@@ -377,10 +573,15 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       items: [
         item(t.edUndo, Undo2, () => c().undo().run(), 0, "ModZ"),
         item(t.edRedo, Redo2, () => c().redo().run(), 0, "ModY"),
+        item(d.cut, Scissors, () => clip("cut"), 1, "ModX"),
+        item(d.copy, Copy, () => clip("copy"), 1, "ModC"),
+        item(d.paste, ClipboardPaste, () => void paste(false), 1, "ModV"),
         item(w.copyAll, CopyPlus, () => said(copyText(text), t.copied), 1),
         item(w.pastePlain, Scissors, () => void navigator.clipboard?.readText().then((s) => c().insertContent(s.split(/\r?\n/).map((l) => ({ type: "paragraph", content: l ? [{ type: "text", text: l }] : [] }))).run(), () => onToast(w.pasteKeys)), 1, "Mod⇧V"),
         item(w.selectAll, undefined, () => c().selectAll().run(), 1, "ModA"),
         item(w.findReplace, Search, () => setFind({ q: "", replace: true }), 2, "ModH"),
+        item(d.lineUp, ArrowUp, () => moveLine(editor, -1), 3, "Alt⇧↑"),
+        item(d.lineDown, ArrowDown, () => moveLine(editor, 1), 3, "Alt⇧↓"),
       ],
     },
     {
@@ -390,11 +591,12 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         ...(phone ? [] : [item(w.paged, SeparatorHorizontal, () => setPrefs({ paged: !prefs.paged }), 0, undefined, prefs.paged), item(w.ruler, undefined, () => setPrefs({ ruler: !prefs.ruler }), 0, undefined, prefs.ruler)]),
         item(w.outline, ListTree, () => setPanel(panel === "outline" ? null : "outline"), 0, undefined, panel === "outline"),
         item(w.commentsPanel, MessageSquareText, () => setPanel(panel === "comments" ? null : "comments"), 0, undefined, panel === "comments"),
+        ...(phone ? [] : [item(d.sideComments, undefined, () => setPrefs({ notes: !prefs.notes }), 0, undefined, prefs.notes)]),
         item(w.showMarks, undefined, () => setPrefs({ marks: !prefs.marks }), 0, undefined, prefs.marks),
         item(w.darkPage, undefined, () => setPrefs({ dark: !prefs.dark }), 1, undefined, prefs.dark),
-        item(w.readMode, undefined, () => setReading(!reading), 1, undefined, reading),
         item(w.focusMode, undefined, () => setFocus(!focus), 1, undefined, focus),
         item(w.fullScreen, Maximize, () => setFull(!full), 1, "F11", full),
+        ...MODES.map((m) => ({ ...item(d.modes[m], MODE_ICON[m], () => setMode(m), 2), checked: mode === m })),
       ],
     },
     {
@@ -412,7 +614,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.equation, Radical, () => setMath({ start: "", edit: false }), 2),
         item(w.symbols, Sigma, () => setChars("symbol"), 2),
         item(w.emoji, Smile, () => setChars("emoji"), 2),
-        item(w.date, CalendarDays, () => c().insertContent(date({ dateStyle: "long" })).run(), 2),
+        item(w.date, CalendarDays, () => c().insertDate(day(0).iso, day(0).text).run(), 2),
+        item(d.choice, ListCollapse, () => askChoices(null, d.choiceStart), 2),
+        item(d.blank, SquareDashed, () => setAsk({ title: d.blank, label: d.blankLabel, ok: w.add, run: (v) => c().insertBlank(v).run() }), 2),
         item(w.status, CircleDot, status, 2),
         item(w.timeline, Milestone, timeline, 2),
         item(w.signature, Signature, () => setSigning(true), 2),
@@ -420,6 +624,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.hr, Minus, () => c().setHorizontalRule().run(), 3),
         item(w.toc, TableOfContents, () => c().insertToc(w.contents).run(), 3),
         item(w.codeBlock, SquareCode, () => c().toggleCodeBlock().run(), 3),
+        ...BUILDING_BLOCKS.map((b) => item(d.blocks[b], Blocks, () => addBlock(b), 4)),
         // Beside a selected picture or label, not in its place.
       ].map((i) => ({ ...i, run: () => (stepPast(), i.run()) })),
     },
@@ -434,6 +639,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.sup, Superscript, () => c().toggleSuperscript().run(), 0, "Mod."),
         item(w.sub, Subscript, () => c().toggleSubscript().run(), 0, "Mod,"),
         item(w.code, Code, () => c().toggleCode().run(), 0, "ModE"),
+        item(d.smallCaps, CaseSensitive, () => c().setMark("textStyle", { caps: editor.getAttributes("textStyle").caps ? null : "small" }).run(), 0),
         item(w.upper, Type, () => fix("upper"), 1),
         item(w.lower, Type, () => fix("lower"), 1),
         item(w.capital, Type, () => fix("title"), 1),
@@ -445,6 +651,10 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.dirLtr, PilcrowRight, () => c().setTextDirection("ltr").run(), 2),
         item(w.dirAuto, undefined, () => c().setTextDirection("auto").run(), 2),
         item(w.columns, Columns2, () => setSheet("setup"), 3),
+        ...(inTable ? [item(d.tableOptions, Table, () => setSheet("table"), 3)] : []),
+        ...(pictureAt(editor) ? [item(d.picOptions, ImagePlus, () => setSheet("picture"), 3)] : []),
+        item(d.copyLook, BrushIcon, copyLook, 3, "ModAlt C"),
+        item(d.pasteLook, BrushIcon, pasteLook, 3, "ModAlt V"),
         item(w.clear, Eraser, () => c().unsetAllMarks().clearNodes().run(), 3, "Mod\\"),
       ],
     },
@@ -455,6 +665,8 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.wordCount, undefined, () => setSheet("count"), 0, "Mod⇧C"),
         ...(canSpeak() ? [item(speaking ? w.readStop : w.readAloud, CirclePlay, () => void readAloud(), 0)] : []),
         item(w.typing, Keyboard, () => setSheet("typing"), 0),
+        item(d.cite, LibraryBig, () => setSheet("cite"), 0),
+        ...(edits.length ? [item(d.acceptAll, undefined, () => settle(editor, null, true), 0), item(d.refuseAll, undefined, () => settle(editor, null, false), 0)] : []),
         item(w.spell, SpellCheck, () => (setSpell(!spell), onToast(spell ? w.spellOff : w.spellOn)), 0, undefined, spell),
         item(w.fixes.spaces, undefined, () => fix("spaces"), 1),
         item(w.fixes.tashkeel, undefined, () => fix("tashkeel"), 1),
@@ -496,6 +708,90 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       ],
     },
   ];
+  /** What "@" offers: days, the parts of the Insert menu, and places in this document to link to. */
+  const atItems = (): MoreItem[] => {
+    const insert = menus.find((m) => m.id === "insert")!.items;
+    const days: [string, number][] = [[d.today, 0], [d.tomorrow, 1], [d.yesterday, -1]];
+    return [
+      ...days.map(([label, n]) => item(label, CalendarDays, () => c().insertDate(day(n).iso, day(n).text).run(), 10)),
+      item(d.datePick, CalendarClock, () => pickDay(null, day(0).iso), 10),
+      ...insert.filter((i) => i.label !== w.date).map((i) => ({ ...i, group: 11 + (i.group ?? 0) })),
+      ...([1, 2, 3] as const).map((l) => item(w.heading(l), Type, () => setStyle(`h${l}`), 20)),
+      item(w.todo, ListChecks, () => c().toggleTaskList().run(), 20),
+      item(w.bullets, List, () => c().toggleBulletList().run(), 20),
+      item(w.numbers, ListOrdered, () => c().toggleOrderedList().run(), 20),
+      ...heads.map((h) => item(h.text, ListTree, () => c().insertContent([{ type: "text", text: h.text, marks: [{ type: "link", attrs: { href: `#${encodeURIComponent(h.text)}` } }] }, { type: "text", text: " " }]).run(), 30)),
+    ];
+  };
+  /** The menu of a right-click, for what is under it. */
+  const contextMenu = (e: React.MouseEvent) => {
+    const at = e.target as HTMLElement;
+    if (phone || !at.closest(".rt") || native.current) return void (native.current = false);
+    e.preventDefault();
+    const s = editor.state.selection;
+    const pos = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
+    if (pos && !(s.from <= pos.pos && pos.pos <= s.to && !s.empty)) {
+      if (at.closest(".rt-pic") && pos.inside >= 0) editor.chain().setNodeSelection(pos.inside).run();
+      else editor.chain().setTextSelection(pos.pos).run();
+    }
+    const some = !editor.state.selection.empty;
+    const link = editor.isActive("link") ? (editor.getAttributes("link").href as string) : null;
+    const pic = !!pictureAt(editor);
+    const write = !reading && !meta.trashed;
+    const plain = (label: string, run: () => void, group: number) => item(label, undefined, run, group);
+    const follow = () => {
+      const to = link!.startsWith("#") ? heads.find((h) => `#${encodeURIComponent(h.text)}` === link) : null;
+      if (to) editor.chain().setTextSelection(to.pos + 1).scrollIntoView().run();
+      else if (!link!.startsWith("#")) void openLink(link!);
+    };
+    const items: MoreItem[] = [
+      ...(some && write ? [item(d.cut, Scissors, () => clip("cut"), 0, "ModX")] : []),
+      ...(some ? [item(d.copy, Copy, () => clip("copy"), 0, "ModC")] : []),
+      ...(write ? [item(d.paste, ClipboardPaste, () => void paste(false), 0, "ModV"), item(w.pastePlain, ClipboardType, () => void paste(true), 0, "Mod⇧V")] : []),
+      ...(some && write ? [item(d.erase, Trash2, () => c().deleteSelection().run(), 0)] : []),
+      ...(some && write && !pic ? [item(w.comment, MessageSquarePlus, comment, 1, "ModAlt M")] : []),
+      ...(some && write && !pic && mode === "edit" ? [item(d.modes.suggest, SquarePen, () => setMode("suggest"), 1)] : []),
+      ...(pic && write ? [item(d.picOptions, ImagePlus, () => setSheet("picture"), 1)] : []),
+      ...(link ? [item(d.linkOpen, Link2, follow, 2)] : []),
+      ...(link && write ? [item(d.linkEdit, PenLine, () => setAsk(linkAsk(editor, w)), 2), item(d.linkRemove, X, () => c().extendMarkRange("link").unsetLink().run(), 2)] : []),
+      ...(!link && write && !pic ? [item(w.link, Link2, () => setAsk(linkAsk(editor, w)), 2, "ModK")] : []),
+      ...(write && editor.isActive("table")
+        ? [
+            plain(w.rowBefore, () => c().addRowBefore().run(), 3),
+            plain(w.rowAfter, () => c().addRowAfter().run(), 3),
+            plain(w.colBefore, () => c().addColumnBefore().run(), 3),
+            plain(w.colAfter, () => c().addColumnAfter().run(), 3),
+            plain(d.rowUp, () => moveInTable(editor, "row", -1), 4),
+            plain(d.rowDown, () => moveInTable(editor, "row", 1), 4),
+            plain(d.colStart, () => moveInTable(editor, "col", -1), 4),
+            plain(d.colEnd, () => moveInTable(editor, "col", 1), 4),
+            plain(w.rowDelete, () => c().deleteRow().run(), 5),
+            plain(w.colDelete, () => c().deleteColumn().run(), 5),
+            item(d.tableOptions, Table, () => setSheet("table"), 5),
+          ]
+        : []),
+      ...(write && spell && !pic ? [item(d.spelling, SpellCheck, () => ((native.current = true), onToast(d.spellingHint)), 6)] : []),
+    ];
+    if (items.length) setCtx({ items, title: w.tools, x: e.clientX, y: e.clientY });
+  };
+  /** A press on a chip: its day, or its choices. */
+  const chipClick = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".rt-chip");
+    if (!el || reading || meta.trashed || brush) return;
+    const pos = editor.view.posAtDOM(el, 0);
+    const node = editor.state.doc.nodeAt(pos);
+    if (node?.type.name === "dateChip") pickDay(pos, node.attrs.day);
+    else if (node?.type.name === "choice") {
+      const r = el.getBoundingClientRect();
+      const options = String(node.attrs.options).split("\n");
+      setCtx({
+        title: d.choice,
+        x: document.dir === "rtl" ? r.right : r.left,
+        y: r.bottom + 4,
+        items: [...options.map((o) => ({ ...item(o, undefined, () => setChip(pos, { value: o })), checked: o === node.attrs.value })), item(d.choiceEdit, PenLine, () => askChoices(pos, options.join(d.comma)), 1)],
+      });
+    } else if (node?.type.name === "blank") editor.commands.setNodeSelection(pos);
+  };
   keys.current = (e) => {
     if (document.querySelector('[aria-modal="true"]')) return;
     const m = e.ctrlKey || e.metaKey;
@@ -511,6 +807,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       stepPast();
       footnote();
     }
+    else if (m && e.altKey && e.code === "KeyC") copyLook();
+    else if (m && e.altKey && e.code === "KeyV") pasteLook();
+    else if (e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) moveLine(editor, e.key === "ArrowUp" ? -1 : 1);
     else if (e.key === "F11") setFull(!full);
     else if (e.key === "Escape" && full) setFull(false);
     else if (m && e.shiftKey && e.code === "KeyC") setSheet("count");
@@ -542,10 +841,24 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     </button>
   );
   const toolbar = (
-    <div className="w-tools dc-toolbar" role="toolbar" aria-label={w.tools} onKeyDown={onRovingKey} {...keepFocus}>
+    <div className="dc-toolwrap" data-open={tools === "open" || undefined}>
+    <div ref={bar} className="w-tools dc-toolbar" role="toolbar" aria-label={w.tools} onKeyDown={onRovingKey} {...keepFocus} onFocus={(e) => !phone && tools === "more" && (e.target as HTMLElement).offsetTop > 24 && setTools("open")}>
       {tool(t.edUndo, Undo2, () => c().undo().run(), undefined, !editor.can().undo(), true)}
       {tool(t.edRedo, Redo2, () => c().redo().run(), undefined, !editor.can().redo(), true)}
-      {tool(w.brush, BrushIcon, () => setBrush(brush ? null : takeBrush(editor)), !!brush)}
+      <button
+        type="button"
+        className="w-tool"
+        aria-pressed={!!brush}
+        onClick={(e) => {
+          // The second press of a double-click keeps it for several places.
+          held.current = e.detail === 2;
+          setBrush(brush && !held.current ? null : takeBrush(editor));
+        }}
+        aria-label={w.brush}
+        title={`${w.brush}. ${d.brushHint}`}
+      >
+        <BrushIcon size={ICON.md} />
+      </button>
       {!phone && (
         list("zoom", w.zoom, `${Math.round(zoom * 100)}%`)
       )}
@@ -641,9 +954,18 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       {tool(w.indent, IndentIncrease, () => void (c().sinkListItem("taskItem").run() || c().sinkListItem("listItem").run() || c().indentBlock(1).run()), undefined, undefined, true)}
       {tool(w.clear, Eraser, () => c().unsetAllMarks().clearNodes().run())}
     </div>
+    {tools && !phone && (
+      <button type="button" className="w-tool dc-moretools" aria-expanded={tools === "open"} onMouseDown={(e) => e.preventDefault()} onClick={() => setTools(tools === "open" ? "more" : "open")} aria-label={d.more} title={d.more}>
+        <Ellipsis size={ICON.md} />
+      </button>
+    )}
+    </div>
   );
   const tableBar = inTable && (
     <div className="w-tools dc-tablebar" role="toolbar" aria-label={w.table} onKeyDown={onRovingKey} {...keepFocus}>
+      <button type="button" className="w-tool w-tool-text" onClick={() => setSheet("table")}>
+        {d.tableOptions}
+      </button>
       {(
         [
           [w.rowBefore, () => c().addRowBefore().run()],
@@ -672,7 +994,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   );
   const bars = !reading && !meta.trashed && (
     <div className="dc-bars">
-      {pictureAt(editor) ? <PictureBar editor={editor} onAsk={setAsk} onToast={onToast} onEditInk={(d) => setDraw({ start: d, edit: true })} /> : objectAt(editor) ? <ObjectBar editor={editor} onAsk={setAsk} onToast={onToast} onEquation={(start) => setMath({ start, edit: true })} /> : toolbar}
+      {pictureAt(editor) ? <PictureBar editor={editor} onOptions={() => setSheet("picture")} onAsk={setAsk} onToast={onToast} onEditInk={(d) => setDraw({ start: d, edit: true })} /> : objectAt(editor) ? <ObjectBar editor={editor} onAsk={setAsk} onToast={onToast} onEquation={(start) => setMath({ start, edit: true })} /> : toolbar}
       {tableBar}
       {stepAt(editor) && (
         <div className="w-tools dc-tablebar" role="toolbar" aria-label={w.timeline} onKeyDown={onRovingKey} {...keepFocus}>
@@ -686,14 +1008,103 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       )}
     </div>
   );
-  const panelBody = panel === "outline" ? <Outline editor={editor} onGo={() => phone && setPanel(null)} /> : panel === "comments" ? <Comments editor={editor} comments={comments} onSet={setComments} onGo={() => phone && setPanel(null)} onEdit={(x) => setAsk({ title: w.commentEdit, label: w.commentLabel, value: x.text, ok: w.save, run: (v) => setComments(side.current.comments.map((y) => (y.id === x.id ? { ...y, text: v } : y))) })} /> : null;
+  const dropTab = (id: string) => {
+    const before = whole().tabs;
+    goTab(FIRST_TAB);
+    setTabs(before.filter((y) => y.id !== id));
+    onToast(d.tabDeleted, () => setTabs([...side.current.tabs, before.find((y) => y.id === id)!]));
+  };
+  const renameTab = (x: { id: string; name: string }) =>
+    setAsk({
+      title: d.tabRename,
+      label: w.name,
+      value: x.name,
+      ok: w.save,
+      run: (v) => {
+        if (x.id === FIRST_TAB) {
+          setFirstName(v);
+          keepSide({ first: v });
+        } else setTabs(whole().tabs.map((y) => (y.id === x.id ? { ...y, name: v } : y)));
+      },
+      ...(x.id === FIRST_TAB ? {} : { extra: { label: d.tabDelete, danger: true, run: () => dropTab(x.id) } }),
+    });
+  const tabList = (
+    <div className="dc-tabs">
+      <div role="tablist" aria-label={d.tabs} aria-orientation="vertical">
+        {[{ id: FIRST_TAB, name: firstName || d.tab(1) }, ...tabs].map((x) => (
+          <div key={x.id} role="presentation" data-on={x.id === tab ? "" : undefined}>
+            <button type="button" role="tab" aria-selected={x.id === tab} dir="auto" onClick={() => (goTab(x.id), phone && setPanel(null))}>
+              {x.name}
+            </button>
+            {x.id === tab && !reading && !meta.trashed && (
+              <button type="button" className="icon-btn icon-btn-sm" aria-label={`${d.tabRename}: ${x.name}`} title={d.tabRename} onClick={() => renameTab(x)}>
+                <PenLine size={ICON.sm} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {!reading && !meta.trashed && (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={addTab}>
+          <Plus size={ICON.sm} />
+          {d.tabAdd}
+        </button>
+      )}
+    </div>
+  );
+  const panelBody =
+    panel === "outline" ? (
+      <>
+        {tabList}
+        <Outline editor={editor} onGo={() => phone && setPanel(null)} />
+      </>
+    ) : panel === "comments" ? (
+      <Comments editor={editor} comments={comments} onSet={setComments} onGo={() => phone && setPanel(null)} />
+    ) : null;
   const box = pageBox(setup);
   const sheetStyle: Record<string, string | number> = {
     "--doc-font": `"${setup.font}", "IBM Plex Sans Arabic", sans-serif`,
     "--doc-size": `${setup.sizePt}pt`,
     "--doc-lh": setup.lineHeight,
     ...(setup.color && !prefs.dark ? { "--doc-paper": setup.color } : {}),
-    ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, zoom } : phone ? {} : { zoom }),
+    ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, "--tall": `${pages * (box.h + DESK) - DESK}px`, zoom } : phone ? {} : { zoom }),
+  };
+  // The paragraph's own edges, for the ruler; and the page the cursor is on.
+  const ruled = paged && prefs.ruler && !focus;
+  const line = (() => {
+    if (!ruled || reading) return null;
+    const { $from } = editor.state.selection;
+    const el = $from.depth === 1 && /^(paragraph|heading)$/.test($from.parent.type.name) ? editor.view.nodeDOM($from.before()) : null;
+    if (!(el instanceof HTMLElement)) return null;
+    const s = getComputedStyle(el);
+    const em = parseFloat(s.fontSize) || 16;
+    const a = $from.parent.attrs;
+    return { em, para: { start: (a.indent ?? 0) * 2 * em, end: (a.indentEnd ?? 0) * 2 * em, first: (a.firstLine ?? 0) * em, rtl: s.direction === "rtl" } as ParaEdges };
+  })();
+  const pageNow = (() => {
+    const paper = ruled && editor.view.dom.closest(".dc-sheet");
+    if (!paper) return 1;
+    try {
+      const y = editor.view.coordsAtPos(editor.state.selection.head).top - paper.getBoundingClientRect().top;
+      return Math.max(1, Math.min(pages, Math.floor(y / ((box.h + DESK) * zoom)) + 1));
+    } catch {
+      return 1;
+    }
+  })();
+  const setLine = (p: Partial<ParaEdges>) => {
+    if (!line) return;
+    const to = (v: number, k: number) => Math.round((v / (k * line.em)) * 100) / 100;
+    editor.commands.setBlock({ ...(p.start !== undefined ? { indent: to(p.start, 2) } : {}), ...(p.end !== undefined ? { indentEnd: to(p.end, 2) } : {}), ...(p.first !== undefined ? { firstLine: to(p.first, 1) || null } : {}) });
+  };
+  const ModeIcon = MODE_ICON[mode];
+  const modeMenu = (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setCtx({
+      title: d.mode,
+      x: document.dir === "rtl" ? r.right : r.left,
+      y: r.bottom + 4,
+      items: [...MODES.map((m) => ({ ...item(d.modes[m], MODE_ICON[m], () => setMode(m)), checked: mode === m })), ...(edits.length ? [item(d.acceptAll, undefined, () => settle(editor, null, true), 1), item(d.refuseAll, undefined, () => settle(editor, null, false), 1)] : [])],
+    });
   };
   const open = menu && [...menus, ...lists].find((m) => m.id === menu.id);
   const block = editor.getAttributes(editor.isActive("heading") ? "heading" : "paragraph");
@@ -769,6 +1180,13 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
                 <MessageSquareText size={ICON.md} />
               </button>
             )}
+            {!phone && (
+              <button type="button" className="btn btn-sm btn-ghost dc-mode" data-mode={mode} aria-haspopup="menu" aria-label={`${d.mode}: ${d.modes[mode]}`} title={d.mode} onClick={modeMenu}>
+                <ModeIcon size={ICON.sm} />
+                {d.modes[mode]}
+                <ChevronDown size={ICON.sm} aria-hidden />
+              </button>
+            )}
             <button type="button" className={phone ? "icon-btn" : "btn btn-sm btn-primary"} onClick={() => setSheet("save")} aria-label={w.saveAs} title={w.saveAs}>
               <Download size={phone ? ICON.md : ICON.sm} />
               {!phone && w.save}
@@ -799,29 +1217,41 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
           className="dc-desk-scroll"
           ref={desk}
           data-brush={brush ? "" : undefined}
+          onContextMenu={contextMenu}
+          onClick={chipClick}
+          onMouseDown={(e) => margin && !(e.target as HTMLElement).closest(".dc-marginedit") && setMargin(null)}
           onMouseUp={() => {
             if (!brush) return;
             setTimeout(() => {
               paintBrush(editor, brush);
-              setBrush(null);
+              if (!held.current) setBrush(null);
             });
           }}
         >
-          {paged && prefs.ruler && !focus && <Ruler setup={setup} zoom={zoom} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />}
+          {ruled && (
+            <div className="dc-canvas dc-rulers" data-cards={cards || undefined}>
+              <Ruler setup={setup} zoom={zoom} para={line?.para ?? null} onPara={setLine} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />
+            </div>
+          )}
           {setup.styles && <style>{stylesCss(setup.styles, ".dc-sheet .rt")}</style>}
-          <div className="dc-sheet" style={sheetStyle as React.CSSProperties}>
-            {paged && setup.header && (
-              <div className="dc-header" dir="auto">
-                {setup.header}
-              </div>
-            )}
-            <EditorContent editor={editor} />
-            {paged && !(setup.skipFirst && pages === 1) && (
-              <div className="dc-lastfoot">
-                {setup.footer && <span dir="auto">{setup.footer}</span>}
-                {setup.numbers !== "none" && <span>{pages}</span>}
-              </div>
-            )}
+          <div className="dc-canvas" data-cards={cards || undefined}>
+            {ruled && <SideRuler setup={setup} zoom={zoom} page={pageNow} onMargins={(top, bottom) => setSetup({ margins: [top, setup.margins[1], bottom, setup.margins[3]] })} />}
+            <div
+              className="dc-sheet"
+              style={sheetStyle as React.CSSProperties}
+              onDoubleClick={(e) => {
+                if (!paged || reading || meta.trashed) return;
+                const at = marginAt(setup, pages, (e.clientY - e.currentTarget.getBoundingClientRect().top) / zoom);
+                if (!at) return;
+                e.preventDefault();
+                setMargin(at);
+              }}
+            >
+              {paged && <PageSheets setup={setup} pages={pages} edit={margin} />}
+              <EditorContent editor={editor} />
+              {paged && margin && margin.page <= pages && <MarginEditor setup={setup} at={margin} onSet={setSetup} onClose={() => (setMargin(null), editor.view.focus())} />}
+            </div>
+            {railOn && <Rail editor={editor} comments={comments} draft={draft} onDraft={setDraft} onSet={setComments} onComment={sayComment} />}
           </div>
         </div>
         {!phone && panel === "comments" && (
@@ -860,9 +1290,40 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       )}
 
       {open && menu && <MoreMenu items={open.items} at={phone ? null : menu} sheet={phone} title={phone ? open.title : undefined} label={open.title} onClose={closeMenu} />}
-      <ExportSheet show={sheet === "save"} title={name} fallback={w.untitled} html={html} setup={setup} comments={comments.filter((x) => !x.done)} onClose={() => setSheet(null)} onToast={onToast} />
+      {ctx && <MoreMenu items={ctx.items} at={phone ? null : ctx} sheet={phone} title={phone ? ctx.title : undefined} label={ctx.title} onClose={() => (setCtx(null), closeMenu())} />}
+      {!reading && !meta.trashed && <AtMenu editor={editor} items={atItems} />}
+      <PictureSheet editor={editor} show={sheet === "picture"} onClose={() => setSheet(null)} onToast={onToast} />
+      <TableSheet editor={editor} show={sheet === "table"} onClose={() => setSheet(null)} />
+      <CompareSheet show={sheet === "compare"} docs={store.get().docs.filter((x) => x.id !== meta.id && !x.trashed)} onPick={(m) => void compareWith(m)} onClose={() => setSheet(null)} />
+      <CiteSheet show={sheet === "cite"} editor={editor} sources={sources} style={citeStyle} onSet={(s) => (setSourcesState(s), keepSide({ sources: s }))} onStyle={(s) => (setCiteStyle(s), keepSide({ citeStyle: s }))} onClose={() => setSheet(null)} />
+      <ExportSheet show={sheet === "save"} title={name} fallback={w.untitled} html={html} setup={setup} comments={unsolved.map((x) => ({ id: x.id, at: x.at, text: [x.text, ...(x.replies ?? []).map((r) => `↳ ${r.text}`)].join("\n") }))} onClose={() => setSheet(null)} onToast={onToast}>
+        {tabs.length > 0 && (
+          <div className="pref">
+            <span className="field-label">{d.tabsOut}</span>
+            <div className="segmented" role="group" aria-label={d.tabsOut}>
+              {([true, false] as const).map((v) => (
+                <button key={String(v)} type="button" aria-pressed={outAll === v} onClick={() => setOutAll(v)}>
+                  {v ? d.tabsAll : d.tabThis}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </ExportSheet>
       <SetupSheet show={sheet === "setup"} setup={setup} onSet={setSetup} onClose={() => setSheet(null)} />
-      <VersionsSheet show={sheet === "versions"} load={() => store.body(meta.id).then((b) => b?.versions ?? [])} onClose={() => setSheet(null)} onPick={(v: { doc: Rich }) => (editor.commands.setContent(v.doc, { emitUpdate: true }), setSheet(null), onToast(w.versionBack))} />
+      <DocVersions
+        show={sheet === "versions"}
+        load={() => store.body(meta.id).then((b) => b?.versions ?? [])}
+        now={() => whole().doc}
+        onClose={() => setSheet(null)}
+        onPick={(v) => {
+          goTab(FIRST_TAB);
+          editor.commands.setContent(v.doc, { emitUpdate: true });
+          if (v.tabs) setTabs(v.tabs);
+          setSheet(null);
+          onToast(w.versionBack);
+        }}
+      />
       <CountSheet show={sheet === "count"} all={counts} part={editor.state.selection.empty ? "" : editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, " ")} pages={paged ? pages : 0} goal={goal} live={prefs.live} onGoal={(n) => (setGoalState(n), keepSide({ goal: n }))} onLive={(live) => setPrefs({ live })} onClose={() => setSheet(null)} />
       <CommandSheet show={sheet === "commands"} menus={menus} onClose={() => setSheet(null)} />
       <TypingSheet
@@ -918,6 +1379,8 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
               {numField(w.spaceAfter, "spaceAfter")}
               {numField(w.spacing, "lineHeight", 0.1)}
               {numField(w.firstLine, "firstLine", 0.5)}
+              {numField(d.indentStart, "indent", 0.5)}
+              {numField(d.indentEnd, "indentEnd", 0.5)}
               <label className="dc-num">
                 {w.letterSpacing}
                 <input type="number" className="num-input" min={0} max={20} step={0.5} placeholder="0" onChange={(e) => editor.chain().setMark("textStyle", { spacing: Number(e.target.value) ? `${Number(e.target.value)}pt` : null }).run()} />
@@ -927,10 +1390,18 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
               <input type="checkbox" defaultChecked={!!block.boxed} onChange={(e) => editor.commands.setBlock({ boxed: e.target.checked })} />
               {w.boxed}
             </label>
+            <label className="check">
+              <input type="checkbox" defaultChecked={!!block.keepNext} onChange={(e) => editor.commands.setBlock({ keepNext: e.target.checked })} />
+              {d.keepNext}
+            </label>
+            <label className="check">
+              <input type="checkbox" defaultChecked={!!block.newPage} onChange={(e) => editor.commands.setBlock({ newPage: e.target.checked })} />
+              {d.newPage}
+            </label>
             <span className="field-label">{w.shade}</span>
             <ColorPick value={(block.shade as string | null) ?? null} none={w.none} onPick={(shade) => editor.commands.setBlock({ shade })} />
             <div className="w-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => (editor.commands.setBlock({ spaceBefore: null, spaceAfter: null, lineHeight: null, firstLine: null, shade: null, boxed: false }), setSheet(null))}>
+              <button type="button" className="btn btn-ghost" onClick={() => (editor.commands.setBlock({ spaceBefore: null, spaceAfter: null, lineHeight: null, firstLine: null, shade: null, boxed: false, indent: 0, indentEnd: 0, keepNext: false, newPage: false }), setSheet(null))}>
                 {w.reset}
               </button>
               <button type="button" className="btn btn-primary" onClick={() => setSheet(null)}>

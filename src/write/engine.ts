@@ -15,13 +15,15 @@ import StarterKit from "@tiptap/starter-kit";
 import { safeLink } from "../convert/sanitize";
 import { Find } from "./find";
 import { MORE_NODES } from "./blocks";
+import { chipText, CHIPS } from "./chips";
 import { mathLine } from "./math";
+import { Deletion, Insertion } from "./review";
 import { Audio, BlockLook, CommentMark, Hashtags, LineLangs, LineSides, PageBreak, Picture, Toc } from "./nodes";
 
 export type Rich = JSONContent;
 export const EMPTY: Rich = { type: "doc", content: [{ type: "paragraph" }] };
 
-/** Letter spacing, kept with the other text styles. */
+/** Letter spacing and small capitals, kept with the other text styles. */
 const Spacing = TextStyle.extend({
   addAttributes() {
     return {
@@ -30,6 +32,11 @@ const Spacing = TextStyle.extend({
         default: null,
         parseHTML: (el: HTMLElement) => el.style.letterSpacing || null,
         renderHTML: (a: Record<string, unknown>) => (a.spacing ? { style: `letter-spacing: ${a.spacing}` } : {}),
+      },
+      caps: {
+        default: null,
+        parseHTML: (el: HTMLElement) => (/small-caps/.test(el.style.fontVariant || el.style.fontVariantCaps) ? "small" : null),
+        renderHTML: (a: Record<string, unknown>) => (a.caps ? { style: "font-variant: small-caps" } : {}),
       },
     };
   },
@@ -64,7 +71,10 @@ export function richExtensions(opts: { placeholder?: string; tags?: boolean; tas
     Audio,
     Toc,
     ...MORE_NODES,
+    ...CHIPS,
     CommentMark,
+    Insertion,
+    Deletion,
     Find,
     LineSides,
     LineLangs,
@@ -78,7 +88,7 @@ export function plainOf(doc: Rich | null | undefined): string {
   const lines: string[] = [];
   const walk = (n: Rich, line: { s: string } | null) => {
     if (n.type === "text") {
-      if (line) line.s += n.text ?? "";
+      if (line && !n.marks?.some((m) => m.type === "deletion")) line.s += n.text ?? "";
       return;
     }
     if (n.type === "hardBreak") {
@@ -87,6 +97,11 @@ export function plainOf(doc: Rich | null | undefined): string {
     }
     if (n.type === "status" || n.type === "equation") {
       if (line) line.s += n.type === "status" ? (n.attrs?.label ?? "") : mathLine(String(n.attrs?.src ?? ""));
+      return;
+    }
+    const chip = chipText(n.type, n.attrs);
+    if (chip !== null) {
+      if (line) line.s += chip;
       return;
     }
     const block = n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";

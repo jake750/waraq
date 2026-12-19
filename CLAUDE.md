@@ -103,6 +103,10 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   **Notes** (`src/notes/`, Xiaomi Notes style: cards, tasks, reminders, hidden notes sealed with AES-256) and **Docs**
   (`src/docs/`, Google Docs style: menus, pages, comments, outline) keep their data in the app's folder through
   `library.rs` (written to a temporary file, then renamed). Feature lists: `docs/NOTES-200.md`, `docs/DOCS-200.md`.
+- **Docs' pages** (`src/docs/pages.ts` measures, `breakPages` in `docs.ts` decides): gaps are put in the text where a page ends, between lines,
+  list items or table rows, and the papers are drawn behind it (`PageSheets.tsx`); they must match the printed PDF. Header, footer and
+  number texts come from `src/write/margins.ts` for the screen and the PDF alike. Suggested edits are marks (`src/write/review.ts`): every
+  file format takes them in, only Word keeps them as tracked changes. Comments and suggestions sit beside the page in `Rail.tsx`. Strings: `useD()` (`words.ts`).
 - **Reminders:** on Android `Reminders.kt` sets exact alarms (again after a restart) and the notification opens the note;
   on desktop `App.tsx` checks while the app is open.
 - **Scan** (`src/scan/`): `paper.ts` finds the page in a photo, flattens and cleans it; the pages become a PDF.

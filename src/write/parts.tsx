@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Editor } from "@tiptap/react";
-import { AlignCenter, AlignLeft, AlignRight, Captions, ChevronDown, ChevronUp, Download, ExternalLink, FileText, FolderOpen, Image as ImageIcon, MessageSquareText, Pencil, ScanText, Share2, Trash2, X } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Captions, ChevronDown, ChevronUp, Crop, Download, ExternalLink, FileText, FolderOpen, Image as ImageIcon, MessageSquareText, PanelLeft, PanelRight, Pencil, ScanText, Share2, Trash2, X } from "lucide-react";
 import { saveOutput, openOutput, revealOutput, shareOutput } from "../convert/native";
 import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
@@ -16,6 +16,7 @@ import { reducedMotion } from "../ui/motion";
 import { findState, replaceAll, replaceOne, setFind, showHit, stepFind } from "./find";
 import { dataUrlBytes, extOf } from "./media";
 import { readInk, type Drawing } from "./ink";
+import { useD } from "../docs/words";
 import { useW } from "./strings";
 import WSheet, { type Ask } from "./WSheet";
 import { OUT_FMTS, OUT_MIME, type OutComment, type OutFmt, type PageSetup } from "./export";
@@ -79,10 +80,10 @@ export function FindBar({ editor, start = "", replace: withReplace, onClose, onT
       {withReplace && editor.isEditable && (
         <div className="w-find-row">
           <input className="text-input" dir={to ? "auto" : undefined} value={to} placeholder={t.edReplaceWith} aria-label={t.edReplaceWith} onChange={(e) => setTo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), replaceOne(editor, to))} />
-          <button type="button" className="btn btn-sm" disabled={!f.hits.length} onClick={() => replaceOne(editor, to)}>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={!f.hits.length} onClick={() => replaceOne(editor, to)}>
             {w.replaceOne}
           </button>
-          <button type="button" className="btn btn-sm" disabled={!f.hits.length} onClick={() => onToast(t.edReplaced(replaceAll(editor, to)))}>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={!f.hits.length} onClick={() => onToast(t.edReplaced(replaceAll(editor, to)))}>
             {t.edReplaceAll}
           </button>
           <label className="check">
@@ -135,9 +136,10 @@ export async function saveMedia(src: string, name: string, ext?: string): Promis
   return d && saveOutput(d.bytes, `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "file"}.${ext ?? extOf(d.mime)}`, loadSaveFolder() ?? "", d.mime);
 }
 
-export function PictureBar({ editor, onAsk, onEditInk, onToast }: { editor: Editor; onAsk(a: Ask): void; onEditInk(d: Drawing): void; onToast: Toast }) {
+export function PictureBar({ editor, onAsk, onEditInk, onToast, onOptions }: { editor: Editor; onOptions?(): void; onAsk(a: Ask): void; onEditInk(d: Drawing): void; onToast: Toast }) {
   const t = useT();
   const w = useW();
+  const d = useD();
   const [busy, setBusy] = useState(false);
   const a = pictureAt(editor);
   if (!a) return null;
@@ -172,7 +174,23 @@ export function PictureBar({ editor, onAsk, onEditInk, onToast }: { editor: Edit
           <Icon size={ICON.md} className="flip-rtl" />
         </button>
       ))}
+      {onOptions &&
+        (
+          [
+            ["wrapLeft", d.wrapLeft, PanelLeft],
+            ["wrapRight", d.wrapRight, PanelRight],
+          ] as const
+        ).map(([place, label, Icon]) => (
+          <button key={place} type="button" className="w-tool" aria-pressed={a.place === place} onClick={() => set({ place, ...((a.pct ?? 100) === 100 ? { pct: 50 } : {}) })} aria-label={label} title={label}>
+            <Icon size={ICON.md} />
+          </button>
+        ))}
       <i className="w-sep" />
+      {onOptions && (
+        <button type="button" className="w-tool" onClick={onOptions} aria-label={d.picOptions} title={d.picOptions}>
+          <Crop size={ICON.md} />
+        </button>
+      )}
       {ink && (
         <button type="button" className="w-tool" onClick={() => onEditInk(ink)} aria-label={w.editDrawing} title={w.editDrawing}>
           <Pencil size={ICON.md} />
@@ -301,7 +319,7 @@ export function LinkBar({ editor, onAsk }: { editor: Editor; onAsk(a: Ask): void
 const FMT_ICON = (f: OutFmt) => (f === "png" || f === "pages" ? ImageIcon : FileText);
 
 /** Saving as a file: choose a format, then open, share or find the result. */
-export function ExportSheet({ show, title, fallback, html, setup, comments, onClose, onToast }: { show: boolean; title: string; fallback: string; html(): string | Promise<string>; setup: PageSetup; comments?: OutComment[]; onClose(): void; onToast: Toast }) {
+export function ExportSheet({ show, title, fallback, html, setup, comments, children, onClose, onToast }: { /** Choices of the text's own, above the formats. */ children?: React.ReactNode; show: boolean; title: string; fallback: string; html(): string | Promise<string>; setup: PageSetup; comments?: OutComment[]; onClose(): void; onToast: Toast }) {
   const t = useT();
   const w = useW();
   const [busy, setBusy] = useState<OutFmt | null>(null);
@@ -324,6 +342,7 @@ export function ExportSheet({ show, title, fallback, html, setup, comments, onCl
   const failed = () => onToast(t.actionFailed, undefined, "error");
   return (
     <WSheet show={show} title={w.saveAs} onClose={onClose}>
+      {children}
       <div className="w-fmts">
         {OUT_FMTS.map((f) => {
           const Icon = FMT_ICON(f);
@@ -340,17 +359,17 @@ export function ExportSheet({ show, title, fallback, html, setup, comments, onCl
         <div className="w-saved" role="status">
           <span dir="auto">{(done.saved.count ?? 1) > 1 ? w.savedPages(done.saved.count!) : w.savedTo(done.saved.label ?? done.saved.name)}</span>
           <div className="w-actions">
-            <button type="button" className="btn btn-sm" onClick={() => openOutput(done.saved, OUT_MIME[done.fmt]).catch(failed)}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => openOutput(done.saved, OUT_MIME[done.fmt]).catch(failed)}>
               <ExternalLink size={ICON.sm} />
               {w.open}
             </button>
             {isAndroid() ? (
-              <button type="button" className="btn btn-sm" onClick={() => shareOutput(done.saved, OUT_MIME[done.fmt]).catch(failed)}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => shareOutput(done.saved, OUT_MIME[done.fmt]).catch(failed)}>
                 <Share2 size={ICON.sm} />
                 {w.share}
               </button>
             ) : (
-              <button type="button" className="btn btn-sm" onClick={() => revealOutput(done.saved).catch(failed)}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => revealOutput(done.saved).catch(failed)}>
                 <FolderOpen size={ICON.sm} />
                 {w.reveal}
               </button>

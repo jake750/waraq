@@ -3,7 +3,8 @@
 
 import { Extension, type Editor } from "@tiptap/core";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
-import type { Mark } from "@tiptap/pm/model";
+import type { Mark, Node as PMNode } from "@tiptap/pm/model";
+import { moveTableColumn, moveTableRow } from "@tiptap/pm/tables";
 import { cssPt } from "../convert/css";
 import type { StyleDef } from "../write/styles";
 import { arabicQuote, fixText, swapAt, type Swap, type TextFix } from "./docs";
@@ -184,4 +185,53 @@ export function evenColumns(editor: Editor): void {
     }
   });
   editor.view.dispatch(tr);
+}
+
+/** The table the cursor is in. */
+export function tableAt(editor: Editor): { pos: number; node: PMNode; row: number; col: number } | null {
+  const { $from } = editor.state.selection;
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === "table") return { pos: $from.before(d), node: $from.node(d), row: $from.index(d), col: $from.index(d + 1) };
+  return null;
+}
+/** Gives cells (or, with `rows`, rows) these attributes: the selected ones, or all of the table's. */
+export function setCells(editor: Editor, attrs: Record<string, unknown>, all: boolean, rows = false): void {
+  const at = tableAt(editor);
+  if (!at) return;
+  const { state } = editor;
+  const tr = state.tr;
+  const is = (n: PMNode) => (rows ? n.type.name === "tableRow" : n.type.name === "tableCell" || n.type.name === "tableHeader");
+  const set = (n: PMNode, pos: number) => void (is(n) && tr.setNodeMarkup(pos, undefined, { ...n.attrs, ...attrs }));
+  if (all) at.node.descendants((n, off) => set(n, at.pos + 1 + off));
+  else for (const r of state.selection.ranges) state.doc.nodesBetween(r.$from.pos, Math.max(r.$to.pos, r.$from.pos + 1), (n, pos) => void (pos > at.pos && set(n, pos)));
+  if (tr.docChanged) editor.view.dispatch(tr);
+}
+/** Moves the row (column) the cursor is in by one place. */
+export function moveInTable(editor: Editor, what: "row" | "col", by: 1 | -1): boolean {
+  const at = tableAt(editor);
+  if (!at) return false;
+  const from = what === "row" ? at.row : at.col;
+  const to = from + by;
+  if (to < 0 || to >= (what === "row" ? at.node.childCount : at.node.firstChild!.childCount)) return false;
+  return (what === "row" ? moveTableRow : moveTableColumn)({ from, to })(editor.state, editor.view.dispatch);
+}
+
+/** Moves the paragraph (or list item) the cursor is in over the one before or after it. */
+export function moveLine(editor: Editor, by: 1 | -1): boolean {
+  const { state } = editor;
+  const { $from, from, to } = state.selection;
+  let d = $from.depth;
+  while (d > 1 && $from.node(d - 1).childCount === 1) d--;
+  if (d < 1 || /^table/.test($from.node(d - 1).type.name) || /^table/.test($from.node(d).type.name)) return false;
+  const parent = $from.node(d - 1);
+  const i = $from.index(d - 1);
+  if (!parent.maybeChild(i + by)) return false;
+  const node = parent.child(i);
+  const other = parent.child(i + by);
+  const start = $from.before(d);
+  const shift = by * other.nodeSize;
+  const a = by > 0 ? start : start - other.nodeSize;
+  const tr = state.tr.replaceWith(a, a + node.nodeSize + other.nodeSize, by > 0 ? [other, node] : [node, other]);
+  const end = a + node.nodeSize + other.nodeSize;
+  editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + shift, Math.min(end, to + shift))).scrollIntoView());
+  return true;
 }

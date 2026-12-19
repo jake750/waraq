@@ -7,6 +7,7 @@ import { EMPTY, richExtensions, validRich, type Rich } from "../write/engine";
 import { exportBody, type PageSetup } from "../write/export";
 import { appBackend, Library, newItemId, type Backend } from "../write/library";
 import { keepVersion } from "../write/versions";
+import { cleanSources } from "./cite";
 import { blankDoc, cleanSetup, docDigest, TRASH_DAYS, type DocBody, type DocMeta } from "./docs";
 
 export type DocTemplate = { id: string; title: string; doc: Rich; setup: PageSetup };
@@ -76,7 +77,8 @@ export class DocsStore {
   async body(id: string): Promise<DocBody | null> {
     const b = (await this.lib.body(id)) as DocBody | null;
     if (!b) return null;
-    return { ...b, doc: validRich(b.doc) ? b.doc : EMPTY, setup: cleanSetup(b.setup), comments: Array.isArray(b.comments) ? b.comments : [] };
+    const tabs = Array.isArray(b.tabs) ? b.tabs.filter((t) => t && typeof t.id === "string" && validRich(t.doc)).map((t) => ({ ...t, name: String(t.name ?? "") })) : undefined;
+    return { ...b, ...(b.sources ? { sources: cleanSources(b.sources) } : {}), ...(tabs ? { tabs } : {}), doc: validRich(b.doc) ? b.doc : EMPTY, setup: cleanSetup(b.setup), comments: Array.isArray(b.comments) ? b.comments : [] };
   }
 
   create(title = "", folder: string | null = null): DocMeta {
@@ -88,12 +90,20 @@ export class DocsStore {
   }
 
   async save(meta: DocMeta, body: DocBody): Promise<DocMeta> {
-    const next: DocMeta = { ...meta, ...docDigest(body.doc), preview: this.preview(body.doc), color: body.setup.color, updated: Date.now() };
+    const next: DocMeta = { ...meta, ...docDigest(body.tabs?.length ? { type: "doc", content: [body.doc, ...body.tabs.map((t) => t.doc)].flatMap((d) => d.content ?? []) } : body.doc), preview: this.preview(body.doc), color: body.setup.color, updated: Date.now() };
     const old = await this.body(meta.id).catch(() => null);
-    const versions = old ? keepVersion(old.versions, { at: meta.updated, title: meta.title, doc: old.doc }, body.doc) : undefined;
+    const versions = old ? keepVersion(old.versions, { at: meta.updated, title: meta.title, doc: old.doc, ...(old.tabs?.length ? { tabs: old.tabs } : {}) }, body.doc) : undefined;
     this.put(next);
     await this.write(this.lib.save(next, { ...body, ...(versions?.length ? { versions } : {}) }));
     return next;
+  }
+  /** Keeps the document as it is now under a name. */
+  async nameVersion(id: string, name: string): Promise<void> {
+    const meta = this.state.docs.find((d) => d.id === id);
+    const body = await this.body(id);
+    if (!meta || !body) return;
+    const now = { at: Date.now(), title: meta.title, name, doc: body.doc, ...(body.tabs?.length ? { tabs: body.tabs } : {}) };
+    await this.write(this.lib.save(meta, { ...body, versions: [now, ...(body.versions ?? [])] }));
   }
   async patch(ids: string[], patch: Partial<DocMeta>): Promise<void> {
     const changed: DocMeta[] = [];

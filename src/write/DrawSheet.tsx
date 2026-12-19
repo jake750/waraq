@@ -188,7 +188,7 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             {w.discard}
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setAsking(false)}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAsking(false)}>
             {w.keepOn}
           </button>
         </div>

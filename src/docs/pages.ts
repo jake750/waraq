@@ -1,17 +1,18 @@
-// Page edges shown while writing: the blocks are measured as they lie, and a gap (the end of one
-// page, the desk, the top of the next) is put before each block that starts a page. The printed file
-// breaks inside long paragraphs too, so edges here are a close guide, not the last word.
+// Pages while writing. The text is one long run; where a page ends, an empty space as tall as the
+// foot of that page, the desk and the head of the next is put into it: between blocks, list items and
+// table rows, and between the lines of a paragraph. The paper itself is drawn behind (PageSheets.tsx).
 
 import { Extension, type Editor } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { PageSetup } from "../write/export";
 import { PAPER_MM } from "../convert/fromHtml";
-import { paginate, PX_MM, type Block } from "./docs";
+import { breakPages, PX_MM, type Break, type Unit } from "./docs";
 
 const KEY = new PluginKey<{ set: DecorationSet }>("pages");
 /** The desk showing between two pages. */
-export const DESK = 24;
+export const DESK = 12;
 
 export function pageBox(s: Pick<PageSetup, "size" | "landscape" | "margins">) {
   const [a, b] = PAPER_MM[s.size];
@@ -20,32 +21,129 @@ export function pageBox(s: Pick<PageSetup, "size" | "landscape" | "margins">) {
   return { w, h, top, right, bottom, left, text: Math.max(120, h - top - bottom) };
 }
 
-function gapEl(rest: number, page: number, s: PageSetup, mb: number, mt: number): HTMLElement {
-  const b = pageBox(s);
-  const el = document.createElement("div");
+/** The margin that shows on one side of a block: its own, or that of the first (last) thing in it. */
+function edgeMargin(el: Element, side: "Top" | "Bottom"): number {
+  let m = 0;
+  for (let e: Element | null = el; e; e = side === "Top" ? e.firstElementChild : e.lastElementChild) {
+    const s = getComputedStyle(e);
+    if (!/^(block|list-item)$/.test(s.display) || s.float !== "none") break;
+    m = Math.max(m, parseFloat(s[`margin${side}`]) || 0);
+    if (parseFloat(s[`padding${side}`]) || parseFloat(s[`border${side}Width`])) break;
+    if (e.matches("p,h1,h2,h3,h4,h5,h6,pre,hr,table")) break;
+  }
+  return m;
+}
+
+function gapEl(height: number, up: number, down: number, kind: "line" | "row" | "block", cols: number, head: Element | null): HTMLElement {
+  const el = document.createElement(kind === "line" ? "span" : kind === "row" ? "tr" : "div");
   el.className = "dc-gap";
   el.contentEditable = "false";
-  el.style.height = `${rest + b.bottom + DESK + b.top}px`;
-  // The margins of the blocks around it are part of the page, not of the gap.
-  el.style.marginTop = `${-mb}px`;
-  el.style.marginBottom = `${-mt}px`;
-  el.style.marginLeft = `${-b.left}px`;
-  el.style.marginRight = `${-b.right}px`;
-  el.style.setProperty("--foot", `${b.bottom}px`);
-  el.style.setProperty("--head", `${b.top}px`);
-  const edge = (cls: string, parts: string[]) => {
-    const d = document.createElement("div");
-    d.className = cls;
-    for (const p of parts) d.append(Object.assign(document.createElement("span"), { textContent: p, dir: "auto" }));
-    return d;
-  };
-  const quiet = s.skipFirst && page === 1;
-  el.append(edge("dc-foot", quiet ? [] : [s.footer, s.numbers === "none" ? "" : String(page)].filter(Boolean)), edge("dc-desk", []), edge("dc-headline", s.header ? [s.header] : []));
+  if (kind === "row") {
+    const td = document.createElement("td");
+    td.colSpan = cols;
+    const room = document.createElement("div");
+    room.style.height = `${height}px`;
+    td.append(room);
+    if (head) {
+      // The heading row again, drawn only: the one that is written stays on the first page.
+      const copy = document.createElement("table");
+      const cols = head.closest("table")?.querySelector("colgroup");
+      const body = document.createElement("tbody");
+      body.append(head.cloneNode(true));
+      copy.append(...(cols ? [cols.cloneNode(true)] : []), body);
+      td.append(copy);
+    }
+    el.append(td);
+  } else {
+    el.style.height = `${height}px`;
+    // The margins around it were between the two blocks; a page's edge is in their place.
+    el.style.marginTop = `${-up}px`;
+    el.style.marginBottom = `${-down}px`;
+  }
   return el;
 }
 
-export type PageInfo = { pages: number };
-export const Pages = Extension.create<{ onPages(p: PageInfo): void }, { setup: PageSetup | null; redo(): void }>({
+/** The row a table repeats on every page: its first, when all its cells are headings. */
+const headRow = (table: PMNode): PMNode | null => {
+  const row = table.type.name === "table" && table.childCount > 1 ? table.firstChild! : null;
+  let all = !!row;
+  row?.forEach((c) => void ((c.type.name !== "tableHeader" || c.attrs.rowspan > 1) && (all = false)));
+  return all ? row : null;
+};
+const SPLIT = new Set(["bulletList", "orderedList", "taskList", "listItem", "taskItem", "blockquote", "timeline"]);
+
+/** The document as units to lay out, measured with the pages' own gaps taken away. `k`: how much it is zoomed. */
+function unitsOf(view: EditorView, k: number): Unit[] {
+  const box = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top / k, bottom: r.bottom / k };
+  };
+  const lines = (node: PMNode, pos: number, el: HTMLElement, top: number, bottom: number): Unit["line"] => {
+    const [from, to] = [pos + 1, pos + 1 + node.content.size];
+    if (to - from < 2) return undefined;
+    const s = getComputedStyle(el);
+    const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.4;
+    const at = (p: number) => {
+      let r = view.coordsAtPos(p, 1);
+      if (!r.top && !r.bottom) r = view.coordsAtPos(Math.min(to, p + 1), -1);
+      const mid = (r.top + r.bottom) / 2 / k;
+      const half = Math.max(lh, (r.bottom - r.top) / k) / 2;
+      return { top: mid - half, bottom: mid + half };
+    };
+    const first = (limit: number): number | null => {
+      let [a, b] = [from, to];
+      if (at(b).bottom <= limit + 0.5) return null;
+      while (a < b) {
+        const m = (a + b) >> 1;
+        if (at(m).bottom > limit + 0.5) b = m;
+        else a = m + 1;
+      }
+      return a;
+    };
+    return (limit) => {
+      let p = first(limit);
+      if (p === null) return null;
+      // At least two lines stay, and at least two go.
+      if (bottom - at(p).top < lh * 1.6) p = first(limit - lh);
+      if (p === null) return null;
+      const y = at(p).top;
+      return y - top < lh * 1.6 ? null : { y, at: p };
+    };
+  };
+  const unit = (node: PMNode, pos: number): Unit | null => {
+    const el = view.nodeDOM(pos);
+    if (!(el instanceof HTMLElement)) return null;
+    const u: Unit = { ...box(el), at: pos };
+    if (node.attrs.newPage) u.fresh = true;
+    if (node.attrs.keepNext || node.type.name === "heading" || node.attrs.role === "title") u.keep = true;
+    if (node.type.name === "paragraph") u.line = lines(node, pos, el, u.top, u.bottom);
+    else if (node.type.name === "table") {
+      u.kids = () => list(node, pos);
+      const row = headRow(node);
+      const el = row && view.nodeDOM(pos + 1);
+      if (el instanceof HTMLElement) u.head = box(el).bottom - box(el).top;
+    }
+    else if (SPLIT.has(node.type.name)) u.kids = () => list(node, pos);
+    return u;
+  };
+  const list = (parent: PMNode, pos: number): Unit[] => {
+    const out: Unit[] = [];
+    let fresh = false;
+    parent.forEach((n, off, i) => {
+      const u = unit(n, pos + 1 + off);
+      if (!u) return;
+      // A heading row never stays behind on its own.
+      if (!i && headRow(parent)) u.keep = true;
+      if (fresh) u.fresh = true;
+      fresh = n.type.name === "pageBreak";
+      out.push(u);
+    });
+    return out;
+  };
+  return list(view.state.doc, -1);
+}
+
+export const Pages = Extension.create<{ onPages(n: number): void }, { setup: PageSetup | null; redo(): void }>({
   name: "pages",
   addOptions: () => ({ onPages: () => {} }),
   addStorage: () => ({ setup: null, redo: () => {} }),
@@ -62,45 +160,66 @@ export const Pages = Extension.create<{ onPages(p: PageInfo): void }, { setup: P
         view(view) {
           let timer = 0;
           let shown = "";
+          let cost = 0;
+          const put = (set: DecorationSet) => view.dispatch(view.state.tr.setMeta(KEY, { set }).setMeta("addToHistory", false));
+          const gap = (b: Break, setup: PageSetup): [string, Decoration] => {
+            const box = pageBox(setup);
+            const $at = view.state.doc.resolve(b.at);
+            const row = !b.line && $at.parent.type.name === "table";
+            const [up, down] = b.line || row ? [0, 0] : [edgeMargin(view.nodeDOM($at.posAtIndex($at.index() - 1)) as Element, "Bottom"), edgeMargin(view.nodeDOM(b.at) as Element, "Top")];
+            let cols = 1;
+            if (row) {
+              cols = 0;
+              $at.parent.firstChild?.forEach((c) => void (cols += c.attrs.colspan ?? 1));
+            }
+            const h = Math.round((Math.max(0, b.limit - b.end) + box.bottom + DESK + box.top) * 100) / 100;
+            const kind = b.line ? "line" : row ? "row" : "block";
+            const head = row && b.head ? (view.nodeDOM($at.start()) as Element | null) : null;
+            const key = `${kind}:${h}:${up}:${down}:${cols}:${head?.textContent ?? ""}`;
+            return [`${b.at}:${key}`, Decoration.widget(b.at, () => gapEl(h, up, down, kind, cols, head), { side: -1, key, ignoreSelection: true })];
+          };
           const measure = () => {
             timer = 0;
             const setup = storage.setup;
-            if (view.isDestroyed || view.composing) return void later();
+            if (view.isDestroyed) return;
+            if (view.composing) return later();
             if (!setup) {
-              if (shown) view.dispatch(view.state.tr.setMeta(KEY, { set: DecorationSet.empty }).setMeta("addToHistory", false));
+              if (shown) put(DecorationSet.empty);
               shown = "";
-              view.dom.style.minHeight = "";
               return;
             }
+            const sheet = view.dom.closest<HTMLElement>(".dc-sheet");
+            const scroll = view.dom.closest<HTMLElement>(".dc-desk-scroll");
+            if (!sheet || !view.dom.offsetWidth) return;
+            const began = performance.now();
+            const top = scroll?.scrollTop ?? 0;
+            sheet.dataset.measure = "";
+            let found: ReturnType<typeof breakPages>;
+            let gaps: [string, Decoration][];
+            try {
+              // The page may be drawn zoomed: sizes are read back to what they are at 100 %.
+              const k = view.dom.getBoundingClientRect().width / view.dom.offsetWidth || 1;
+              found = breakPages(unitsOf(view, k), pageBox(setup).text);
+              gaps = found.breaks.map((b) => gap(b, setup));
+            } finally {
+              delete sheet.dataset.measure;
+              if (scroll && scroll.scrollTop !== top) scroll.scrollTop = top;
+            }
+            // The footnotes are listed under the last line, on pages of their own when it has no room left.
+            const key = gaps.map((g) => g[0]).join("|") || "-";
+            if (key !== shown) {
+              shown = key;
+              put(DecorationSet.create(view.state.doc, gaps.map((g) => g[1])));
+            }
             const box = pageBox(setup);
-            // The page may be drawn zoomed: sizes are read back to what they are at 100 %.
-            const k = view.dom.getBoundingClientRect().width / view.dom.offsetWidth || 1;
-            const els: HTMLElement[] = [];
-            const blocks: Block[] = [];
-            const at: number[] = [];
-            view.state.doc.forEach((node, pos) => {
-              const el = view.nodeDOM(pos);
-              if (!(el instanceof HTMLElement)) return;
-              const s = getComputedStyle(el);
-              els.push(el);
-              at.push(pos);
-              blocks.push({ h: el.getBoundingClientRect().height / k, mt: parseFloat(s.marginTop) || 0, mb: parseFloat(s.marginBottom) || 0, breaks: node.type.name === "pageBreak" });
-            });
-            if (!blocks.length || !view.dom.offsetWidth) return;
-            const { gaps, pages, rest: free } = paginate(blocks, box.text);
-            // The footnotes are listed under the last line, inside the room left on that page.
             const notes = view.dom.querySelector<HTMLElement>(":scope > .rt-notes");
-            const rest = Math.max(0, free - (notes ? notes.offsetHeight + parseFloat(getComputedStyle(notes).marginTop) : 0));
-            const key = JSON.stringify([gaps.map((g) => [at[g.before], Math.round(g.rest), g.page]), setup]);
-            view.dom.style.setProperty("--last", `${Math.round(rest)}px`);
-            options.onPages({ pages });
-            if (key === shown) return;
-            shown = key;
-            const decos = gaps.map((g) => Decoration.widget(at[g.before], () => gapEl(g.rest, g.page, setup, blocks[g.before - 1].mb, blocks[g.before].mt), { side: -1, key: `${g.page}:${Math.round(g.rest)}:${JSON.stringify(setup.margins)}:${setup.header}${setup.footer}${setup.numbers}`, ignoreSelection: true }));
-            view.dispatch(view.state.tr.setMeta(KEY, { set: DecorationSet.create(view.state.doc, decos) }).setMeta("addToHistory", false));
+            const end = notes ? (notes.offsetTop + notes.offsetHeight + box.bottom + DESK) / (box.h + DESK) : 0;
+            options.onPages(Math.max(found.pages, Math.ceil(end - 0.001)));
+            cost = performance.now() - began;
           };
           const later = () => {
-            if (!timer) timer = window.setTimeout(measure, 180);
+            // A long document is measured less often, so typing in it stays quick.
+            if (!timer) timer = window.setTimeout(measure, Math.min(600, 40 + cost * 5));
           };
           storage.redo = later;
           later();

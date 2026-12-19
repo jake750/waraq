@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
-import { Check, Pencil, Search, Trash2, Undo2 } from "lucide-react";
+import { Check, Search, Trash2 } from "lucide-react";
 import { useT } from "../i18n";
 import type { MoreItem } from "../reader/MoreMenu";
 import { BACK_DIALOG, useBack } from "../shell/back";
@@ -14,10 +14,13 @@ import { onRovingKey } from "../ui/roving";
 import { countText, type Counts } from "../write/engine";
 import { DEFAULT_SETUP, type PageSetup } from "../write/export";
 import { headingsOf } from "../write/nodes";
+import { suggestionsOf } from "../write/review";
 import { useW } from "../write/strings";
 import WSheet from "../write/WSheet";
 import { PX_MM, readMinutes, type Comment, type Swap } from "./docs";
-import { pageBox } from "./pages";
+import { DESK, pageBox } from "./pages";
+import { CommentCard, commentPos, SuggestionCard } from "./Rail";
+import { useD } from "./words";
 
 /** A button that opens a small panel under it. The panel lives under <body>: toolbars scroll and clip. */
 export function Pop({ label, icon, text, pressed, children, className }: { label: string; icon?: ReactNode; text?: string; pressed?: boolean; children(close: () => void): ReactNode; className?: string }) {
@@ -146,59 +149,130 @@ export function CharSheet({ kind, onPick, onClose }: { kind: "symbol" | "emoji" 
   );
 }
 
-/** The page's width in centimetres, with the side margins to drag. */
-export function Ruler({ setup, zoom, onMargins }: { setup: PageSetup; zoom: number; onMargins(left: number, right: number): void }) {
+export type ParaEdges = { /** Pixels at 100 %, from the text's own edges. */ start: number; end: number; first: number; rtl: boolean };
+type Drag = { key: string; x: number; was: number; now: number };
+/** The page's width in centimetres: the side margins, and the edges of the paragraph being written. */
+export function Ruler({ setup, zoom, onMargins, para, onPara }: { setup: PageSetup; zoom: number; onMargins(left: number, right: number): void; para: ParaEdges | null; onPara(p: Partial<ParaEdges>): void }) {
   const w = useW();
+  const d = useD();
   const box = pageBox(setup);
-  const [live, setLive] = useState<[number, number] | null>(null);
-  const [left, right] = live ?? [setup.margins[3], setup.margins[1]];
+  const [drag, setDrag] = useState<Drag | null>(null);
   const mm = box.w / PX_MM;
+  const at = (key: string, v: number) => (drag?.key === key ? drag.now : v);
+  const left = at("left", setup.margins[3]);
+  const right = at("right", setup.margins[1]);
   const px = (v: number) => v * PX_MM * zoom;
-  const handle = (side: 0 | 1) => {
-    const now = side ? right : left;
-    const set = (v: number) => Math.max(0, Math.min(80, mm - 40 - (side ? left : right), Math.round(v)));
-    return {
-      role: "slider",
-      tabIndex: 0,
-      "aria-label": side ? w.marginRight : w.marginLeft,
-      "aria-valuenow": now,
-      "aria-valuemin": 0,
-      "aria-valuemax": 80,
-      "aria-valuetext": `${now} mm`,
-      onPointerDown: (e: PointerEvent<HTMLElement>) => {
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setLive([left, right]);
-      },
-      onPointerMove: (e: PointerEvent<HTMLElement>) => {
-        if (!live) return;
-        const r = e.currentTarget.parentElement!.getBoundingClientRect();
-        const v = set((side ? r.right - e.clientX : e.clientX - r.left) / (PX_MM * zoom));
-        setLive(side ? [left, v] : [v, right]);
-      },
-      onPointerUp: () => {
-        if (live) onMargins(live[0], live[1]);
-        setLive(null);
-      },
-      onKeyDown: (e: React.KeyboardEvent) => {
-        const d = { ArrowLeft: side ? 1 : -1, ArrowRight: side ? -1 : 1 }[e.key];
-        if (!d) return;
-        e.preventDefault();
-        const v = set(now + d);
-        onMargins(side ? left : v, side ? v : right);
-      },
-    };
-  };
+  const inner = box.w - (left + right) * PX_MM;
+  /** `grow`: +1 when its value grows towards the right of the screen. */
+  const handle = (key: string, label: string, value: number, grow: 1 | -1, unit: number, fix: (v: number) => number, put: (v: number) => void) => ({
+    role: "slider",
+    tabIndex: 0,
+    "data-key": key,
+    "aria-label": label,
+    title: label,
+    "aria-valuenow": Math.round(value),
+    "aria-valuemin": 0,
+    "aria-valuemax": 800,
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({ key, x: e.clientX, was: value, now: value });
+    },
+    onPointerMove: (e: PointerEvent<HTMLElement>) => drag?.key === key && setDrag({ ...drag, now: fix(drag.was + ((e.clientX - drag.x) * grow) / (unit * zoom)) }),
+    onPointerUp: () => {
+      if (drag?.key === key && drag.now !== drag.was) put(drag.now);
+      setDrag(null);
+    },
+    onPointerCancel: () => setDrag(null),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      const by = { ArrowLeft: -grow, ArrowRight: grow }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      put(fix(value + by * (unit === 1 ? 10 : 1)));
+    },
+  });
+  const side = (other: number) => (v: number) => Math.max(0, Math.min(80, mm - 40 - other, Math.round(v)));
+  const snap = (v: number) => Math.round(v / 5) * 5;
+  const p = para && { start: at("start", para.start), end: at("end", para.end), first: at("first", para.start + para.first) };
+  // The first line keeps its distance from the rest while the paragraph's edge is dragged.
+  const firstAt = p && para ? (drag?.key === "start" ? p.start + para.first : p.first) : 0;
+  const edge = para?.rtl ? "right" : "left";
+  const far = para?.rtl ? "left" : "right";
+  const nearMargin = px(para?.rtl ? right : left);
+  const farMargin = px(para?.rtl ? left : right);
+  const toward = para?.rtl ? -1 : 1;
   return (
-    <div className="dc-ruler" dir="ltr" style={{ width: box.w * zoom }}>
+    <div className="dc-ruler" dir="ltr" style={{ width: box.w * zoom }} data-drag={drag ? "" : undefined}>
       <i style={{ left: px(left), right: px(right) }} />
-      {Array.from({ length: Math.floor(mm / 10) }, (_, i) => (
+      {Array.from({ length: Math.ceil(mm / 10) - 1 }, (_, i) => (
         <span key={i} style={{ left: px((i + 1) * 10) }}>
           {i + 1}
         </span>
       ))}
-      <b {...handle(0)} style={{ left: px(left) }} />
-      <b {...handle(1)} style={{ right: px(right) }} />
+      <b {...handle("left", w.marginLeft, left, 1, PX_MM, side(right), (v) => onMargins(v, right))} style={{ left: px(left) }} />
+      <b {...handle("right", w.marginRight, right, -1, PX_MM, side(left), (v) => onMargins(left, v))} style={{ right: px(right) }} />
+      {p && para && (
+        <>
+          <b className="dc-tab" {...handle("first", d.clauseFirst, para.start + para.first, toward, 1, (v) => Math.max(0, Math.min(inner - 80, snap(v))), (v) => onPara({ first: v - para.start }))} style={{ [edge]: nearMargin + firstAt * zoom }} />
+          <b className="dc-tab" {...handle("start", d.clauseStart, para.start, toward, 1, (v) => Math.max(0, Math.min(inner - para.end - 80, snap(v))), (v) => onPara({ start: v, first: Math.max(-v, para.first) }))} style={{ [edge]: nearMargin + p.start * zoom }} />
+          <b className="dc-tab" {...handle("end", d.clauseEnd, para.end, -toward as 1 | -1, 1, (v) => Math.max(0, Math.min(inner - para.start - 80, snap(v))), (v) => onPara({ end: v }))} style={{ [far]: farMargin + p.end * zoom }} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The height of the page being written on, with its top and bottom margins to drag. */
+export function SideRuler({ setup, zoom, page, onMargins }: { setup: PageSetup; zoom: number; page: number; onMargins(top: number, bottom: number): void }) {
+  const d = useD();
+  const box = pageBox(setup);
+  const [drag, setDrag] = useState<{ bottom: boolean; y: number; was: number; now: number } | null>(null);
+  const top = drag && !drag.bottom ? drag.now : setup.margins[0];
+  const bottom = drag?.bottom ? drag.now : setup.margins[2];
+  const px = (v: number) => v * PX_MM * zoom;
+  const mm = box.h / PX_MM;
+  const fix = (v: number, other: number) => Math.max(0, Math.min(80, mm - 60 - other, Math.round(v)));
+  const handle = (isBottom: boolean) => {
+    const value = isBottom ? bottom : top;
+    const put = (v: number) => (isBottom ? onMargins(setup.margins[0], v) : onMargins(v, setup.margins[2]));
+    return {
+      role: "slider",
+      tabIndex: 0,
+      "aria-orientation": "vertical" as const,
+      "aria-label": isBottom ? d.rulerBottom : d.rulerTop,
+      title: isBottom ? d.rulerBottom : d.rulerTop,
+      "aria-valuenow": value,
+      "aria-valuemin": 0,
+      "aria-valuemax": 80,
+      onPointerDown: (e: PointerEvent<HTMLElement>) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag({ bottom: isBottom, y: e.clientY, was: value, now: value });
+      },
+      onPointerMove: (e: PointerEvent<HTMLElement>) => drag && setDrag({ ...drag, now: fix(drag.was + ((e.clientY - drag.y) * (isBottom ? -1 : 1)) / (PX_MM * zoom), isBottom ? top : bottom) }),
+      onPointerUp: () => {
+        if (drag && drag.now !== drag.was) put(drag.now);
+        setDrag(null);
+      },
+      onPointerCancel: () => setDrag(null),
+      onKeyDown: (e: React.KeyboardEvent) => {
+        const by = { ArrowUp: isBottom ? 1 : -1, ArrowDown: isBottom ? -1 : 1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        put(fix(value + by, isBottom ? top : bottom));
+      },
+    };
+  };
+  return (
+    <div className="dc-ruler dc-vruler" style={{ height: box.h * zoom, top: (page - 1) * (box.h + DESK) * zoom }}>
+      <i style={{ top: px(top), bottom: px(bottom) }} />
+      {Array.from({ length: Math.ceil(mm / 10) - 1 }, (_, i) => (
+        <span key={i} style={{ top: px((i + 1) * 10) }}>
+          {i + 1}
+        </span>
+      ))}
+      <b {...handle(false)} style={{ top: px(top) }} />
+      <b {...handle(true)} style={{ bottom: px(bottom) }} />
     </div>
   );
 }
@@ -207,6 +281,13 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
   const w = useW();
   const same = (m: number[]) => m.every((v, i) => v === setup.margins[i]);
   const sides = [w.marginTop, w.marginRight, w.marginBottom, w.marginLeft];
+  const d = useD();
+  const field = (k: "firstHeader" | "firstFooter" | "evenHeader" | "evenFooter", label: string) => (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <input className="text-input" dir={setup[k] ? "auto" : undefined} value={setup[k] ?? ""} onChange={(e) => onSet({ [k]: e.target.value })} />
+    </label>
+  );
   return (
     <WSheet show={show} title={w.pageSetup} onClose={onClose} wide>
       <div className="dc-setup">
@@ -279,10 +360,44 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
               </button>
             ))}
           </div>
+          {setup.numbers !== "none" && (
+            <>
+              <div className="segmented" role="group" aria-label={d.numberLook}>
+                {(["plain", "total", "words", "full"] as const).map((k) => (
+                  <button key={k} type="button" aria-pressed={(setup.numberText ?? "{n}") === d.numberTpl[k]} onClick={() => onSet({ numberText: d.numberTpl[k] })}>
+                    {d.numberText[k]}
+                  </button>
+                ))}
+              </div>
+              <div className="segmented" role="group" aria-label={d.digits}>
+                {(["n", "hindi", "roman"] as const).map((k) => (
+                  <button key={k} type="button" aria-pressed={(setup.numberStyle ?? "n") === k} onClick={() => onSet({ numberStyle: k })}>
+                    <bdi>{d.digitStyles[k]}</bdi>
+                  </button>
+                ))}
+              </div>
+              <label className="dc-custom">
+                {d.startAt}
+                <input type="number" className="num-input" min={1} max={9999} value={setup.startAt ?? 1} onChange={(e) => onSet({ startAt: Math.max(1, Math.min(9999, Math.floor(Number(e.target.value)) || 1)) })} />
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={!!setup.numbersTop} onChange={(e) => onSet({ numbersTop: e.target.checked })} />
+                {d.numbersTop}
+              </label>
+            </>
+          )}
           <label className="check">
             <input type="checkbox" checked={setup.skipFirst} onChange={(e) => onSet({ skipFirst: e.target.checked })} />
-            {w.skipFirst}
+            {d.first}
           </label>
+          {setup.skipFirst && field("firstHeader", d.firstHeader)}
+          {setup.skipFirst && field("firstFooter", d.firstFooter)}
+          <label className="check">
+            <input type="checkbox" checked={!!setup.oddEven} onChange={(e) => onSet({ oddEven: e.target.checked })} />
+            {d.oddEven}
+          </label>
+          {setup.oddEven && field("evenHeader", d.evenHeader)}
+          {setup.oddEven && field("evenFooter", d.evenFooter)}
         </div>
         <label className="field">
           <span className="field-label">{w.watermark}</span>
@@ -305,7 +420,7 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
       </div>
       <p className="settings-hint">{w.setupHint}</p>
       <div className="w-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => onSet({ ...DEFAULT_SETUP })}>
+        <button type="button" className="btn btn-ghost" onClick={() => onSet({ ...DEFAULT_SETUP, firstHeader: "", firstFooter: "", oddEven: false, evenHeader: "", evenFooter: "", headAlign: "center", numberStyle: "n", numberText: "{n}", numbersTop: false, startAt: 1 })}>
           {w.reset}
         </button>
         <button type="button" className="btn btn-primary" onClick={onClose}>
@@ -345,44 +460,30 @@ export function Outline({ editor, onGo }: { editor: Editor; onGo(): void }) {
   );
 }
 
-export function Comments({ editor, comments, onSet, onEdit, onGo }: { editor: Editor; comments: Comment[]; onSet(c: Comment[]): void; onEdit(c: Comment): void; onGo(): void }) {
-  const t = useT();
+export function Comments({ editor, comments, onSet, onGo }: { editor: Editor; comments: Comment[]; onSet(c: Comment[]): void; onGo(): void }) {
   const w = useW();
-  if (!comments.length) return <p className="settings-hint">{w.commentsEmpty}</p>;
-  const go = (id: string) => {
-    let at = -1;
-    editor.state.doc.descendants((n, pos) => {
-      if (at < 0 && n.marks.some((m) => m.type.name === "comment" && m.attrs.id === id)) at = pos;
-    });
+  const d = useD();
+  const edits = suggestionsOf(editor.state.doc);
+  if (!comments.length && !edits.length) return <p className="settings-hint">{w.commentsEmpty}</p>;
+  const go = (at: number) => {
     if (at < 0) return;
     editor.chain().setTextSelection(at + 1).scrollIntoView().run();
     onGo();
   };
-  const btn = (label: string, Icon: typeof Check, run: () => void) => (
-    <button type="button" className="icon-btn icon-btn-sm" onClick={run} aria-label={label} title={label}>
-      <Icon size={ICON.sm} />
-    </button>
-  );
   return (
     <ul className="dc-comments">
-      {[...comments].sort((a, b) => Number(!!a.done) - Number(!!b.done) || b.at - a.at).map((c) => (
-        <li key={c.id} data-done={c.done ? "" : undefined}>
-          <button type="button" className="dc-quote" dir="auto" onClick={() => go(c.id)}>
-            {c.quote}
-          </button>
-          <p dir="auto">{c.text}</p>
-          <footer>
-            <time>{new Intl.DateTimeFormat(t.locale, { dateStyle: "medium" }).format(c.at)}</time>
-            <span className="w-grow" />
-            {btn(c.done ? w.commentReopen : w.commentDone, c.done ? Undo2 : Check, () => onSet(comments.map((x) => (x.id === c.id ? { ...x, done: !x.done } : x))))}
-            {btn(w.commentEdit, Pencil, () => onEdit(c))}
-            {btn(w.remove, Trash2, () => {
-              editor.commands.unsetComment(c.id);
-              onSet(comments.filter((x) => x.id !== c.id));
-            })}
-          </footer>
+      {edits.map((s) => (
+        <li key={s.id} onClick={(e) => !(e.target as HTMLElement).closest("button") && go(s.pos)}>
+          <SuggestionCard editor={editor} s={s} />
         </li>
       ))}
+      {[...comments]
+        .sort((a, b) => Number(!!a.done) - Number(!!b.done) || b.at - a.at)
+        .map((c) => (
+          <li key={c.id} data-done={c.done ? "" : undefined} aria-label={c.done ? d.resolved : undefined}>
+            <CommentCard editor={editor} comment={c} comments={comments} onSet={onSet} quote onGo={() => go(commentPos(editor, c.id))} />
+          </li>
+        ))}
     </ul>
   );
 }
@@ -513,7 +614,7 @@ export function TypingSheet({ show, mine, auto, quotes, onMine, onAuto, onQuotes
       >
         <input className="text-input" dir={from ? "auto" : undefined} value={from} onChange={(e) => setFrom(e.target.value)} placeholder={w.shortFrom} aria-label={w.shortFrom} />
         <input className="text-input" dir={to ? "auto" : undefined} value={to} onChange={(e) => setTo(e.target.value)} placeholder={w.shortTo} aria-label={w.shortTo} />
-        <button className="btn btn-sm" disabled={!from.trim() || !to.trim()}>
+        <button className="btn btn-sm btn-ghost" disabled={!from.trim() || !to.trim()}>
           {w.add}
         </button>
       </form>

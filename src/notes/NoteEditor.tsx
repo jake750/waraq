@@ -417,7 +417,7 @@ export function VersionsSheet({ show, load, onPick, onClose }: { show: boolean; 
               <strong>{new Intl.DateTimeFormat(t.locale, { dateStyle: "medium", timeStyle: "short" }).format(v.at)}</strong>
               <p dir="auto">{plainOf(v.doc).slice(0, 160) || w.empty}</p>
             </div>
-            <button type="button" className="btn btn-sm" onClick={() => onPick(v)}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => onPick(v)}>
               {w.restore}
             </button>
           </li>

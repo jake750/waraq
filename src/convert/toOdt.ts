@@ -146,6 +146,10 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
       side && ["left", "right", "center", "justify"].includes(side) ? `fo:text-align="${side}"` : "",
       parseFloat(s["line-height"] ?? "") > 0 ? `fo:line-height="${Math.round(parseFloat(s["line-height"]) * 100)}%"` : "",
       indent ? `fo:margin-${d === "rtl" ? "right" : "left"}="${indent * 0.85}cm"` : "",
+      Number(el?.getAttribute("data-indent-end")) ? `fo:margin-${d === "rtl" ? "left" : "right"}="${Number(el!.getAttribute("data-indent-end")) * 0.85}cm"` : "",
+      parseFloat(s["text-indent"] ?? "") ? `fo:text-indent="${parseFloat(s["text-indent"]) * 0.42}cm"` : "",
+      el?.hasAttribute("data-keep") ? `fo:keep-with-next="always"` : "",
+      el?.hasAttribute("data-new-page") ? `fo:break-before="page"` : "",
       top !== null ? `fo:margin-top="${top}pt"` : "",
       bottom !== null ? `fo:margin-bottom="${bottom}pt"` : "",
     ].filter(Boolean);

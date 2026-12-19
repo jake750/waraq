@@ -10,7 +10,7 @@ import ShortcutsDialog, { readerShortcuts } from "./Shortcuts";
 import { isAndroid } from "../platform";
 import type { Updates } from "../update/useUpdates";
 import { reportUrl, systemName } from "./report";
-import { OPEN_SETTINGS } from "./events";
+import { DOC_OPEN, OPEN_SETTINGS } from "./events";
 import { ICON } from "./icons";
 import Presence from "../ui/Presence";
 import { useSheetDrag } from "../ui/useSheetDrag";
@@ -385,7 +385,13 @@ export default function Layout(p: Props) {
   // While reading or editing, the sidebar folds to an icon rail so the page gets the room.
   // Elsewhere the user can fold it by hand; the choice is remembered. Until they choose, narrow
   // tablets start folded, so the content isn't squeezed beside a full sidebar.
-  const autoRail = p.route === "reader" || p.route === "editor";
+  const [writing, setWriting] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => setWriting(!!(e as CustomEvent<boolean>).detail);
+    window.addEventListener(DOC_OPEN, on);
+    return () => window.removeEventListener(DOC_OPEN, on);
+  }, []);
+  const autoRail = p.route === "reader" || p.route === "editor" || writing;
   const [folded, setFolded] = useState(() => {
     try {
       const saved = localStorage.getItem("waraq.sidebarFolded");

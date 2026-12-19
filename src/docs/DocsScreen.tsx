@@ -155,6 +155,7 @@ export default function DocsScreen({ onToast, incoming, onTaken }: { onToast: To
         onNew={() => void start("", {})}
         onOpenFile={() => void openFile()}
         onCopy={(id) => void makeCopy(id)}
+        onStart={(title, b) => void start(title, b)}
         onToast={onToast}
       />
     );

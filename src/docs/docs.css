@@ -282,12 +282,36 @@
   border-block-end: var(--hairline);
   background: var(--surface);
 }
-.dc-toolbar,
 .dc-bars .w-pic {
   flex-wrap: wrap;
   padding: var(--sp-1) var(--sp-3);
   border-radius: var(--r-lg);
   background: var(--surface-2);
+}
+/* One row; the rest of the tools open over the page. */
+.dc-toolwrap {
+  position: relative;
+  display: flex;
+  align-items: start;
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.dc-toolbar {
+  position: relative;
+  flex: 1;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  max-block-size: 36px;
+  overflow: clip;
+}
+.dc-toolwrap[data-open] {
+  z-index: 8;
+  margin-block-end: calc(-1 * var(--more, 0px));
+  box-shadow: var(--elev-3);
+}
+.dc-toolwrap[data-open] .dc-toolbar {
+  max-block-size: none;
 }
 .dc-tablebar {
   margin-top: var(--sp-1);
@@ -342,7 +366,151 @@
   min-inline-size: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  /* The zoom follows the width: a scrollbar that came and went would change it again. */
+  scrollbar-gutter: stable;
   padding: var(--sp-3) var(--sp-6) var(--sp-12);
+}
+/* The page and the cards beside it. */
+.dc-canvas {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  inline-size: fit-content;
+  min-inline-size: 100%;
+}
+.dc-canvas > .dc-sheet {
+  flex: 1;
+}
+.dc-rail {
+  position: relative;
+  flex: none;
+  inline-size: 0;
+}
+.dc-canvas[data-cards] .dc-rail {
+  inline-size: 272px;
+  margin-inline-start: var(--sp-4);
+}
+.dc-canvas.dc-rulers[data-cards] {
+  padding-inline-end: 288px;
+}
+.dc-canvas.dc-rulers {
+  position: sticky;
+  top: calc(-1 * var(--sp-3));
+  z-index: 6;
+}
+.dc-addnote {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -20px;
+  z-index: 3;
+  border: var(--hairline);
+  background: var(--surface);
+  color: var(--accent-text);
+  box-shadow: var(--elev-2);
+}
+.dc-canvas[data-cards] .dc-addnote {
+  inset-inline-start: -36px;
+}
+.dc-note {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  padding: var(--sp-2-5) var(--sp-3);
+  border: var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+  transition: transform var(--t-med) var(--ease-out);
+  cursor: pointer;
+}
+.dc-note[data-now] {
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: var(--elev-2);
+  cursor: default;
+}
+:is(.dc-note, .dc-comments) p {
+  margin: 0 0 var(--sp-1-5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:is(.dc-note, .dc-comments, .dc-reading) ins {
+  background: var(--success-soft);
+  color: var(--text);
+  text-decoration: none;
+}
+:is(.dc-note, .dc-comments, .dc-reading) del {
+  color: var(--text-3);
+}
+:is(.dc-note, .dc-comments) footer {
+  display: flex;
+  align-items: center;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.dc-reply {
+  margin-block: var(--sp-1);
+  padding-inline-start: var(--sp-2);
+  border-inline-start: 2px solid var(--stroke);
+}
+.dc-compose {
+  display: grid;
+  gap: var(--sp-2);
+}
+.dc-compose textarea {
+  inline-size: 100%;
+  min-block-size: 34px;
+  max-block-size: 160px;
+  padding: var(--sp-1-5) var(--sp-2);
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: none;
+}
+.dc-compose .w-actions {
+  margin: 0;
+}
+.dc-tabs {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-1);
+  margin-block-end: var(--sp-3);
+  padding-block-end: var(--sp-3);
+  border-block-end: var(--hairline);
+}
+.dc-tabs > div {
+  inline-size: 100%;
+}
+.dc-tabs > div > div {
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-sm);
+}
+.dc-tabs > div > div[data-on] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.dc-tabs [role="tab"] {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding: var(--sp-1) var(--sp-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-base-sm);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dc-mode[data-mode="suggest"] {
+  background: var(--success-soft);
 }
 .dc-desk-scroll[data-brush],
 .dc-desk-scroll[data-brush] .rt {
@@ -394,62 +562,141 @@
 .dc-editor[data-dark] .dc-sheet {
   --page-ink-2: var(--page-ink-2-night);
   --page-accent: var(--ink-400);
+  --suggest-add: var(--suggest-add-night);
+  --suggest-del: var(--suggest-del-night);
   background: var(--page-bg-night);
   color: var(--page-ink-night);
 }
 
 /* Pages: the sheet has the paper's width and margins; gaps between blocks show the desk. */
 .dc-editor[data-paged] .dc-sheet {
+  flex: none;
   max-inline-size: none;
   inline-size: var(--pw);
+  margin: 0;
+  background: none;
+  box-shadow: none;
 }
 .dc-editor[data-paged] .dc-sheet .rt {
-  min-block-size: 0;
-  padding: var(--pt) var(--pr) calc(var(--pb) + var(--last, 0px)) var(--pl);
+  min-block-size: var(--tall);
+  padding: var(--pt) var(--pr) 0 var(--pl);
 }
+/* A page's end inside the text: empty room the papers show through. */
 .dc-gap {
-  position: relative;
+  display: block;
+  clear: both;
   -webkit-user-select: none;
   user-select: none;
 }
-.dc-desk {
-  position: absolute;
-  inset-inline: -20px;
-  bottom: var(--head);
-  block-size: 24px;
-  background: var(--viewer-bg);
+span.dc-gap {
+  display: inline-block;
+  inline-size: 100%;
+  vertical-align: top;
 }
-.dc-foot,
-.dc-headline,
-.dc-header,
-.dc-lastfoot {
+tr.dc-gap {
+  display: table-row;
+}
+.dc-sheet .rt tr.dc-gap > td {
+  padding: 0;
+  border: 0;
+}
+tr.dc-gap td table {
+  margin: 0;
+  pointer-events: none;
+}
+.dc-sheet[data-measure] .dc-gap {
+  display: none;
+}
+.dc-papers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dc-paper {
+  position: absolute;
+  inset-inline: 0;
+  background: var(--doc-paper, var(--page-bg));
+  box-shadow: var(--page-shadow);
+}
+.dc-editor[data-dark] .dc-paper {
+  background: var(--page-bg-night);
+}
+.dc-editor[data-paged] .dc-sheet > :not(.dc-papers) {
+  position: relative;
+}
+.dc-margin {
   position: absolute;
   inset-inline: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-4);
+  padding-inline: var(--pl) var(--pr);
   color: var(--page-ink-2);
   font-size: 9pt;
-  line-height: 1.4;
-  pointer-events: none;
+  line-height: 1.45;
+  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
-.dc-foot {
-  bottom: calc(var(--head) + 24px);
-  block-size: var(--foot);
+.dc-margin[data-side="left"] {
+  justify-content: left;
+  text-align: left;
 }
-.dc-headline {
-  bottom: 0;
-  block-size: var(--head);
+.dc-margin[data-side="right"] {
+  justify-content: right;
+  text-align: right;
 }
-.dc-header {
-  top: 0;
-  z-index: 1;
-  block-size: var(--pt);
+.dc-editor[data-paged] .dc-sheet > .dc-marginedit {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 4;
+  display: grid;
+  align-content: center;
+  padding: 0 var(--pr) 0 var(--pl);
+  background: var(--doc-paper, var(--page-bg));
+  border-block-end: 1px dashed var(--page-accent);
 }
-.dc-lastfoot {
-  bottom: 0;
-  block-size: var(--pb);
+.dc-editor[data-paged] .dc-sheet > .dc-marginedit:not([data-top]) {
+  border-block: 1px dashed var(--page-accent) 0;
+}
+.dc-editor[data-dark][data-paged] .dc-sheet > .dc-marginedit {
+  background: var(--page-bg-night);
+}
+.dc-marginedit textarea {
+  inline-size: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 9pt;
+  line-height: 1.45;
+  resize: none;
+}
+.dc-marginbar {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-1-5) var(--sp-3);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui, inherit);
+  font-size: var(--fs-sm);
+  box-shadow: var(--elev-2);
+}
+.dc-marginedit:not([data-top]) .dc-marginbar {
+  inset-block: auto 100%;
+}
+.dc-marginbar strong {
+  font-size: var(--fs-sm);
+}
+.dc-marginbar > .icon-btn:last-child {
+  margin-inline-start: auto;
 }
 /* The page edges already show a page break; the dashed line is for the long sheet. */
 .dc-editor[data-paged] .rt div[data-page-break] {
@@ -461,11 +708,10 @@
   color: color-mix(in srgb, currentColor 40%, transparent);
 }
 .dc-ruler {
-  position: sticky;
-  top: calc(-1 * var(--sp-3));
-  z-index: 3;
+  position: relative;
+  flex: none;
   block-size: 20px;
-  margin: 0 auto var(--sp-2);
+  margin: 0 0 var(--sp-2);
   background: var(--surface-2);
   color: var(--text-3);
   font-size: 10px;
@@ -490,6 +736,48 @@
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   touch-action: none;
   cursor: ew-resize;
+}
+/* A margin is dragged by its side of the line; the paragraph's own edges are the arrows on it. */
+.dc-ruler > b:not(.dc-tab) {
+  inline-size: 18px;
+  block-size: 20px;
+  margin: 0 -22px;
+  background: none;
+  clip-path: none;
+}
+.dc-ruler:not(.dc-vruler) > b:not(.dc-tab):is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+}
+.dc-ruler > .dc-tab[data-key="first"] {
+  inset-block: 0 auto;
+  block-size: 7px;
+  clip-path: none;
+}
+.dc-ruler > .dc-tab:not([data-key="first"]) {
+  block-size: 11px;
+}
+.dc-ruler.dc-vruler {
+  position: absolute;
+  inset-inline-start: -22px;
+  inline-size: 16px;
+  block-size: auto;
+  margin: 0;
+}
+.dc-vruler > i {
+  inset-inline: 0;
+}
+.dc-vruler > span {
+  inset: auto 0;
+  text-align: center;
+  transform: translateY(-50%);
+}
+.dc-vruler > b:not(.dc-tab) {
+  inset: auto 0;
+  inline-size: auto;
+  block-size: 8px;
+  margin: -4px 0;
+  background: linear-gradient(to bottom, transparent 3px, var(--stroke-strong) 3px 5px, transparent 5px);
+  cursor: ns-resize;
 }
 .dc-side {
   flex: 0 0 260px;
@@ -639,6 +927,14 @@
     padding: var(--sp-1) var(--sp-2) calc(var(--sp-1) + env(safe-area-inset-bottom));
     border-block-start: var(--hairline);
     border-block-end: 0;
+  }
+  .dc-toolwrap {
+    padding: 0;
+    background: none;
+  }
+  .dc-toolbar {
+    overflow-x: auto;
+    max-block-size: none;
   }
   .dc-toolbar,
   .dc-bars .w-pic {
@@ -811,4 +1107,148 @@
 .dc-swapform .text-input {
   flex: 1 1 8rem;
   min-inline-size: 0;
+}
+
+/* ---------- The @ menu, pictures, versions ---------- */
+.w-pop.dc-at {
+  inline-size: 18rem;
+  max-block-size: min(22rem, calc(100vh - 16px));
+  padding: var(--sp-1);
+}
+.dc-at .more-item {
+  inline-size: 100%;
+}
+.dc-at .more-item[aria-selected="true"] {
+  background: var(--surface-2);
+}
+.dc-at .more-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-crop {
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.dc-crop > div {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 12px;
+}
+.dc-crop img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 40vh;
+}
+.dc-cropbox {
+  position: absolute;
+  outline: 2px solid var(--accent);
+  box-shadow: 0 0 0 100vmax var(--scrim);
+  touch-action: none;
+  cursor: move;
+}
+.dc-cropbox b {
+  position: absolute;
+  inline-size: 28px;
+  block-size: 28px;
+  margin: -14px;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+.dc-cropbox b::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 2px solid var(--on-accent);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.dc-cropbox b[data-at^="t"] {
+  top: 0;
+}
+.dc-cropbox b[data-at^="b"] {
+  bottom: 0;
+}
+.dc-cropbox b[data-at$="l"] {
+  left: 0;
+}
+.dc-cropbox b[data-at$="r"] {
+  right: 0;
+}
+.dc-cropbox b:is([data-at="tr"], [data-at="bl"]) {
+  cursor: nesw-resize;
+}
+.dc-picrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-block: var(--sp-3);
+}
+.dc-slide {
+  display: grid;
+  grid-template-columns: 5rem 1fr 3rem;
+  align-items: center;
+  gap: var(--sp-3);
+  min-block-size: 36px;
+  font-size: var(--fs-sm);
+}
+.dc-versions {
+  display: grid;
+  gap: var(--sp-3);
+}
+.dc-versions ul {
+  max-block-size: 24vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.dc-versions li button {
+  display: grid;
+  inline-size: 100%;
+  padding: var(--sp-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-versions li button[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+.dc-versions small {
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-reading {
+  --suggest-add: var(--success);
+  --suggest-del: var(--danger);
+
+  max-block-size: 48vh;
+  padding: var(--sp-4);
+  overflow: auto;
+  border: var(--hairline);
+  border-radius: var(--r-md);
+}
+@media (min-width: 720px) {
+  .dc-versions {
+    grid-template-columns: 13rem 1fr;
+  }
+  .dc-versions ul {
+    max-block-size: 48vh;
+  }
+}
+@media (max-width: 719px) {
+  .dc-canvas {
+    display: block;
+    inline-size: auto;
+    min-block-size: 100%;
+  }
 }

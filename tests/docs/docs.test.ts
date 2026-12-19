@@ -1,24 +1,44 @@
 // @vitest-environment happy-dom
 import { expect, test } from "vitest";
-import { arabicQuote, blankDoc, cleanSetup, fixText, listDocs, NO_DOC_FILTER, paginate, SWAPS, swapAt, type DocBody } from "../../src/docs/docs";
+import { arabicQuote, blankDoc, breakPages, cleanSetup, fixText, listDocs, NO_DOC_FILTER, SWAPS, swapAt, type DocBody, type Unit } from "../../src/docs/docs";
 import { DocsStore } from "../../src/docs/store";
 import { EMPTY, type Rich } from "../../src/write/engine";
 import { DEFAULT_SETUP } from "../../src/write/export";
 import type { Backend } from "../../src/write/library";
 
-const block = (h: number, mt = 0, mb = 0, breaks = false) => ({ h, mt, mb, breaks });
+/** Units laid one under the other: [height, gap above, extra]. */
+const laid = (...list: [number, number, Partial<Unit>?][]): Unit[] => {
+  let y = 0;
+  return list.map(([h, gap, more], at) => {
+    y += gap;
+    const u = { top: y, bottom: y + h, at, ...more };
+    y += h;
+    return u;
+  });
+};
+/** A paragraph of lines 10 high. */
+const lined = (u: Unit): Unit => ({ ...u, line: (limit) => (u.top + 20 > limit ? null : { y: u.top + Math.floor((limit - u.top) / 10) * 10, at: 1000 }) });
 
-test("pages end between blocks, and say how much room was left", () => {
-  expect(paginate([block(60), block(30), block(40)], 100)).toEqual({ gaps: [{ before: 2, rest: 10, page: 1 }], pages: 2, rest: 60 });
-  // Margins that meet count once (the larger); the first block of a page has none above it.
-  expect(paginate([block(40, 20, 10), block(50, 15)], 100).gaps).toEqual([{ before: 1, rest: 60, page: 1 }]);
-  expect(paginate([block(40, 20, 10), block(45, 15)], 100).gaps).toEqual([]);
+test("pages end between blocks, and after a page break", () => {
+  expect(breakPages(laid([60, 0], [30, 5], [40, 5]), 100)).toEqual({ breaks: [{ at: 2, end: 95, limit: 100, line: false, head: 0 }], pages: 2 });
+  expect(breakPages(laid([10, 0], [0, 0], [10, 0, { fresh: true }]), 100).breaks).toMatchObject([{ at: 2, end: 10, limit: 100 }]);
+  expect(breakPages([], 100)).toEqual({ breaks: [], pages: 1 });
+  expect(breakPages(laid([10, 0], [250, 0]), 100).pages).toBe(4);
 });
-test("a page break starts a new page; a block taller than a page runs on", () => {
-  expect(paginate([block(10), block(0, 0, 0, true), block(10)], 100).gaps).toEqual([{ before: 2, rest: 90, page: 1 }]);
-  const tall = paginate([block(10), block(250), block(20)], 100);
-  expect(tall.pages).toBe(4);
-  expect(tall.rest).toBe(30);
+test("a paragraph ends between its lines, a heading goes with what follows it", () => {
+  const [a, b] = laid([70, 0], [80, 5]);
+  expect(breakPages([a, lined(b)], 100)).toMatchObject({ breaks: [{ at: 1000, end: 95, limit: 100, line: true }], pages: 2 });
+  const [x, h, p] = laid([75, 0], [10, 5, { keep: true }], [60, 0]);
+  expect(breakPages([x, h, p], 100).breaks).toMatchObject([{ at: 1, end: 75 }]);
+});
+test("lists and tables end between their parts; a heading row takes its room on every page", () => {
+  const rows = laid(...Array.from({ length: 9 }, (): [number, number] => [30, 0])).map((u) => ({ ...u, at: 10 + u.at }));
+  const table: Unit = { top: 0, bottom: 270, at: 0, kids: () => rows };
+  expect(breakPages([table], 100)).toMatchObject({ breaks: [{ at: 13 }, { at: 16 }], pages: 3 });
+  expect(breakPages([{ ...table, head: 30 }], 100)).toMatchObject({ breaks: [{ at: 13, head: 30 }, { at: 15 }, { at: 17 }], pages: 4 });
+  // Its first row does not fit: the whole of it goes to the next page.
+  const [before, list] = laid([90, 0], [60, 0]);
+  expect(breakPages([before, { ...list, kids: () => laid([90, 0], [30, 0], [30, 0]).slice(1) }], 100).breaks).toMatchObject([{ at: 1, end: 90 }]);
 });
 
 test("text tools change only what they say", () => {
