@@ -18,7 +18,8 @@ import { suggestionsOf } from "../write/review";
 import { useW } from "../write/strings";
 import WSheet from "../write/WSheet";
 import { PX_MM, readMinutes, type Comment, type Swap } from "./docs";
-import { DESK, pageBox } from "./pages";
+import { pageBox } from "./pages";
+import type { Stop } from "../write/stops";
 import { CommentCard, commentPos, SuggestionCard } from "./Rail";
 import { useD } from "./words";
 
@@ -149,10 +150,11 @@ export function CharSheet({ kind, onPick, onClose }: { kind: "symbol" | "emoji" 
   );
 }
 
-export type ParaEdges = { /** Pixels at 100 %, from the text's own edges. */ start: number; end: number; first: number; rtl: boolean };
+export type ParaEdges = { /** Pixels at 100 %, from the text's own edges. */ start: number; end: number; first: number; rtl: boolean; stops: Stop[] };
 type Drag = { key: string; x: number; was: number; now: number };
 /** The page's width in centimetres: the side margins, and the edges of the paragraph being written. */
-export function Ruler({ setup, zoom, onMargins, para, onPara }: { setup: PageSetup; zoom: number; onMargins(left: number, right: number): void; para: ParaEdges | null; onPara(p: Partial<ParaEdges>): void }) {
+/** `onStop`: the ruler (`i` null) or one of the paragraph's tab stops was pressed, at this place on the screen. */
+export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }: { setup: PageSetup; zoom: number; onMargins(left: number, right: number): void; para: ParaEdges | null; onPara(p: Partial<ParaEdges>): void; onStops(list: Stop[]): void; onStop(i: number | null, at: number, x: number, y: number): void }) {
   const w = useW();
   const d = useD();
   const box = pageBox(setup);
@@ -201,8 +203,21 @@ export function Ruler({ setup, zoom, onMargins, para, onPara }: { setup: PageSet
   const nearMargin = px(para?.rtl ? right : left);
   const farMargin = px(para?.rtl ? left : right);
   const toward = para?.rtl ? -1 : 1;
+  /** Stops land on half millimetres. */
+  const stopAt = (v: number) => Math.round(((Math.round((v / PX_MM) * 2) / 2) * PX_MM) * 10) / 10;
   return (
-    <div className="dc-ruler" dir="ltr" style={{ width: box.w * zoom }} data-drag={drag ? "" : undefined}>
+    <div
+      className="dc-ruler"
+      dir="ltr"
+      style={{ width: box.w * zoom }}
+      data-drag={drag ? "" : undefined}
+      onClick={(e) => {
+        if (!para || (e.target as HTMLElement).closest("b")) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        const v = ((para.rtl ? r.right - e.clientX : e.clientX - r.left) - nearMargin) / zoom;
+        if (v > 4 && v < inner) onStop(null, stopAt(v), e.clientX, r.bottom + 4);
+      }}
+    >
       <i style={{ left: px(left), right: px(right) }} />
       {Array.from({ length: Math.ceil(mm / 10) - 1 }, (_, i) => (
         <span key={i} style={{ left: px((i + 1) * 10) }}>
@@ -211,6 +226,36 @@ export function Ruler({ setup, zoom, onMargins, para, onPara }: { setup: PageSet
       ))}
       <b {...handle("left", w.marginLeft, left, 1, PX_MM, side(right), (v) => onMargins(v, right))} style={{ left: px(left) }} />
       <b {...handle("right", w.marginRight, right, -1, PX_MM, side(left), (v) => onMargins(left, v))} style={{ right: px(right) }} />
+      {para?.stops.map((s, i) => {
+        const key = `stop${i}`;
+        const h = handle(key, `${d.stop}: ${d.stops[s.kind]}`, s.at, toward, 1, (v) => Math.max(5, Math.min(inner, stopAt(v))), (v) => onStops(para.stops.map((x, k) => (k === i ? { ...x, at: v } : x))));
+        const away = (e: PointerEvent<HTMLElement>) => Math.abs(e.clientY - e.currentTarget.getBoundingClientRect().bottom) > 36;
+        const drop = () => onStops(para.stops.filter((_, k) => k !== i));
+        return (
+          <b
+            key={key}
+            className="dc-stop"
+            {...h}
+            data-kind={s.kind}
+            data-rtl={para.rtl || undefined}
+            style={{ [edge]: nearMargin + at(key, s.at) * zoom }}
+            onPointerUp={(e) => {
+              // Pulled off the ruler: gone. Pressed and not moved: what can be done with it.
+              if (drag?.key === key && away(e)) drop();
+              else if (drag?.key === key && drag.now === drag.was) onStop(i, s.at, e.clientX, e.currentTarget.getBoundingClientRect().bottom + 4);
+              else return h.onPointerUp();
+              setDrag(null);
+            }}
+            onKeyDown={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              if (e.key === "Delete" || e.key === "Backspace") drop();
+              else if (e.key === "Enter" || e.key === " ") onStop(i, s.at, r.left, r.bottom + 4);
+              else return h.onKeyDown(e);
+              e.preventDefault();
+            }}
+          />
+        );
+      })}
       {p && para && (
         <>
           <b className="dc-tab" {...handle("first", d.clauseFirst, para.start + para.first, toward, 1, (v) => Math.max(0, Math.min(inner - 80, snap(v))), (v) => onPara({ first: v - para.start }))} style={{ [edge]: nearMargin + firstAt * zoom }} />
@@ -223,7 +268,7 @@ export function Ruler({ setup, zoom, onMargins, para, onPara }: { setup: PageSet
 }
 
 /** The height of the page being written on, with its top and bottom margins to drag. */
-export function SideRuler({ setup, zoom, page, onMargins }: { setup: PageSetup; zoom: number; page: number; onMargins(top: number, bottom: number): void }) {
+export function SideRuler({ setup, zoom, top: paperTop, onMargins }: { setup: PageSetup; zoom: number; /** How far down its page is, at 100 %. */ top: number; onMargins(top: number, bottom: number): void }) {
   const d = useD();
   const box = pageBox(setup);
   const [drag, setDrag] = useState<{ bottom: boolean; y: number; was: number; now: number } | null>(null);
@@ -264,7 +309,7 @@ export function SideRuler({ setup, zoom, page, onMargins }: { setup: PageSetup; 
     };
   };
   return (
-    <div className="dc-ruler dc-vruler" style={{ height: box.h * zoom, top: (page - 1) * (box.h + DESK) * zoom }}>
+    <div className="dc-ruler dc-vruler" style={{ height: box.h * zoom, top: paperTop * zoom }}>
       <i style={{ top: px(top), bottom: px(bottom) }} />
       {Array.from({ length: Math.ceil(mm / 10) - 1 }, (_, i) => (
         <span key={i} style={{ top: px((i + 1) * 10) }}>
@@ -399,6 +444,16 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
           {setup.oddEven && field("evenHeader", d.evenHeader)}
           {setup.oddEven && field("evenFooter", d.evenFooter)}
         </div>
+        <div className="pref">
+          <span className="field-label">{d.lineNumbers}</span>
+          <div className="segmented" role="group" aria-label={d.lineNumbers}>
+            {([null, "all", "page"] as const).map((k) => (
+              <button key={String(k)} type="button" aria-pressed={(setup.lineNumbers ?? null) === k} onClick={() => onSet({ lineNumbers: k })}>
+                {d.lineCounts[k ?? "none"]}
+              </button>
+            ))}
+          </div>
+        </div>
         <label className="field">
           <span className="field-label">{w.watermark}</span>
           <input className="text-input" dir={setup.watermark ? "auto" : undefined} value={setup.watermark} placeholder={w.watermarkHint} onChange={(e) => onSet({ watermark: e.target.value })} />
@@ -420,7 +475,7 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
       </div>
       <p className="settings-hint">{w.setupHint}</p>
       <div className="w-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => onSet({ ...DEFAULT_SETUP, firstHeader: "", firstFooter: "", oddEven: false, evenHeader: "", evenFooter: "", headAlign: "center", numberStyle: "n", numberText: "{n}", numbersTop: false, startAt: 1 })}>
+        <button type="button" className="btn btn-ghost" onClick={() => onSet({ ...DEFAULT_SETUP, firstHeader: "", firstFooter: "", oddEven: false, evenHeader: "", evenFooter: "", headAlign: "center", numberStyle: "n", numberText: "{n}", numbersTop: false, startAt: 1, lineNumbers: null })}>
           {w.reset}
         </button>
         <button type="button" className="btn btn-primary" onClick={onClose}>

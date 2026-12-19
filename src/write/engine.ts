@@ -1,7 +1,7 @@
 // The rich text both Notes and Docs write in: Tiptap (ProseMirror) with Waraq's own parts. Each block
 // takes its direction from its own first letter, so Arabic and English paragraphs mix freely.
 
-import { getSchema, type Extensions, type JSONContent } from "@tiptap/core";
+import { getSchema, Node, type Extensions, type JSONContent } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import Subscript from "@tiptap/extension-subscript";
@@ -18,7 +18,7 @@ import { MORE_NODES } from "./blocks";
 import { chipText, CHIPS } from "./chips";
 import { mathLine } from "./math";
 import { Deletion, Insertion } from "./review";
-import { Audio, BlockLook, CommentMark, Hashtags, LineLangs, LineSides, PageBreak, Picture, Toc } from "./nodes";
+import { Audio, BlockLook, CommentMark, Hashtags, LineLangs, LineSides, PageBreak, Picture, Toc, Turned } from "./nodes";
 
 export type Rich = JSONContent;
 export const EMPTY: Rich = { type: "doc", content: [{ type: "paragraph" }] };
@@ -44,7 +44,11 @@ const Spacing = TextStyle.extend({
 
 export function richExtensions(opts: { placeholder?: string; tags?: boolean; taskLabel?: string } = {}): Extensions {
   return [
+    Node.create({ name: "doc", topNode: true, content: "(block | turned)+" }),
     StarterKit.configure({
+      document: false,
+      // A document may end with turned pages: a line added after them would be one more page.
+      trailingNode: { notAfter: ["turned"] },
       link: { openOnClick: false, autolink: true, defaultProtocol: "https", isAllowedUri: (url, ctx) => safeLink(url) && ctx.defaultValidate(url) },
       dropcursor: { width: 2, class: "rt-drop" },
     }),
@@ -68,6 +72,7 @@ export function richExtensions(opts: { placeholder?: string; tags?: boolean; tas
     Picture.configure({ allowBase64: true, inline: false }),
     BlockLook,
     PageBreak,
+    Turned,
     Audio,
     Toc,
     ...MORE_NODES,

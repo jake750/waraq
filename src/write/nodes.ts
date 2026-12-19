@@ -8,6 +8,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { letterDir } from "../text/side";
 import { pictureView } from "./blocks";
+import { readStops, writeStops } from "./stops";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -56,6 +57,8 @@ export const BlockLook = Extension.create({
           keepNext: { default: false, parseHTML: (el) => el.hasAttribute("data-keep"), renderHTML: (a) => (a.keepNext ? { "data-keep": "", style: "break-after: avoid" } : {}) },
           newPage: { default: false, keepOnSplit: false, parseHTML: (el) => el.hasAttribute("data-new-page"), renderHTML: (a) => (a.newPage ? { "data-new-page": "", style: "break-before: page" } : {}) },
           firstLine: style("firstLine", "text-indent", "em"),
+          /** Its tab stops (stops.ts). */
+          stops: { default: null, parseHTML: (el) => writeStops(readStops(el.getAttribute("data-stops"))), renderHTML: (a) => (a.stops ? { "data-stops": a.stops } : {}) },
           spaceBefore: style("spaceBefore", "margin-top", "pt"),
           spaceAfter: style("spaceAfter", "margin-bottom", "pt"),
           lineHeight: style("lineHeight", "line-height", ""),
@@ -168,6 +171,15 @@ export const PageBreak = Node.create({
   addCommands() {
     return { insertPageBreak: () => ({ chain }) => chain().insertContent([{ type: this.name }, { type: "paragraph" }]).run() };
   },
+});
+
+/** Pages that lie the other way from the rest: they start a page, and what follows them starts another. */
+export const Turned = Node.create({
+  name: "turned",
+  content: "block+",
+  defining: true,
+  parseHTML: () => [{ tag: "div[data-turned]" }],
+  renderHTML: ({ HTMLAttributes }) => ["div", mergeAttributes({ "data-turned": "", class: "rt-turned" }, HTMLAttributes), 0],
 });
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;

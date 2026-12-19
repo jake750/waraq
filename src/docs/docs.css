@@ -530,6 +530,18 @@
   padding: var(--sp-12);
   font-size: var(--doc-size);
   line-height: var(--doc-lh);
+  /* Letters as wide as on paper (a screen rounds them), so lines end where they will in print. */
+  text-rendering: geometricPrecision;
+  /* A space that ends a line hangs over it and takes no room, there as here. */
+  white-space: pre-wrap;
+  line-break: auto;
+  font-variant-ligatures: normal;
+}
+.dc-sheet .rt * {
+  text-wrap: inherit;
+}
+.dc-sheet .rt {
+  text-wrap: wrap;
 }
 :is(.dc-sheet .rt, .dc-mini-in) h1 {
   margin: 18pt 0 6pt;
@@ -573,13 +585,54 @@
   flex: none;
   max-inline-size: none;
   inline-size: var(--pw);
-  margin: 0;
+  margin: 0 var(--spill, 0px);
   background: none;
   box-shadow: none;
 }
 .dc-editor[data-paged] .dc-sheet .rt {
   min-block-size: var(--tall);
   padding: var(--pt) var(--pr) 0 var(--pl);
+}
+/* A copy of the sheet nothing is seen of: tabs and lines are measured on it. */
+.dc-editor .dc-sheet.dc-measure {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: max-content;
+  block-size: 0;
+  overflow: clip;
+  visibility: hidden;
+  pointer-events: none;
+}
+.dc-editor .dc-sheet.dc-measure .rt {
+  position: static;
+  min-block-size: 0;
+  padding: 0;
+}
+/* Turned pages: as wide as their own paper, and in the middle over the upright ones. */
+.dc-editor[data-paged] .rt-turned {
+  position: relative;
+  inline-size: var(--tw);
+  left: 0;
+  margin-inline: calc((var(--pw) - var(--pl) - var(--pr) - var(--tw)) / 2);
+}
+.dc-editor:not([data-paged]) .rt-turned {
+  margin-block: 8pt;
+  padding-block: 8pt;
+  border-block: 1px dashed var(--page-ink-2);
+}
+.rt-turned > :first-child {
+  margin-top: 0;
+}
+.rt-turned > :last-child {
+  margin-bottom: 0;
+}
+.dc-line {
+  position: absolute;
+  transform: translateY(-50%);
+  color: var(--page-ink-2);
+  font-size: 8pt;
+  line-height: 1;
 }
 /* A page's end inside the text: empty room the papers show through. */
 .dc-gap {
@@ -614,7 +667,6 @@ tr.dc-gap td table {
 }
 .dc-paper {
   position: absolute;
-  inset-inline: 0;
   background: var(--doc-paper, var(--page-bg));
   box-shadow: var(--page-shadow);
 }
@@ -1251,4 +1303,35 @@ tr.dc-gap td table {
     inline-size: auto;
     min-block-size: 100%;
   }
+}
+
+/* ---------- Tab stops ---------- */
+.rt-tab {
+  white-space: pre;
+  tab-size: 0;
+}
+.dc-ruler > b.dc-stop {
+  z-index: 1;
+  inset-block: auto 0;
+  inline-size: 13px;
+  block-size: 12px;
+  margin: 0 -7px;
+  background: linear-gradient(var(--text), var(--text)) 50% 0 / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) 50% 100% / 100% 2px no-repeat;
+  clip-path: none;
+}
+.dc-ruler > b.dc-stop:is([data-kind="s"]:not([data-rtl]), [data-kind="e"][data-rtl]) {
+  clip-path: inset(0 0 0 5.5px);
+}
+.dc-ruler > b.dc-stop:is([data-kind="e"]:not([data-rtl]), [data-kind="s"][data-rtl]) {
+  clip-path: inset(0 5.5px 0 0);
+}
+.dc-ruler > b.dc-stop[data-kind="d"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  right: 1px;
+  inline-size: 3px;
+  block-size: 3px;
+  border-radius: 50%;
+  background: var(--text);
 }

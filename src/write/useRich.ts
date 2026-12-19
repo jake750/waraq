@@ -32,7 +32,7 @@ export async function insertPictures(editor: Editor, files: Blob[], pos?: number
 const pictures = (list: FileList | undefined | null) => [...(list ?? [])].filter((f) => f.type.startsWith("image/"));
 
 /** The text with a line to type on at its end, so the editor adds none itself (that would be undoable). */
-const withLastLine = (doc: Rich): Rich => (doc.content?.at(-1)?.type === "paragraph" ? doc : { ...doc, content: [...(doc.content ?? []), { type: "paragraph" }] });
+const withLastLine = (doc: Rich): Rich => (/^(paragraph|turned)$/.test(doc.content?.at(-1)?.type ?? "") ? doc : { ...doc, content: [...(doc.content ?? []), { type: "paragraph" }] });
 
 export function useRich(o: { doc: Rich; placeholder: string; tags?: boolean; taskLabel: string; editable?: boolean; spell?: boolean; label: string; autofocus?: boolean; extra?(): AnyExtension[]; onChange(e: Editor): void; onBadPicture(): void }): Editor | null {
   const live = useRef(o);

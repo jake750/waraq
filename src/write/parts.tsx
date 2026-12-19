@@ -319,7 +319,7 @@ export function LinkBar({ editor, onAsk }: { editor: Editor; onAsk(a: Ask): void
 const FMT_ICON = (f: OutFmt) => (f === "png" || f === "pages" ? ImageIcon : FileText);
 
 /** Saving as a file: choose a format, then open, share or find the result. */
-export function ExportSheet({ show, title, fallback, html, setup, comments, children, onClose, onToast }: { /** Choices of the text's own, above the formats. */ children?: React.ReactNode; show: boolean; title: string; fallback: string; html(): string | Promise<string>; setup: PageSetup; comments?: OutComment[]; onClose(): void; onToast: Toast }) {
+export function ExportSheet({ show, title, fallback, html, setup, comments, children, onClose, onToast }: { /** Choices of the text's own, above the formats. */ children?: React.ReactNode; show: boolean; title: string; fallback: string; html(fmt: OutFmt): string | Promise<string>; setup: PageSetup; comments?: OutComment[]; onClose(): void; onToast: Toast }) {
   const t = useT();
   const w = useW();
   const [busy, setBusy] = useState<OutFmt | null>(null);
@@ -332,7 +332,7 @@ export function ExportSheet({ show, title, fallback, html, setup, comments, chil
     setDone(null);
     try {
       const { exportFile } = await import("./saveOut");
-      setDone({ fmt, saved: await exportFile(fmt, title, fallback, await html(), setup, loadSaveFolder() ?? "", comments) });
+      setDone({ fmt, saved: await exportFile(fmt, title, fallback, await html(fmt), setup, loadSaveFolder() ?? "", comments) });
     } catch (e) {
       onToast(t.convertErrors[asConvertError(e).code], undefined, "error");
     } finally {

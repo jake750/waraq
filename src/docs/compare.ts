@@ -60,21 +60,26 @@ export function compareDocs(before: Rich, next: Rich, at = Date.now()): { doc: R
     return { ...b, content: out };
   };
   const line = (n: Rich) => `${n.type}${plainOf({ type: "doc", content: [n] })}`;
-  const content: Rich[] = [];
-  let gone: Rich[] = [];
-  const flush = () => {
-    for (const g of gone) content.push(mark(g, "deletion", id()));
-    gone = [];
+  const blocks = (a: Rich[], b: Rich[]): Rich[] => {
+    const out: Rich[] = [];
+    let gone: Rich[] = [];
+    const flush = () => {
+      for (const g of gone) out.push(mark(g, "deletion", id()));
+      gone = [];
+    };
+    for (const o of diffList(a, b, line)) {
+      if (o.kind === "del") gone.push(o.a!);
+      else if (o.kind === "same") {
+        flush();
+        out.push(o.b!);
+      } else if (gone.length && isLine(gone[0]) && isLine(o.b!) && alike(gone[0], o.b!)) out.push(merge(gone.shift()!, o.b!));
+      else if (gone[0]?.type === "turned" && o.b!.type === "turned") out.push({ ...o.b, content: blocks(gone.shift()!.content ?? [], o.b!.content ?? []) });
+      else out.push(mark(o.b!, "insertion", id()));
+    }
+    flush();
+    return out;
   };
-  for (const o of diffList(before.content ?? [], next.content ?? [], line)) {
-    if (o.kind === "del") gone.push(o.a!);
-    else if (o.kind === "same") {
-      flush();
-      content.push(o.b!);
-    } else if (gone.length && isLine(gone[0]) && isLine(o.b!) && alike(gone[0], o.b!)) content.push(merge(gone.shift()!, o.b!));
-    else content.push(mark(o.b!, "insertion", id()));
-  }
-  flush();
+  const content = blocks(before.content ?? [], next.content ?? []);
   return { doc: { ...next, content: content.length ? content : [{ type: "paragraph" }] }, changes };
 }
 

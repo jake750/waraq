@@ -8,18 +8,36 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { PageSetup } from "../write/export";
 import { PAPER_MM } from "../convert/fromHtml";
-import { breakPages, PX_MM, type Break, type Unit } from "./docs";
+import { breakRuns, PX_MM, type Break, type Unit } from "./docs";
+import { linesOf, numberLines } from "./lines";
 
 const KEY = new PluginKey<{ set: DecorationSet }>("pages");
 /** The desk showing between two pages. */
 export const DESK = 12;
 
-export function pageBox(s: Pick<PageSetup, "size" | "landscape" | "margins">) {
+export function pageBox(s: Pick<PageSetup, "size" | "landscape" | "margins">, turned = false) {
   const [a, b] = PAPER_MM[s.size];
-  const [w, h] = (s.landscape ? [b, a] : [a, b]).map((v) => v * PX_MM);
+  const [w, h] = (s.landscape !== turned ? [b, a] : [a, b]).map((v) => v * PX_MM);
   const [top, right, bottom, left] = s.margins.map((v) => v * PX_MM);
   return { w, h, top, right, bottom, left, text: Math.max(120, h - top - bottom) };
 }
+
+/** A sheet of paper: how far down it is, and its size (pixels at 100 %). */
+export type Paper = { top: number; w: number; h: number; turned: boolean };
+export function papersOf(setup: PageSetup, turned: boolean[]): Paper[] {
+  let top = 0;
+  return turned.map((t) => {
+    const { w, h } = pageBox(setup, t);
+    const p = { top, w, h, turned: t };
+    top += h + DESK;
+    return p;
+  });
+}
+/** How wide the text is on upright pages (those that lie as the setup says) and on turned ones. */
+export const textRoom = (setup: PageSetup) => {
+  const [a, b] = [pageBox(setup), pageBox(setup, true)];
+  return { base: a.w - a.left - a.right, turned: b.w - b.left - b.right };
+};
 
 /** The margin that shows on one side of a block: its own, or that of the first (last) thing in it. */
 function edgeMargin(el: Element, side: "Top" | "Bottom"): number {
@@ -90,8 +108,11 @@ function unitsOf(view: EditorView, k: number): Unit[] {
       const half = Math.max(lh, (r.bottom - r.top) / k) / 2;
       return { top: mid - half, bottom: mid + half };
     };
-    const first = (limit: number): number | null => {
+    const first = (end: number): number | null => {
       let [a, b] = [from, to];
+      // Letters do not sit in the very middle of their line: the last line ends where the paragraph does.
+      const off = bottom - at(b).bottom;
+      const limit = end - (Math.abs(off) < lh / 4 ? off : 0);
       if (at(b).bottom <= limit + 0.5) return null;
       while (a < b) {
         const m = (a + b) >> 1;
@@ -103,8 +124,9 @@ function unitsOf(view: EditorView, k: number): Unit[] {
     return (limit) => {
       let p = first(limit);
       if (p === null) return null;
-      // At least two lines stay, and at least two go.
-      if (bottom - at(p).top < lh * 1.6) p = first(limit - lh);
+      // At least two lines stay, and two go when there are that many: a paragraph of three is
+      // divided in two and one, as print engines do.
+      if (bottom - at(p).top < lh * 1.6 && bottom - top > lh * 3.5) p = first(limit - lh);
       if (p === null) return null;
       const y = at(p).top;
       return y - top < lh * 1.6 ? null : { y, at: p };
@@ -123,7 +145,10 @@ function unitsOf(view: EditorView, k: number): Unit[] {
       const el = row && view.nodeDOM(pos + 1);
       if (el instanceof HTMLElement) u.head = box(el).bottom - box(el).top;
     }
-    else if (SPLIT.has(node.type.name)) u.kids = () => list(node, pos);
+    else if (node.type.name === "turned") {
+      u.turned = true;
+      u.kids = () => list(node, pos);
+    } else if (SPLIT.has(node.type.name)) u.kids = () => list(node, pos);
     return u;
   };
   const list = (parent: PMNode, pos: number): Unit[] => {
@@ -143,7 +168,12 @@ function unitsOf(view: EditorView, k: number): Unit[] {
   return list(view.state.doc, -1);
 }
 
-export const Pages = Extension.create<{ onPages(n: number): void }, { setup: PageSetup | null; redo(): void }>({
+/** Where the pages of a text end. `k`: how much it is zoomed. */
+export const findPages = (view: EditorView, setup: PageSetup, k: number) => breakRuns(unitsOf(view, k), { base: pageBox(setup).text, turned: pageBox(setup, true).text });
+
+/** What a text takes: for each page whether it is turned, and (when they show) the lines' numbers with how far down each is. */
+export type Laid = { papers: boolean[]; lines: [number, number][] };
+export const Pages = Extension.create<{ onPages(l: Laid): void }, { setup: PageSetup | null; redo(): void }>({
   name: "pages",
   addOptions: () => ({ onPages: () => {} }),
   addStorage: () => ({ setup: null, redo: () => {} }),
@@ -160,6 +190,7 @@ export const Pages = Extension.create<{ onPages(n: number): void }, { setup: Pag
         view(view) {
           let timer = 0;
           let shown = "";
+          let told = "";
           let cost = 0;
           const put = (set: DecorationSet) => view.dispatch(view.state.tr.setMeta(KEY, { set }).setMeta("addToHistory", false));
           const gap = (b: Break, setup: PageSetup): [string, Decoration] => {
@@ -194,12 +225,12 @@ export const Pages = Extension.create<{ onPages(n: number): void }, { setup: Pag
             const began = performance.now();
             const top = scroll?.scrollTop ?? 0;
             sheet.dataset.measure = "";
-            let found: ReturnType<typeof breakPages>;
+            let found: ReturnType<typeof breakRuns>;
+            const k = view.dom.getBoundingClientRect().width / view.dom.offsetWidth || 1;
             let gaps: [string, Decoration][];
             try {
               // The page may be drawn zoomed: sizes are read back to what they are at 100 %.
-              const k = view.dom.getBoundingClientRect().width / view.dom.offsetWidth || 1;
-              found = breakPages(unitsOf(view, k), pageBox(setup).text);
+              found = findPages(view, setup, k);
               gaps = found.breaks.map((b) => gap(b, setup));
             } finally {
               delete sheet.dataset.measure;
@@ -211,10 +242,26 @@ export const Pages = Extension.create<{ onPages(n: number): void }, { setup: Pag
               shown = key;
               put(DecorationSet.create(view.state.doc, gaps.map((g) => g[1])));
             }
-            const box = pageBox(setup);
             const notes = view.dom.querySelector<HTMLElement>(":scope > .rt-notes");
-            const end = notes ? (notes.offsetTop + notes.offsetHeight + box.bottom + DESK) / (box.h + DESK) : 0;
-            options.onPages(Math.max(found.pages, Math.ceil(end - 0.001)));
+            const turned = [...found.papers];
+            const end = notes ? notes.offsetTop + notes.offsetHeight + pageBox(setup).bottom - 1 : 0;
+            for (let p = papersOf(setup, turned).at(-1)!; p.top + p.h < end && turned.length < 5000; p = papersOf(setup, turned).at(-1)!) turned.push(p.turned);
+            let lines: Laid["lines"] = [];
+            if (setup.lineNumbers) {
+              const y0 = sheet.getBoundingClientRect().top;
+              const mids = linesOf(view).map((l) => ((l.top + l.bottom) / 2 - y0) / k);
+              const papers = papersOf(setup, turned);
+              let page = 0;
+              const on = mids.map((y) => {
+                while (page < papers.length - 1 && y > papers[page].top + papers[page].h) page++;
+                return page;
+              });
+              const n = numberLines(on, setup.lineNumbers);
+              lines = mids.map((y, i) => [Math.round(y), n[i]]);
+            }
+            const said = JSON.stringify([turned, lines]);
+            if (said !== told) options.onPages({ papers: turned, lines });
+            told = said;
             cost = performance.now() - began;
           };
           const later = () => {

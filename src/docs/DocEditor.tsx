@@ -4,7 +4,7 @@ import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, ChevronDown, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
-  FolderOpen, Highlighter, History, ImagePlus, IndentDecrease, IndentIncrease, Info, Italic, Keyboard, LayoutTemplate, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquarePlus, MessageSquareText, Minus,
+  FolderOpen, Highlighter, History, MoveHorizontal, RotateCw, ImagePlus, IndentDecrease, IndentIncrease, Info, Italic, Keyboard, LayoutTemplate, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquarePlus, MessageSquareText, Minus,
   Palette, PenLine, PilcrowLeft, PilcrowRight, Plus, Printer, Quote, Redo2, Scissors, Search, SeparatorHorizontal, Settings2, Smile, Sigma, SquareCode, Star, Strikethrough, Subscript, Superscript, Table, TableOfContents,
   ArrowDown, ArrowUp, Blocks, CalendarClock, CaseSensitive, ClipboardPaste, ClipboardType, Copy, Ellipsis, Eye, FileDiff, LibraryBig, ListCollapse, PencilLine, SquarePen, SquareDashed, Tag, Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, Asterisk, Bookmark as BookmarkIcon, CircleDot, Maximize, Milestone, Minimize, Radical, RefreshCw, Signature, SpellCheck, type LucideIcon,
 } from "lucide-react";
@@ -29,6 +29,9 @@ import { EquationSheet, ObjectBar, objectAt } from "../write/ObjectBar";
 import { cleanStyles, stylesCss, type StyleKey } from "../write/styles";
 import PictureSheet from "../write/PictureSheet";
 import { setSuggesting, settle, Suggesting, suggestionsOf } from "../write/review";
+import type { OutFmt } from "../write/export";
+import { readStops, STOP_KINDS, writeStops, type Stop } from "../write/stops";
+import { letterDir } from "../text/side";
 import { openLink } from "../reader/links";
 import { DOC_OPEN } from "../shell/events";
 import { bookmarksOf, stepAt } from "../write/blocks";
@@ -40,16 +43,19 @@ import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../writ
 import WSheet, { AskSheet, type Ask } from "../write/WSheet";
 import AtMenu from "./AtMenu";
 import { compareDocs } from "./compare";
-import { FIRST_TAB, SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type Tab, type TextFix } from "./docs";
+import { FIRST_TAB, fixText, SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type Tab, type TextFix } from "./docs";
 import { CiteSheet, CompareSheet, DocVersions, TableSheet } from "./DocSheets";
 import { MarginEditor, marginAt, PageSheets, type MarginAt } from "./PageSheets";
 import { Rail, type Draft } from "./Rail";
 import { BUILDING_BLOCKS, buildingBlock } from "./templates";
 import { useD } from "./words";
 import { SideRuler, type ParaEdges, CharSheet, ColorPick, CommandSheet, Comments, CountSheet, Outline, Pop, Ruler, SetupSheet, TablePick, TypingSheet, type DocMenu } from "./DocParts";
-import { DESK, pageBox, Pages, setPages } from "./pages";
+import { bakeHtml, needsBake } from "./bake";
+import { pageBox, Pages, papersOf, setPages, textRoom, type Laid } from "./pages";
+import { setTabRoom, TabStops } from "./tabs";
+import { afterTurned, turnedAt, turnPages } from "./turn";
 import type { DocsStore } from "./store";
-import { evenColumns, moveInTable, moveLine, paintBrush, readStyle, runFix, sortTable, takeBrush, Typing, type Brush } from "./typing";
+import { evenColumns, insertTab, moveInTable, moveLine, paintBrush, readStyle, runFix, sortTable, takeBrush, Typing, type Brush } from "./typing";
 
 const DrawSheet = lazy(() => import("../write/DrawSheet"));
 // The signatures saved in the PDF editor; its styles come with it.
@@ -65,7 +71,7 @@ const WIDE = 1280;
 /** Room for the cards beside the page. */
 const RAIL = 288;
 /** The text with a line to type on at its end. */
-const ended = (doc: Rich): Rich => (doc.content?.at(-1)?.type === "paragraph" ? doc : { ...doc, content: [...(doc.content ?? []), { type: "paragraph" }] });
+const ended = (doc: Rich): Rich => (/^(paragraph|turned)$/.test(doc.content?.at(-1)?.type ?? "") ? doc : { ...doc, content: [...(doc.content ?? []), { type: "paragraph" }] });
 /** `scale`: the page's zoom; FIT: no wider than the window, never over 100%; FILL: as wide as the window. */
 const FIT = 0;
 const FILL = -1;
@@ -132,7 +138,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   });
   const typing = useRef({ swaps: [] as Swap[], quotes: true });
   typing.current = { swaps: [...mine, ...(prefs.auto ? SWAPS : [])], quotes: prefs.quotes };
-  const [pages, setPagesCount] = useState(1);
+  const [laid, setLaid] = useState<Laid>({ papers: [false], lines: [] });
+  const pages = laid.papers.length;
+  const sizer = useRef<HTMLDivElement>(null);
   const [mode, setModeState] = useState<Mode>("edit");
   const reading = mode === "view";
   const [focus, setFocus] = useState(false);
@@ -174,7 +182,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     taskLabel: w.todo,
     label: w.docText,
     editable: !reading && !first.trashed,
-    extra: () => [Pages.configure({ onPages: setPagesCount }), Suggesting, Typing.configure({ get: () => typing.current })],
+    extra: () => [Pages.configure({ onPages: setLaid }), TabStops, Suggesting, Typing.configure({ get: () => typing.current })],
     spell,
     onChange: () => auto.touch(),
     onBadPicture: () => onToast(w.badPicture, undefined, "error"),
@@ -220,6 +228,13 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   useEffect(() => {
     if (editor) setPages(editor, paged ? setup : null);
   }, [editor, paged, setup]);
+  // Tabs reach as far as the text does, in its own letters.
+  useEffect(() => {
+    if (!editor) return;
+    const s = getComputedStyle(editor.view.dom);
+    const own = editor.view.dom.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    setTabRoom(editor, paged ? textRoom(setup) : { base: own, turned: own });
+  }, [editor, paged, setup, room]);
   const setMode = (m: Mode) => {
     setModeState(m);
     if (m === "suggest") onToast(d.suggestOn);
@@ -363,30 +378,37 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const marked = new Set<string>();
   if (railOn && unsolved.length) editor.state.doc.descendants((n) => n.marks.forEach((m) => m.type.name === "comment" && marked.add(m.attrs.id as string)));
   const cards = railOn && (!!draft || edits.length > 0 || unsolved.some((x) => marked.has(x.id)));
-  const fit = room ? Math.floor(Math.max(0.4, (room - 72 - (cards ? RAIL : 0)) / pageBox(setup).w) * 100) / 100 : 1;
+  const fit = room ? Math.floor(Math.max(0.4, (room - 72 - (cards ? RAIL : 0)) / Math.max(...laid.papers.map((p) => pageBox(setup, p).w))) * 100) / 100 : 1;
   const zoom = prefs.scale > 0 ? prefs.scale : prefs.scale === FILL ? Math.min(2, fit) : Math.min(1, fit);
   const name = title.trim() || text.split("\n")[0]?.slice(0, 60) || w.untitled;
   const c = () => editor.chain().focus();
   const said = (p: Promise<unknown>, msg: string) => p.then(() => onToast(msg || null), () => onToast(t.actionFailed, undefined, "error"));
   /** The text to save or print: this tab, or every tab on pages of its own. */
-  const html = () => {
-    if (!tabs.length || !outAll) return editor.getHTML();
+  const html = async (fmt: OutFmt) => {
+    const drawn = fmt === "pdf" || fmt === "png" || fmt === "pages";
+    // Widths of tabs and numbers of lines are known only once the text is laid out.
+    const one = async (doc: Rich) => (sizer.current && needsBake(doc, setup, drawn) ? bakeHtml(doc, setup, sizer.current, drawn) : null);
+    if (!tabs.length || !outAll) return (await one(editor.getJSON())) ?? editor.getHTML();
     const all = whole();
     const out = document.createElement("div");
-    [all.doc, ...all.tabs.map((x) => x.doc)].forEach((doc, i) => {
+    for (const [i, doc] of [all.doc, ...all.tabs.map((x) => x.doc)].entries()) {
+      const baked = await one(doc);
       if (i) {
         const cut = document.createElement("div");
         cut.setAttribute("data-page-break", "");
         cut.style.breakAfter = "page";
         out.append(cut);
       }
-      out.append(DOMSerializer.fromSchema(editor.schema).serializeFragment(PMNode.fromJSON(editor.schema, doc).content));
-    });
+      out.append(baked === null ? DOMSerializer.fromSchema(editor.schema).serializeFragment(PMNode.fromJSON(editor.schema, doc).content) : document.createRange().createContextualFragment(baked));
+    }
     return out.innerHTML;
   };
   const print = () => {
     onToast(t.printPreparing);
-    said(printRich(name, html(), setup), "");
+    said(
+      html("pdf").then((h) => printRich(name, h, setup)),
+      "",
+    );
   };
   const addPicture = async () => {
     const files = await pickBlobs("image/*", { multiple: true });
@@ -472,6 +494,39 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         setChip(pos, { options: options.join("\n"), value: options.includes(old) ? old : options[0] });
       },
     });
+  const turned = turnedAt(editor);
+  /** The paragraph's tab stops, written as the sheet asks for them: "4, 8c" in centimetres. */
+  const CM = 96 / 2.54;
+  const stopsNow = readStops(editor.getAttributes(editor.isActive("heading") ? "heading" : "paragraph").stops);
+  const setStops = (list: Stop[]) => editor.commands.setBlock({ stops: writeStops(list) });
+  const askStops = () =>
+    setAsk({
+      title: d.stopsEdit,
+      label: d.stopsLabel,
+      hint: d.stopsHint,
+      value: stopsNow.map((s) => `${Math.round((s.at / CM) * 100) / 100}${s.kind === "s" ? "" : s.kind}`).join(d.comma),
+      empty: true,
+      ok: w.done,
+      run: (v) =>
+        setStops(
+          fixText(v, "toArabic")
+            .split(/[,،;\s]+/)
+            .map((x) => /^(\d+(?:[.٫]\d+)?)([sced]?)$/i.exec(x))
+            .flatMap((m) => (m ? [{ at: Math.min(2000, parseFloat(m[1].replace("٫", ".")) * CM), kind: (m[2].toLowerCase() || "s") as Stop["kind"] }] : [])),
+        ),
+    });
+  const stopMenu = (i: number | null, at: number, x: number, y: number) =>
+    setCtx({
+      title: i === null ? d.stopAdd : d.stop,
+      x,
+      y,
+      items: [
+        ...STOP_KINDS.map((kind) => ({ ...item(d.stops[kind], undefined, () => setStops(i === null ? [...stopsNow, { at, kind }] : stopsNow.map((s, k) => (k === i ? { ...s, kind } : s)))), ...(i === null ? {} : { checked: stopsNow[i]?.kind === kind }) })),
+        ...(i === null ? [] : [item(d.stopRemove, Trash2, () => setStops(stopsNow.filter((_, k) => k !== i)), 1)]),
+      ],
+    });
+  const turnLabel = turned ? d.turnBack : setup.landscape ? d.turnTall : d.turnWide;
+  const turn = () => (turnPages(editor), editor.view.focus());
   const addBlock = (id: (typeof BUILDING_BLOCKS)[number]) => c().insertContent(buildingBlock(id, lang, t.locale)).run();
   /** The selection, cut or copied as the system does it. */
   const clip = (what: "cut" | "copy") => {
@@ -593,6 +648,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.commentsPanel, MessageSquareText, () => setPanel(panel === "comments" ? null : "comments"), 0, undefined, panel === "comments"),
         ...(phone ? [] : [item(d.sideComments, undefined, () => setPrefs({ notes: !prefs.notes }), 0, undefined, prefs.notes)]),
         item(w.showMarks, undefined, () => setPrefs({ marks: !prefs.marks }), 0, undefined, prefs.marks),
+        item(d.lineNumbers, undefined, () => setSetup({ lineNumbers: setup.lineNumbers ? null : "all" }), 0, undefined, !!setup.lineNumbers),
         item(w.darkPage, undefined, () => setPrefs({ dark: !prefs.dark }), 1, undefined, prefs.dark),
         item(w.focusMode, undefined, () => setFocus(!focus), 1, undefined, focus),
         item(w.fullScreen, Maximize, () => setFull(!full), 1, "F11", full),
@@ -621,6 +677,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.timeline, Milestone, timeline, 2),
         item(w.signature, Signature, () => setSigning(true), 2),
         item(w.pageBreak, SeparatorHorizontal, () => c().insertPageBreak().run(), 3, "Mod↵"),
+        item(turnLabel, RotateCw, turn, 3),
+        ...(turned ? [item(d.turnAfter, ArrowDown, () => afterTurned(editor), 3)] : []),
+        item(d.tabKey, MoveHorizontal, () => insertTab(editor), 3, "Tab"),
         item(w.hr, Minus, () => c().setHorizontalRule().run(), 3),
         item(w.toc, TableOfContents, () => c().insertToc(w.contents).run(), 3),
         item(w.codeBlock, SquareCode, () => c().toggleCodeBlock().run(), 3),
@@ -650,6 +709,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         item(w.dirRtl, PilcrowLeft, () => c().setTextDirection("rtl").run(), 2),
         item(w.dirLtr, PilcrowRight, () => c().setTextDirection("ltr").run(), 2),
         item(w.dirAuto, undefined, () => c().setTextDirection("auto").run(), 2),
+        item(d.stopsEdit, MoveHorizontal, askStops, 2),
         item(w.columns, Columns2, () => setSheet("setup"), 3),
         ...(inTable ? [item(d.tableOptions, Table, () => setSheet("table"), 3)] : []),
         ...(pictureAt(editor) ? [item(d.picOptions, ImagePlus, () => setSheet("picture"), 3)] : []),
@@ -770,6 +830,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
             item(d.tableOptions, Table, () => setSheet("table"), 5),
           ]
         : []),
+      ...(write ? [item(turnLabel, RotateCw, turn, 6)] : []),
       ...(write && spell && !pic ? [item(d.spelling, SpellCheck, () => ((native.current = true), onToast(d.spellingHint)), 6)] : []),
     ];
     if (items.length) setCtx({ items, title: w.tools, x: e.clientX, y: e.clientY });
@@ -1062,35 +1123,43 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       <Comments editor={editor} comments={comments} onSet={setComments} onGo={() => phone && setPanel(null)} />
     ) : null;
   const box = pageBox(setup);
+  const papers = papersOf(setup, laid.papers);
+  const tall = papers[pages - 1].top + papers[pages - 1].h;
+  const wide = textRoom(setup).turned;
+  // Papers wider than the rest reach out on both sides.
+  const spill = Math.max(0, ...papers.map((p) => (p.w - box.w) / 2));
   const sheetStyle: Record<string, string | number> = {
     "--doc-font": `"${setup.font}", "IBM Plex Sans Arabic", sans-serif`,
     "--doc-size": `${setup.sizePt}pt`,
     "--doc-lh": setup.lineHeight,
     ...(setup.color && !prefs.dark ? { "--doc-paper": setup.color } : {}),
-    ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, "--tall": `${pages * (box.h + DESK) - DESK}px`, zoom } : phone ? {} : { zoom }),
+    ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, "--tall": `${tall}px`, "--tw": `${wide}px`, "--spill": `${spill}px`, zoom } : phone ? {} : { zoom }),
   };
   // The paragraph's own edges, for the ruler; and the page the cursor is on.
   const ruled = paged && prefs.ruler && !focus;
   const line = (() => {
     if (!ruled || reading) return null;
     const { $from } = editor.state.selection;
-    const el = $from.depth === 1 && /^(paragraph|heading)$/.test($from.parent.type.name) ? editor.view.nodeDOM($from.before()) : null;
+    const top = $from.depth === 1 || ($from.depth === 2 && $from.node(1).type.name === "turned");
+    const el = top && /^(paragraph|heading)$/.test($from.parent.type.name) ? editor.view.nodeDOM($from.before()) : null;
     if (!(el instanceof HTMLElement)) return null;
     const s = getComputedStyle(el);
     const em = parseFloat(s.fontSize) || 16;
     const a = $from.parent.attrs;
-    return { em, para: { start: (a.indent ?? 0) * 2 * em, end: (a.indentEnd ?? 0) * 2 * em, first: (a.firstLine ?? 0) * em, rtl: s.direction === "rtl" } as ParaEdges };
+    return { em, para: { start: (a.indent ?? 0) * 2 * em, end: (a.indentEnd ?? 0) * 2 * em, first: (a.firstLine ?? 0) * em, rtl: s.direction === "rtl", stops: readStops(a.stops) } as ParaEdges };
   })();
   const pageNow = (() => {
     const paper = ruled && editor.view.dom.closest(".dc-sheet");
     if (!paper) return 1;
     try {
       const y = editor.view.coordsAtPos(editor.state.selection.head).top - paper.getBoundingClientRect().top;
-      return Math.max(1, Math.min(pages, Math.floor(y / ((box.h + DESK) * zoom)) + 1));
+      return Math.max(1, papers.filter((p) => p.top * zoom <= y + 1).length);
     } catch {
       return 1;
     }
   })();
+  /** The page the cursor is on, as a setup: turned when it is. */
+  const here = papers[pageNow - 1].turned ? { ...setup, landscape: !setup.landscape } : setup;
   const setLine = (p: Partial<ParaEdges>) => {
     if (!line) return;
     const to = (v: number, k: number) => Math.round((v / (k * line.em)) * 100) / 100;
@@ -1230,28 +1299,31 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         >
           {ruled && (
             <div className="dc-canvas dc-rulers" data-cards={cards || undefined}>
-              <Ruler setup={setup} zoom={zoom} para={line?.para ?? null} onPara={setLine} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />
+              <Ruler setup={here} zoom={zoom} para={line?.para ?? null} onPara={setLine} onStops={setStops} onStop={stopMenu} onMargins={(l, r) => setSetup({ margins: [setup.margins[0], r, setup.margins[2], l] })} />
             </div>
           )}
           {setup.styles && <style>{stylesCss(setup.styles, ".dc-sheet .rt")}</style>}
           <div className="dc-canvas" data-cards={cards || undefined}>
-            {ruled && <SideRuler setup={setup} zoom={zoom} page={pageNow} onMargins={(top, bottom) => setSetup({ margins: [top, setup.margins[1], bottom, setup.margins[3]] })} />}
+            {ruled && <SideRuler setup={here} zoom={zoom} top={papers[pageNow - 1].top} onMargins={(top, bottom) => setSetup({ margins: [top, setup.margins[1], bottom, setup.margins[3]] })} />}
             <div
               className="dc-sheet"
               style={sheetStyle as React.CSSProperties}
               onDoubleClick={(e) => {
                 if (!paged || reading || meta.trashed) return;
-                const at = marginAt(setup, pages, (e.clientY - e.currentTarget.getBoundingClientRect().top) / zoom);
+                const at = marginAt(setup, laid.papers, (e.clientY - e.currentTarget.getBoundingClientRect().top) / zoom);
                 if (!at) return;
                 e.preventDefault();
                 setMargin(at);
               }}
             >
-              {paged && <PageSheets setup={setup} pages={pages} edit={margin} />}
+              {paged && <PageSheets setup={setup} laid={laid} edit={margin} numbersEnd={letterDir(text.slice(0, 2000)) === "rtl"} />}
               <EditorContent editor={editor} />
-              {paged && margin && margin.page <= pages && <MarginEditor setup={setup} at={margin} onSet={setSetup} onClose={() => (setMargin(null), editor.view.focus())} />}
+              {paged && margin && margin.page <= pages && <MarginEditor setup={setup} papers={laid.papers} at={margin} onSet={setSetup} onClose={() => (setMargin(null), editor.view.focus())} />}
             </div>
             {railOn && <Rail editor={editor} comments={comments} draft={draft} onDraft={setDraft} onSet={setComments} onComment={sayComment} />}
+          </div>
+          <div ref={sizer} className="dc-sheet dc-measure" aria-hidden style={{ ...sheetStyle, zoom: 1 } as React.CSSProperties}>
+            <div className="rt" />
           </div>
         </div>
         {!phone && panel === "comments" && (

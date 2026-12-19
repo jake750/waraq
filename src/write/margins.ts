@@ -57,13 +57,13 @@ export async function stampMargins(pdf: Uint8Array, s: PageSetup): Promise<Uint8
   const lh = 1.45;
   const all = pages.map((p, i) => {
     const box = p.getCropBox();
-    const pad = Math.max(18, Math.min(box.width, box.height) * 0.045);
     return marginTexts(s, i + 1, pages.length).map((m) => {
       const tall = size * lh * m.text.split("\n").length;
-      const room = ((m.top ? s.margins[0] : s.margins[2]) * 72) / 25.4;
+      const [top, right, bottom, left] = s.margins.map((v) => (v * 72) / 25.4);
+      const room = m.top ? top : bottom;
       // Midway between the paper's edge and the text, as the editor shows it.
       const gap = Math.max(6, (room - tall) / 2);
-      return { m, page: i, x: box.x + pad, width: box.width - pad * 2, y: box.y + (m.top ? box.height - gap : gap + tall) };
+      return { m, page: i, x: box.x + left, width: box.width - left - right, y: box.y + (m.top ? box.height - gap : gap + tall) };
     });
   });
   const plain = all.flat().filter((t) => isPlain(t.m));

@@ -20,6 +20,7 @@ import {
   InsertedTextRun,
   InternalHyperlink,
   LevelFormat,
+  LineNumberRestartFormat,
   Math as WordMath,
   MathFraction,
   MathIntegral,
@@ -36,9 +37,11 @@ import {
   PageOrientation,
   Paragraph,
   ShadingType,
+  Tab,
   Table,
   TableCell,
   TableRow,
+  TabStopType,
   TextRun,
   TextWrappingType,
   VerticalAlign,
@@ -53,6 +56,7 @@ import { BLOCK, parse, PAPER_MM, type PageOpts } from "./fromHtml";
 import type { PageSetup } from "../write/export";
 import { fieldOf, type Which } from "../write/margins";
 import { parseMath, type M } from "../write/math";
+import { readStops, type StopKind } from "../write/stops";
 import { cssColor, cssPt, styleOf } from "./css";
 
 const RTL_RE = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
@@ -180,6 +184,8 @@ function fmtOf(e: Element, fmt: Fmt): Fmt {
 type Edit = { id: number; date: string; gone: boolean };
 type Ctx = {
   max: number;
+  /** From our own editor: its spaces and headings are the document's (see `OWN`). */
+  own: boolean;
   edit?: Edit;
   edits: number;
   /** Pictures the words run beside: tied to the next line. */
@@ -231,7 +237,8 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
     const e = n as Element;
     switch (e.tagName) {
       case "BR":
-        out.push(new TextRun({ text: "", break: 1 }));
+        // The one that holds an empty line open in HTML would be a second line here.
+        if (!e.parentElement?.hasAttribute("data-blank")) out.push(new TextRun({ text: "", break: 1 }));
         break;
       case "IMG": {
         const img = dataImage(e, ctx.max);
@@ -266,6 +273,10 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
           out.push(new WordMath({ children: mathParts(parseMath(e.getAttribute("data-math")!)) }));
           break;
         }
+        if (e.hasAttribute("data-tab")) {
+          out.push(new TextRun({ ...fmt, children: [new Tab()] }));
+          break;
+        }
         if (e.hasAttribute("data-edit") && /^(INS|DEL)$/.test(e.tagName)) {
           const was = ctx.edit;
           ctx.edit = { id: ++ctx.edits, date: new Date(Number(e.getAttribute("data-at")) || Date.now()).toISOString(), gone: e.tagName === "DEL" };
@@ -288,6 +299,7 @@ function runs(el: Node, ctx: Ctx, fmt: Fmt = {}): ParagraphChild[] {
 
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
 
+const TAB_STOPS: Record<StopKind, (typeof TabStopType)[keyof typeof TabStopType]> = { s: TabStopType.LEFT, c: TabStopType.CENTER, e: TabStopType.RIGHT, d: TabStopType.DECIMAL };
 /** Twentieths of a point, Word's unit for space. */
 const twips = (pt: number) => Math.round(pt * 20);
 const BOX = { style: BorderStyle.SINGLE, size: 4, color: "999999", space: 4 };
@@ -304,7 +316,7 @@ function para(el: Element, ctx: Ctx, extra: Partial<IParagraphOptions> = {}, fmt
   const [before, after, lh] = [cssPt(s["margin-top"]), cssPt(s["margin-bottom"]), parseFloat(s["line-height"] ?? "")];
   const spacing = {
     ...(before !== null ? { before: twips(before) } : {}),
-    ...(after !== null ? { after: twips(after) } : {}),
+    ...(after !== null ? { after: twips(after) } : ctx.own && el.closest("td,th") ? { after: 0 } : ctx.own && (extra.bullet || extra.numbering) ? { after: 60 } : {}),
     ...(lh > 0 && lh < 10 ? { line: Math.round(lh * 240) } : {}),
   };
   const start = Number(el.getAttribute("data-indent")) || 0;
@@ -314,7 +326,9 @@ function para(el: Element, ctx: Ctx, extra: Partial<IParagraphOptions> = {}, fmt
   const own = role === "subtitle" ? { ...fmt, size: 30, color: "5F6368" } : role === "caption" ? { ...fmt, size: 20, color: "5F6368" } : fmt;
   const children = [...ctx.beside.splice(0), ...runs(el, ctx, fmtOf(el, own))];
   const end = Number(el.getAttribute("data-indent-end")) || 0;
+  const stops = readStops(el.getAttribute("data-stops"));
   return new Paragraph({
+    ...(stops.length ? { tabStops: stops.map((x) => ({ type: TAB_STOPS[x.kind], position: Math.round(x.at * 15) })) } : {}),
     ...(el.hasAttribute("data-keep") ? { keepNext: true } : {}),
     ...(el.hasAttribute("data-new-page") ? { pageBreakBefore: true } : {}),
     bidirectional: rtl,
@@ -331,6 +345,21 @@ function para(el: Element, ctx: Ctx, extra: Partial<IParagraphOptions> = {}, fmt
     children: el.id ? [new Bookmark({ id: el.id, children })] : children,
   });
 }
+
+/** The editor's page as Word styles (the same numbers as PRINT_CSS): Word's own are blue and have no space between paragraphs. */
+const OWN = {
+  ...Object.fromEntries(
+    [
+      [40, 360, 120],
+      [32, 320, 120],
+      [28, 280, 80],
+      [24, 240, 80],
+      [22, 240, 80],
+      [22, 240, 80],
+    ].map(([size, before, after], i) => [`heading${i + 1}`, { run: { size, color: "000000", bold: i > 2, italics: false }, paragraph: { spacing: { before, after }, keepNext: true } }]),
+  ),
+  title: { run: { size: 52, color: "000000" }, paragraph: { spacing: { after: 80 }, keepNext: true } },
+};
 
 /** How each CSS list mark is written by Word. */
 const ORDERED: Record<string, (typeof LevelFormat)[keyof typeof LevelFormat]> = {
@@ -452,7 +481,7 @@ function blocks(root: Element, ctx: Ctx, refs: Set<string>, fmt: Fmt = {}): (Par
     } else out.push(...blocks(el, ctx, refs, fmt));
   });
   flushInline();
-  if (ctx.beside.length && root.tagName === "BODY") out.push(new Paragraph({ children: ctx.beside.splice(0) }));
+  if (ctx.beside.length && (root.tagName === "BODY" || root.hasAttribute("data-run"))) out.push(new Paragraph({ children: ctx.beside.splice(0) }));
   return out;
 }
 
@@ -463,7 +492,7 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
   const width = setup?.landscape ? ph : pw;
   const [top, right, bottom, left] = setup ? (setup.margins ?? [setup.marginMm, setup.marginMm, setup.marginMm, setup.marginMm]) : [25.4, 25.4, 25.4, 25.4];
   const refs = new Set<string>();
-  const ctx: Ctx = { max: setup ? Math.round(((width - left - right) / 25.4) * 96) : 600, lists: 0, edits: 1000, beside: [], comments: new Map() };
+  const ctx: Ctx = { own: !!setup, max: setup ? Math.round(((width - left - right) / 25.4) * 96) : 600, lists: 0, edits: 1000, beside: [], comments: new Map() };
   const root = parse(body);
   const said = (setup?.comments ?? []).filter((c) => {
     const left = [...root.querySelectorAll("span[data-comment]")].filter((s) => s.getAttribute("data-comment") === c.id).length;
@@ -472,7 +501,31 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
   });
   const plain = (text: string) => text.split("\n").map((l) => new Paragraph({ bidirectional: firstStrong(l) === "rtl", children: [new TextRun({ text: l, rightToLeft: RTL_RE.test(l) })] }));
   const notes = [...root.querySelectorAll("section[data-footnotes] > p[data-note]")].map((p) => [p.getAttribute("data-note")!, { children: plain((p.textContent ?? "").replace(/^\d+\s*/, "")) }] as const);
-  const children = blocks(root, ctx, refs);
+  // Pages that lie the other way are a section of their own.
+  const runs: { turned: boolean; children: (Paragraph | Table)[] }[] = [];
+  if (setup && [...root.children].some((c) => c.hasAttribute("data-turned"))) {
+    const upright = ctx.max;
+    const [w2, sides] = [setup.landscape ? pw : ph, left + right];
+    let run: Element | null = null;
+    const add = (el: Element, turned: boolean) => {
+      el.setAttribute("data-run", "");
+      ctx.max = turned ? Math.round(((w2 - sides) / 25.4) * 96) : upright;
+      const children = blocks(el, ctx, refs);
+      if (children.length || !turned) runs.push({ turned, children: children.length ? children : [new Paragraph("")] });
+    };
+    for (const n of [...root.childNodes]) {
+      if (n.nodeType === 1 && (n as Element).hasAttribute("data-turned")) {
+        if (run) add(run, false);
+        run = null;
+        add(n as Element, true);
+      } else if (n.nodeType === 1 || n.textContent?.trim()) (run ??= root.ownerDocument.createElement("div")).append(n);
+    }
+    if (run) add(run, false);
+  }
+  if (!runs.length) {
+    const children = blocks(root, ctx, refs);
+    runs.push({ turned: false, children: children.length ? children : [new Paragraph("")] });
+  }
 
   const rtlLine = (text: string) => firstStrong(text) === "rtl";
   const more: Partial<PageSetup> = setup?.more ?? { header: setup?.header ?? "", footer: setup?.footer ?? "", numbers: setup?.numbers ?? "none", skipFirst: setup?.skipFirst };
@@ -527,26 +580,26 @@ export async function htmlToDocx(title: string, body: string, setup?: DocxSetup)
         };
       }),
     },
-    styles: { default: { document: { run: { font: { ascii: font, hAnsi: font, cs: setup?.font ?? "Traditional Arabic" }, size: Math.round((setup?.sizePt ?? 12) * 2) } } } },
-    sections: [
-      {
+    styles: { default: { ...(setup ? OWN : {}), document: { ...(setup ? { paragraph: { spacing: { after: 160 } } } : {}), run: { font: { ascii: font, hAnsi: font, cs: setup?.font ?? "Traditional Arabic" }, size: Math.round((setup?.sizePt ?? 12) * 2) } } } },
+    // The header and footer of the first section go on through the rest.
+    sections: runs.map(({ turned, children }, i) => ({
         ...(setup
           ? {
               properties: {
-                titlePage: !!more.skipFirst && !!(headers || footers),
+                titlePage: !i && !!more.skipFirst && !!(headers || footers),
+                ...(more.lineNumbers ? { lineNumbers: { countBy: 1, restart: more.lineNumbers === "page" ? LineNumberRestartFormat.NEW_PAGE : LineNumberRestartFormat.CONTINUOUS } } : {}),
                 page: {
-                  size: { width: mm(pw), height: mm(ph), orientation: setup.landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT },
+                  size: { width: mm(pw), height: mm(ph), orientation: setup.landscape !== turned ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT },
                   margin: { top: mm(top), right: mm(right), bottom: mm(bottom), left: mm(left) },
-                  pageNumbers: { formatType: more.numberStyle === "roman" ? NumberFormat.LOWER_ROMAN : more.numberStyle === "hindi" ? NumberFormat.HINDI_NUMBERS : NumberFormat.DECIMAL, ...((more.startAt ?? 1) > 1 ? { start: more.startAt } : {}) },
+                  pageNumbers: { formatType: more.numberStyle === "roman" ? NumberFormat.LOWER_ROMAN : more.numberStyle === "hindi" ? NumberFormat.HINDI_NUMBERS : NumberFormat.DECIMAL, ...(!i && (more.startAt ?? 1) > 1 ? { start: more.startAt } : {}) },
                 },
               },
-              ...(headers ? { headers } : {}),
-              ...(footers ? { footers } : {}),
+              ...(headers && !i ? { headers } : {}),
+              ...(footers && !i ? { footers } : {}),
             }
           : {}),
-        children: children.length ? children : [new Paragraph("")],
-      },
-    ],
+        children,
+    })),
   });
   return new Uint8Array(await Packer.toArrayBuffer(doc));
 }

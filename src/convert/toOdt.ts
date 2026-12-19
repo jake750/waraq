@@ -3,6 +3,9 @@
 import JSZip from "jszip";
 import { escapeHtml as esc } from "./sanitize";
 import { ARABIC_SCRIPT } from "../text/arabic";
+import { PAPER_MM } from "./fromHtml";
+import type { PageSetup } from "../write/export";
+import { readStops } from "../write/stops";
 import { cssColor, cssPt, styleOf } from "./css";
 
 const NS = [
@@ -44,8 +47,8 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
   let tables = 0;
   // Styles of their own for what the fixed ones don't cover, one per different look.
   const made = new Map<string, string>();
-  const styleFor = (family: "text" | "paragraph", parent: string, inner: string) => {
-    const key = `style:family="${family}"${parent ? ` style:parent-style-name="${parent}"` : ""}>${inner}`;
+  const styleFor = (family: "text" | "paragraph", parent: string, inner: string, page = "") => {
+    const key = `style:family="${family}"${page ? ` style:master-page-name="${page}"` : ""}${parent ? ` style:parent-style-name="${parent}"` : ""}>${inner}`;
     let name = made.get(key);
     if (!name) made.set(key, (name = `W${made.size + 1}`));
     return name;
@@ -101,7 +104,7 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
     const kids = () => Array.from(el.childNodes).map(inline).join("");
     switch (el.tagName) {
       case "BR":
-        return "<text:line-break/>";
+        return el.parentElement?.hasAttribute("data-blank") ? "" : "<text:line-break/>";
       case "B":
       case "STRONG":
         return `<text:span text:style-name="Tb">${kids()}</text:span>`;
@@ -120,6 +123,7 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
       case "IMG":
         return picture(el);
       default: {
+        if (el.hasAttribute("data-tab")) return "<text:tab/>";
         const style = look(el);
         return style ? `<text:span text:style-name="${style}">${kids()}</text:span>` : kids();
       }
@@ -153,8 +157,10 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
       top !== null ? `fo:margin-top="${top}pt"` : "",
       bottom !== null ? `fo:margin-bottom="${bottom}pt"` : "",
     ].filter(Boolean);
-    if (props.length || letters.length) {
-      const own = styleFor("paragraph", tag === "h" ? `Heading_20_${level}` : "Standard", `<style:paragraph-properties style:writing-mode="${d === "rtl" ? "rl-tb" : "lr-tb"}" ${props.join(" ")}/>${letters.length ? `<style:text-properties ${letters.join(" ")}/>` : ""}`);
+    const stops = readStops(el?.getAttribute("data-stops"));
+    const tabs = stops.length ? `<style:tab-stops>${stops.map((x) => `<style:tab-stop style:position="${((x.at * 2.54) / 96).toFixed(2)}cm" style:type="${{ s: "left", c: "center", e: "right", d: "char" }[x.kind]}"${x.kind === "d" ? ' style:char="."' : ""}/>`).join("")}</style:tab-stops>` : "";
+    if (props.length || letters.length || tabs) {
+      const own = styleFor("paragraph", tag === "h" ? `Heading_20_${level}` : "Standard", `<style:paragraph-properties style:writing-mode="${d === "rtl" ? "rl-tb" : "lr-tb"}" ${props.join(" ")}>${tabs}</style:paragraph-properties>${letters.length ? `<style:text-properties ${letters.join(" ")}/>` : ""}`);
       return tag === "h" ? `<text:h text:style-name="${own}" text:outline-level="${level}">${content}</text:h>` : `<text:p text:style-name="${own}">${content}</text:p>`;
     }
     return tag === "h"
@@ -180,7 +186,10 @@ export function odfBody(html: string): { xml: string; styles: string; pictures: 
     flush();
     return out;
   };
+  /** A hair-high line that starts pages of this shape. */
+  const turn = (page: string) => `<text:p text:style-name="${styleFor("paragraph", "Standard", '<style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:line-height="0.02cm" text:number-lines="false"/><style:text-properties fo:font-size="1pt" style:font-size-complex="1pt"/>', page)}"/>`;
   const block = (el: Element): string => {
+    if (el.hasAttribute("data-turned")) return turn("Turned") + blocks(el) + (el.nextElementSibling && !el.nextElementSibling.hasAttribute("data-turned") ? turn("Standard") : "");
     const text = el.textContent ?? "";
     const tag = el.tagName;
     if (/^H[1-6]$/.test(tag)) return para(el, Array.from(el.childNodes).map(inline).join("").trim(), text, "h", Math.min(3, Number(tag[1])));
@@ -250,19 +259,27 @@ const AUTO_STYLES =
     .map((l) => `<text:list-level-style-number text:level="${l}" style:num-format="1" style:num-suffix="."><style:list-level-properties text:space-before="${(l - 1) * 0.6 + 0.6}cm" text:min-label-width="0.6cm"/></text:list-level-style-number>`)
     .join("")}</text:list-style>`;
 
-const STYLES = `<?xml version="1.0" encoding="UTF-8"?>
+type OdtSetup = Pick<PageSetup, "size" | "landscape" | "margins" | "lineNumbers">;
+const pageLayout = (name: string, s: OdtSetup | undefined, turned: boolean) => {
+  const [a, b] = s ? PAPER_MM[s.size] : [210, 297];
+  const land = !!s?.landscape !== turned;
+  const [top, right, bottom, left] = s?.margins ?? [20, 25, 20, 25];
+  return `<style:page-layout style:name="${name}"><style:page-layout-properties fo:page-width="${(land ? b : a) / 10}cm" fo:page-height="${(land ? a : b) / 10}cm" style:print-orientation="${land ? "landscape" : "portrait"}" fo:margin-top="${top / 10}cm" fo:margin-bottom="${bottom / 10}cm" fo:margin-left="${left / 10}cm" fo:margin-right="${right / 10}cm"/></style:page-layout>`;
+};
+const stylesXml = (setup?: OdtSetup) => `<?xml version="1.0" encoding="UTF-8"?>
 <office:document-styles ${NS} office:version="1.3"><office:styles>
 <style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.2cm" fo:line-height="140%"/><style:text-properties fo:font-size="12pt" style:font-size-complex="13pt"/></style:default-style>
 <style:style style:name="Standard" style:family="paragraph" style:class="text"/>
 ${SIZES.map((s, i) => `<style:style style:name="Heading_20_${i + 1}" style:display-name="Heading ${i + 1}" style:family="paragraph" style:parent-style-name="Standard" style:class="text" style:default-outline-level="${i + 1}"><style:paragraph-properties fo:margin-top="0.4cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="${s}" fo:font-weight="bold" style:font-size-complex="${s}" style:font-weight-complex="bold"/></style:style>`).join("\n")}
+${setup?.lineNumbers ? `<text:linenumbering-configuration text:number-lines="true" text:offset="0.4cm" style:num-format="1" text:number-position="left" text:increment="1" text:count-empty-lines="true"${setup.lineNumbers === "page" ? ' text:restart-on-page="true"' : ""}/>` : ""}
 </office:styles>
-<office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2.5cm" fo:margin-right="2.5cm"/></style:page-layout></office:automatic-styles>
-<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles>
+<office:automatic-styles>${pageLayout("pm1", setup, false)}${pageLayout("pm2", setup, true)}</office:automatic-styles>
+<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/><style:master-page style:name="Turned" style:page-layout-name="pm2"/></office:master-styles>
 </office:document-styles>
 `;
 
 /** The ODT file of `title` and `body` (sanitized HTML). */
-export async function htmlToOdt(title: string, body: string): Promise<Uint8Array> {
+export async function htmlToOdt(title: string, body: string, setup?: OdtSetup): Promise<Uint8Array> {
   const { xml, styles, pictures } = odfBody(body);
   const zip = new JSZip();
   zip.file("mimetype", "application/vnd.oasis.opendocument.text", { compression: "STORE" });
@@ -270,7 +287,7 @@ export async function htmlToOdt(title: string, body: string): Promise<Uint8Array
     "content.xml",
     `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-content ${NS} office:version="1.3"><office:automatic-styles>${AUTO_STYLES}${styles}</office:automatic-styles><office:body><office:text>${xml || '<text:p text:style-name="Pltr"/>'}</office:text></office:body></office:document-content>\n`,
   );
-  zip.file("styles.xml", STYLES);
+  zip.file("styles.xml", stylesXml(setup));
   zip.file(
     "meta.xml",
     `<?xml version="1.0" encoding="UTF-8"?>\n<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" office:version="1.3"><office:meta><dc:title>${esc(title)}</dc:title></office:meta></office:document-meta>\n`,

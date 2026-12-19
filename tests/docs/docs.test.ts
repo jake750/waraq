@@ -20,9 +20,9 @@ const laid = (...list: [number, number, Partial<Unit>?][]): Unit[] => {
 const lined = (u: Unit): Unit => ({ ...u, line: (limit) => (u.top + 20 > limit ? null : { y: u.top + Math.floor((limit - u.top) / 10) * 10, at: 1000 }) });
 
 test("pages end between blocks, and after a page break", () => {
-  expect(breakPages(laid([60, 0], [30, 5], [40, 5]), 100)).toEqual({ breaks: [{ at: 2, end: 95, limit: 100, line: false, head: 0 }], pages: 2 });
+  expect(breakPages(laid([60, 0], [30, 5], [40, 5]), 100)).toEqual({ breaks: [{ at: 2, end: 95, limit: 100, line: false, head: 0 }], pages: 2, start: 100 });
   expect(breakPages(laid([10, 0], [0, 0], [10, 0, { fresh: true }]), 100).breaks).toMatchObject([{ at: 2, end: 10, limit: 100 }]);
-  expect(breakPages([], 100)).toEqual({ breaks: [], pages: 1 });
+  expect(breakPages([], 100)).toEqual({ breaks: [], pages: 1, start: 0 });
   expect(breakPages(laid([10, 0], [250, 0]), 100).pages).toBe(4);
 });
 test("a paragraph ends between its lines, a heading goes with what follows it", () => {

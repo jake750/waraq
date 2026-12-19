@@ -54,6 +54,7 @@ export function cleanSetup(s: Partial<PageSetup> | undefined): PageSetup {
     color: /^#[0-9a-f]{6}$/i.test(s.color ?? "") ? s.color! : null,
     sizePt: s.sizePt! >= 6 && s.sizePt! <= 40 ? s.sizePt! : d.sizePt,
     lineHeight: s.lineHeight! >= 1 && s.lineHeight! <= 4 ? s.lineHeight! : d.lineHeight,
+    lineNumbers: s.lineNumbers === "all" || s.lineNumbers === "page" ? s.lineNumbers : null,
     ...(s.styles ? { styles: cleanStyles(s.styles) } : {}),
   };
 }
@@ -134,6 +135,8 @@ export type Unit = {
   at: number;
   /** What comes before it was a page break. */
   fresh?: boolean;
+  /** It holds pages that lie the other way round. */
+  turned?: boolean;
   /** A heading: never the last thing on a page. */
   keep?: boolean;
   /** How tall its heading row is, when every page it runs onto repeats it. */
@@ -147,9 +150,9 @@ export type Unit = {
 export type Break = { at: number; end: number; limit: number; line: boolean; /** Room taken by the repeated heading row. */ head: number };
 
 /** Where pages end: between blocks, list items and table rows, and between the lines of a paragraph. */
-export function breakPages(units: Unit[], room: number): { breaks: Break[]; pages: number } {
+export function breakPages(units: Unit[], room: number): { breaks: Break[]; pages: number; /** Where its last page starts. */ start: number } {
   const breaks: Break[] = [];
-  if (!units.length) return { breaks, pages: 1 };
+  if (!units.length) return { breaks, pages: 1, start: 0 };
   let start = units[0].top;
   let pages = 1;
   const begun = (y: number) => y <= start + 0.5;
@@ -195,5 +198,28 @@ export function breakPages(units: Unit[], room: number): { breaks: Break[]; page
     return true;
   };
   place(units, true);
-  return { breaks, pages };
+  return { breaks, pages, start };
+}
+
+/** The same for a document some of whose pages are turned: `papers` says of each page whether it is. */
+export function breakRuns(units: Unit[], room: { base: number; turned: number }): { breaks: Break[]; papers: boolean[] } {
+  const runs: { units: Unit[]; at: number; turned: boolean }[] = [];
+  for (const u of units) {
+    const last = runs[runs.length - 1];
+    if (u.turned) runs.push({ units: u.kids?.() ?? [], at: u.at, turned: true });
+    else if (last && !last.turned) last.units.push(u);
+    else runs.push({ units: [u], at: u.at, turned: false });
+  }
+  const breaks: Break[] = [];
+  const papers: boolean[] = [];
+  let over: { end: number; limit: number } | null = null;
+  for (const r of runs) {
+    const tall = r.turned ? room.turned : room.base;
+    const found = breakPages(r.units, tall);
+    if (over) breaks.push({ at: r.at, ...over, line: false, head: 0 });
+    breaks.push(...found.breaks);
+    for (let i = 0; i < found.pages; i++) papers.push(r.turned);
+    over = { end: r.units.at(-1)?.bottom ?? found.start, limit: found.start + tall };
+  }
+  return { breaks, papers: papers.length ? papers : [false] };
 }

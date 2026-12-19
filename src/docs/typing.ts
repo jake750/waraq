@@ -9,6 +9,12 @@ import { cssPt } from "../convert/css";
 import type { StyleDef } from "../write/styles";
 import { arabicQuote, fixText, swapAt, type Swap, type TextFix } from "./docs";
 
+/** A tab where the cursor is: the words after it start at the next stop. */
+export function insertTab(editor: Editor): boolean {
+  editor.view.dispatch(editor.state.tr.insertText("\t").scrollIntoView());
+  return true;
+}
+
 export type TypingOpts = { swaps: Swap[]; quotes: boolean };
 
 export const Typing = Extension.create<{ get(): TypingOpts }>({
@@ -19,6 +25,9 @@ export const Typing = Extension.create<{ get(): TypingOpts }>({
       Tab: () => {
         if (this.editor.isActive("listItem") || this.editor.isActive("taskItem") || this.editor.isActive("table")) return false;
         if (this.editor.isActive("codeBlock")) return this.editor.commands.insertContent("  ");
+        // At the start of a plain line, or over several, Tab moves the lines in; among words it is a tab.
+        const { $from, $to, empty } = this.editor.state.selection;
+        if ($from.parent.isTextblock && $from.sameParent($to) && !(empty && !$from.parentOffset && !$from.parent.attrs.stops)) return insertTab(this.editor);
         return this.editor.commands.indentBlock(1) || true;
       },
       "Shift-Tab": () => {

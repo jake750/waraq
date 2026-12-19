@@ -56,6 +56,8 @@ export type PageSetup = {
   numberText?: string;
   numbersTop?: boolean;
   startAt?: number;
+  /** A number beside every line of the text: one run through the document, or from 1 on every page. */
+  lineNumbers?: "all" | "page" | null;
   /** The document's own looks for its styles. */
   styles?: Styles;
 };
@@ -92,6 +94,7 @@ export function exportBody(html: string, fmt: OutFmt = "html", styles?: Styles):
   // Word holds suggested edits as its own; any other file gets the text with them taken in.
   if (fmt !== "docx") settledHtml(root);
   for (const i of root.querySelectorAll("img[data-edits],img[data-orig]")) ["data-edits", "data-orig"].forEach((a) => i.removeAttribute(a));
+  if (fmt !== "pdf" && fmt !== "png" && fmt !== "pages") root.querySelectorAll("span[data-ln]").forEach((s) => s.remove());
   root.querySelectorAll("span[data-day],span[data-options],span[data-blank-text]").forEach((s) => s.replaceWith(...s.childNodes));
   // A heading row is repeated at the top of every page its table runs onto.
   for (const row of root.querySelectorAll("table > tbody > tr:first-child"))
@@ -187,7 +190,9 @@ export function exportBody(html: string, fmt: OutFmt = "html", styles?: Styles):
       s.replaceWith(a);
       end.append(p);
     });
-    root.append(end);
+    // Under the last line, on pages that lie as it does.
+    const last = root.lastElementChild;
+    (last?.hasAttribute("data-turned") ? last : root).append(end);
   }
   // Equations. Word gets its own (toDocx.ts reads data-math); text formats get plain characters.
   for (const s of root.querySelectorAll("span[data-math]")) {
@@ -223,7 +228,8 @@ export function exportBody(html: string, fmt: OutFmt = "html", styles?: Styles):
   root.querySelectorAll("colgroup").forEach((c) => c.querySelector("col[style]") ?? c.remove());
   // An empty line the writer left stays one: the writers drop empty paragraphs of converted files.
   root.querySelectorAll("p").forEach((p) => {
-    if (p.textContent || p.querySelector("img,br") || p.closest("td,th,li")) return;
+    const number = p.querySelector("span[data-ln]")?.textContent ?? "";
+    if (p.textContent !== number || p.querySelector("img,br") || p.closest("td,th,li")) return;
     p.setAttribute("data-blank", "");
     p.append(doc.createElement("br"));
   });
@@ -237,7 +243,7 @@ export const ABJAD = `@counter-style waraq-abjad { system: alphabetic; symbols: 
 export const PRINT_CSS = `${ABJAD}
 h1 { font-size: 20pt; font-weight: 400; margin: 18pt 0 6pt; } h2 { font-size: 16pt; font-weight: 400; margin: 16pt 0 6pt; } h3 { font-size: 14pt; font-weight: 400; margin: 14pt 0 4pt; }
 h4 { font-size: 12pt; margin: 12pt 0 4pt; } h5, h6 { font-size: 11pt; margin: 12pt 0 4pt; }
-p { margin: 0 0 8pt; }
+p { margin: 0 0 8pt; } p, h1, h2, h3, h4, h5, h6 { white-space: pre-wrap; }
 p[data-role="title"] { font-size: 26pt; line-height: 1.3; margin-bottom: 4pt; }
 p[data-role="subtitle"] { font-size: 15pt; color: #5f6368; margin-bottom: 14pt; }
 p[data-role="caption"] { font-size: 10pt; color: #5f6368; }
@@ -248,11 +254,16 @@ div[data-step] > p:first-child { font-weight: 700; margin-bottom: 1pt; } div[dat
 ul, ol { margin: 0 0 8pt; padding-inline-start: 2em; } li > p { margin: 0 0 3pt; }
 blockquote { margin: 0 0 8pt; padding-inline-start: 1em; border-inline-start: 3px solid #bbb; }
 pre { background: #f4f4f4; padding: 8pt; border-radius: 4px; } mark { background: #fff2a8; }
-th { background: #f1f3f4; text-align: start; } td > p, th > p { margin: 0; }
+th { background: #f1f3f4; text-align: start; } td, th { padding: 0.35em 0.55em; } td > p, th > p { margin: 0; } table { margin: 0 0 0.6em; } body > :first-child { margin-top: 0; }
 thead { display: table-header-group; } img, tr { break-inside: avoid; } h1, h2, h3, h4, h5, h6, p[data-role="title"] { break-after: avoid; } p { orphans: 2; widows: 2; }
 hr { border: 0; border-top: 1px solid #bbb; margin: 12pt 0; } a { color: #0b57d0; }
-table { table-layout: fixed; }`;
+table { table-layout: fixed; }
+span[data-tab] { white-space: pre; tab-size: 0; }`;
+/** The number of a line, in the margin beside it. Print engines draw nothing in a page's own margins, so the sides' are the body's padding here. */
+const lineCss = ([, right, , left]: PageSetup["margins"]) => `body { position: relative; padding: 0 ${right}mm 0 ${left}mm; } span[data-ln] { position: absolute; right: calc(100% - ${left - 4}mm); color: #5f6368; font: 400 8pt "IBM Plex Sans Arabic", sans-serif; letter-spacing: 0; text-indent: 0; white-space: nowrap; direction: ltr; }
+span[data-ln="right"] { right: auto; left: calc(100% - ${right - 4}mm); }`;
 
+const TABS = /<span\b[^>]*\bdata-tab\b[^>]*>\t<\/span>/g;
 const FN_MARK = /<a\b[^>]*\bdata-fn="(\d+)"[^>]*>.*?<\/a>/g;
 const FN_NOTE = /(<p\b[^>]*\bdata-note="\d+"[^>]*>)<sup>(\d+)<\/sup>/g;
 const utf8 = (s: string) => new TextEncoder().encode(s);
@@ -270,11 +281,21 @@ export type OutDeps = {
 const pageOpts = (s: PageSetup): PageOpts => ({ size: s.size, landscape: s.landscape, marginMm: s.margins[0], margins: s.margins });
 
 async function makePdf(title: string, body: string, s: PageSetup, deps: OutDeps, signal: AbortSignal): Promise<Uint8Array> {
-  const { htmlDocument } = await import("../convert/fromHtml");
+  const { htmlDocument, PAPER_MM } = await import("../convert/fromHtml");
+  const numbered = body.includes("data-ln=");
   const css = `${await deps.fontCss(body, s.font)}\n${PRINT_CSS}
 html { font-family: "${s.font}", "IBM Plex Sans Arabic", sans-serif; font-size: ${s.sizePt}pt; line-height: ${s.lineHeight}; }
-${s.columns > 1 ? `body { column-count: ${s.columns}; column-gap: 10mm; }` : ""}`;
-  let pdf = await deps.printPdf(htmlDocument(title, body, pageOpts(s), css), pageOpts(s), signal);
+${s.columns > 1 ? `body { column-count: ${s.columns}; column-gap: 10mm; }` : ""}${numbered ? lineCss(s.margins) : ""}`;
+  const { cutPieces, joinPieces } = await import("./pieces");
+  const pieces = cutPieces(body);
+  const made: Uint8Array[] = [];
+  for (const p of pieces) {
+    const opts = pageOpts({ ...s, landscape: s.landscape !== p.turned, ...(numbered ? { margins: [s.margins[0], 0, s.margins[2], 0] } : {}) });
+    // Print engines round the paper's size up: lines end where they do on the screen only in the true width.
+    const across = PAPER_MM[s.size][opts.landscape ? 1 : 0] - s.margins[1] - s.margins[3];
+    made.push(await deps.printPdf(htmlDocument(title, p.html, opts, `${css}\nbody { box-sizing: content-box; max-width: ${across}mm; }`), opts, signal));
+  }
+  let pdf = made.length > 1 ? await joinPieces(made, title) : made[0];
   // What sits in the margins is drawn on the finished pages: print engines differ too much there.
   const said = [s.header, s.footer, s.firstHeader, s.firstFooter, s.evenHeader, s.evenFooter].some((x) => x?.trim());
   if (s.color || s.watermark.trim() || said || s.numbers !== "none") {
@@ -307,16 +328,16 @@ export async function makeFile(fmt: Exclude<OutFmt, "pages">, title: string, htm
       return w.htmlToDocx(title, body, { ...o, comments });
     }
     case "odt":
-      return (await import("../convert/toOdt")).htmlToOdt(title, body);
+      return (await import("../convert/toOdt")).htmlToOdt(title, body, setup);
     case "epub":
       return (await import("../convert/toEpub")).htmlToEpub(title, body);
     case "txt":
       // [1] in the line and before its note.
-      return utf8(w.htmlToText(body.replace(FN_MARK, "[$1]").replace(FN_NOTE, "$1[$2]")));
+      return utf8(w.htmlToText(body.replace(TABS, "\ue009").replace(FN_MARK, "[$1]").replace(FN_NOTE, "$1[$2]")).replace(/\ue009/g, "\t"));
     case "md":
       // Markdown's own footnotes; the marks go through as plain letters, which are never escaped.
       return utf8(w.htmlToMarkdown(body.replace(FN_MARK, "WARAQFN$1X").replace(FN_NOTE, "$1WARAQFN$2X:")).replace(/WARAQFN(\d+)X/g, "[^$1]"));
     case "html":
-      return utf8(w.htmlDocument(title, body, pageOpts(setup), PRINT_CSS));
+      return utf8(w.htmlDocument(title, body, pageOpts(setup), body.includes("data-turned") ? `${PRINT_CSS}\n@page turned { size: ${setup.size} ${setup.landscape ? "portrait" : "landscape"}; } div[data-turned] { page: turned; }` : PRINT_CSS));
   }
 }

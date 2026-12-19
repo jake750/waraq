@@ -8,25 +8,30 @@ import { ICON } from "../shell/icons";
 import type { PageSetup } from "../write/export";
 import { fieldOf, marginTexts, whichOf } from "../write/margins";
 import { useW } from "../write/strings";
-import { DESK, pageBox } from "./pages";
+import { pageBox, papersOf, type Laid } from "./pages";
 import { useD } from "./words";
 
 export type MarginAt = { page: number; kind: "header" | "footer" };
 /** Which margin of which page a height on the sheet (at 100 %) is in, if any. */
-export function marginAt(setup: PageSetup, pages: number, y: number): MarginAt | null {
+export function marginAt(setup: PageSetup, papers: boolean[], y: number): MarginAt | null {
   const box = pageBox(setup);
-  const page = Math.floor(y / (box.h + DESK)) + 1;
-  const at = y - (page - 1) * (box.h + DESK);
-  if (page < 1 || page > pages || at > box.h) return null;
-  return at < box.top ? { page, kind: "header" } : at > box.h - box.bottom ? { page, kind: "footer" } : null;
+  const all = papersOf(setup, papers);
+  const page = all.findIndex((p) => y >= p.top && y <= p.top + p.h) + 1;
+  if (!page) return null;
+  const { top, h } = all[page - 1];
+  return y - top < box.top ? { page, kind: "header" } : y - top > h - box.bottom ? { page, kind: "footer" } : null;
 }
 
-export function PageSheets({ setup, pages, edit }: { setup: PageSetup; pages: number; edit: MarginAt | null }) {
+/** `numbersEnd`: the lines are numbered on the right, where this text's lines start. */
+export function PageSheets({ setup, laid, edit, numbersEnd }: { setup: PageSetup; laid: Laid; edit: MarginAt | null; numbersEnd: boolean }) {
   const box = pageBox(setup);
+  const papers = papersOf(setup, laid.papers);
+  const pages = papers.length;
+  let at = 0;
   return (
     <div className="dc-papers" aria-hidden>
-      {Array.from({ length: pages }, (_, i) => (
-        <div key={i} className="dc-paper" style={{ top: i * (box.h + DESK), height: box.h }}>
+      {papers.map((p, i) => (
+        <div key={i} className="dc-paper" style={{ top: p.top, height: p.h, width: p.w, left: (box.w - p.w) / 2 }}>
           {marginTexts(setup, i + 1, pages)
             .filter((m) => !(edit && edit.page === i + 1 && edit.kind === m.kind))
             .map((m) => (
@@ -36,12 +41,22 @@ export function PageSheets({ setup, pages, edit }: { setup: PageSetup; pages: nu
             ))}
         </div>
       ))}
+      {setup.lineNumbers &&
+        laid.lines.map(([y, n], i) => {
+          while (at < pages - 1 && y > papers[at].top + papers[at].h) at++;
+          const over = (papers[at].w - box.w) / 2;
+          return (
+            <span key={i} className="dc-line" style={{ top: y, ...(numbersEnd ? { left: `calc(100% + ${over - box.right}px + 4mm)` } : { right: `calc(100% + ${over - box.left}px + 4mm)` }) }}>
+              {n}
+            </span>
+          );
+        })}
     </div>
   );
 }
 
 /** Writing the header or the footer where it is. */
-export function MarginEditor({ setup, at, onSet, onClose }: { setup: PageSetup; at: MarginAt; onSet(p: Partial<PageSetup>): void; onClose(): void }) {
+export function MarginEditor({ setup, papers, at, onSet, onClose }: { setup: PageSetup; papers: boolean[]; at: MarginAt; onSet(p: Partial<PageSetup>): void; onClose(): void }) {
   const t = useT();
   const w = useW();
   const d = useD();
@@ -57,11 +72,12 @@ export function MarginEditor({ setup, at, onSet, onClose }: { setup: PageSetup; 
   const label = which === "first" ? (top ? d.firstHeader : d.firstFooter) : which === "even" ? (top ? d.evenHeader : d.evenFooter) : top ? w.header : w.footer;
   const align = setup.headAlign ?? "center";
   const tall = top ? box.top : box.bottom;
+  const paper = papersOf(setup, papers)[at.page - 1];
   return (
     <div
       className="dc-marginedit"
       data-top={top || undefined}
-      style={{ top: (at.page - 1) * (box.h + DESK) + (top ? 0 : box.h - box.bottom), height: tall, ["--pl" as string]: `${box.left}px`, ["--pr" as string]: `${box.right}px` }}
+      style={{ top: paper.top + (top ? 0 : paper.h - box.bottom), height: tall, width: paper.w, left: (box.w - paper.w) / 2, right: "auto", ["--pl" as string]: `${box.left}px`, ["--pr" as string]: `${box.right}px` }}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Escape") onClose();
