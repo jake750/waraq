@@ -7,7 +7,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { PageSetup } from "../write/export";
-import { PAPER_MM } from "../convert/fromHtml";
+import { PAPER_MM } from "../convert/paper";
 import { breakRuns, PX_MM, type Break, type Unit } from "./docs";
 import { linesOf, numberLines } from "./lines";
 

@@ -107,7 +107,8 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   list items or table rows, and the papers are drawn behind it (`PageSheets.tsx`); they must match the printed PDF, line by line (the sheet's text CSS
   follows print: wrapping, spaces, letter widths). Pages turned the other way sit in a `turned` node (`turn.ts`): its blocks are broken with their own height (`breakRuns`),
   papers may differ in size (`papersOf`), and the PDF is printed in pieces and joined (`src/write/pieces.ts`). Tabs (`tabs.ts`, stops in `src/write/stops.ts`) and line numbers
-  (`lines.ts`) are measured, so `bake.ts` writes them into the HTML of a file. Header, footer and
+  (`lines.ts`) are measured, so `bake.ts` writes them into the HTML of a file. `setup.pageless` is the long sheet (screen only: files keep the pages). A new paper size goes in `src/convert/paper.ts`,
+  `print.rs` (inches and GTK name), `mobile.rs` and `WaraqPlugin.kt`. Header, footer and
   number texts come from `src/write/margins.ts` for the screen and the PDF alike. Suggested edits are marks (`src/write/review.ts`): every
   file format takes them in, only Word keeps them as tracked changes. Comments and suggestions sit beside the page in `Rail.tsx`. Strings: `useD()` (`words.ts`).
 - **Reminders:** on Android `Reminders.kt` sets exact alarms (again after a restart) and the notification opens the note;

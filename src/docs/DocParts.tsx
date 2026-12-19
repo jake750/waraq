@@ -4,7 +4,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
-import { Check, Search, Trash2 } from "lucide-react";
+import { Check, Files, Search, ScrollText, Trash2 } from "lucide-react";
+import { PAPER_MM, PAPERS } from "../convert/paper";
 import { useT } from "../i18n";
 import type { MoreItem } from "../reader/MoreMenu";
 import { BACK_DIALOG, useBack } from "../shell/back";
@@ -151,11 +152,21 @@ export function CharSheet({ kind, onPick, onClose }: { kind: "symbol" | "emoji" 
 }
 
 export type ParaEdges = { /** Pixels at 100 %, from the text's own edges. */ start: number; end: number; first: number; rtl: boolean; stops: Stop[] };
-type Drag = { key: string; x: number; was: number; now: number };
+type Drag = { key: string; x: number; was: number; now: number; /** From the ruler to the foot of the screen. */ down: number };
+/** The line that follows what is dragged on a ruler, and what it measures now. */
+const Guide = ({ at, long, mm, side }: { at: number; long: number; mm: number; side?: boolean }) => {
+  const d = useD();
+  const text = d.cm(String(Math.round(mm) / 10));
+  return <em className="dc-guide" data-side={side || undefined} style={side ? { top: at, inlineSize: long } : { left: at, blockSize: long }}><bdi>{text}</bdi></em>;
+};
+/** The centimetres on a ruler, counted both ways from the margin: [place in mm, number]. */
+const marksOf = (zero: number, mm: number) =>
+  Array.from({ length: Math.floor(mm / 10) + 1 }, (_, i) => i - Math.floor(zero / 10))
+    .map((n): [number, number] => [zero + n * 10, Math.abs(n)])
+    .filter(([at, n]) => n > 0 && at > 3 && at < mm - 3);
 /** The page's width in centimetres: the side margins, and the edges of the paragraph being written. */
 /** `onStop`: the ruler (`i` null) or one of the paragraph's tab stops was pressed, at this place on the screen. */
 export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }: { setup: PageSetup; zoom: number; onMargins(left: number, right: number): void; para: ParaEdges | null; onPara(p: Partial<ParaEdges>): void; onStops(list: Stop[]): void; onStop(i: number | null, at: number, x: number, y: number): void }) {
-  const w = useW();
   const d = useD();
   const box = pageBox(setup);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -178,7 +189,8 @@ export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }:
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      setDrag({ key, x: e.clientX, was: value, now: value });
+      const desk = e.currentTarget.closest(".dc-desk-scroll");
+      setDrag({ key, x: e.clientX, was: value, now: value, down: desk ? desk.getBoundingClientRect().bottom - e.currentTarget.parentElement!.getBoundingClientRect().bottom : 0 });
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => drag?.key === key && setDrag({ ...drag, now: fix(drag.was + ((e.clientX - drag.x) * grow) / (unit * zoom)) }),
     onPointerUp: () => {
@@ -194,7 +206,7 @@ export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }:
     },
   });
   const side = (other: number) => (v: number) => Math.max(0, Math.min(80, mm - 40 - other, Math.round(v)));
-  const snap = (v: number) => Math.round(v / 5) * 5;
+  const snap = (v: number) => Math.round(v / PX_MM) * PX_MM;
   const p = para && { start: at("start", para.start), end: at("end", para.end), first: at("first", para.start + para.first) };
   // The first line keeps its distance from the rest while the paragraph's edge is dragged.
   const firstAt = p && para ? (drag?.key === "start" ? p.start + para.first : p.first) : 0;
@@ -205,11 +217,20 @@ export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }:
   const toward = para?.rtl ? -1 : 1;
   /** Stops land on half millimetres. */
   const stopAt = (v: number) => Math.round(((Math.round((v / PX_MM) * 2) / 2) * PX_MM) * 10) / 10;
+  const zero = para?.rtl ? mm - right : left;
+  const guide = (() => {
+    if (!drag) return null;
+    const k = drag.key;
+    if (k === "left" || k === "right") return { at: k === "left" ? px(left) : box.w * zoom - px(right), mm: drag.now };
+    const fromFar = k === "end";
+    const v = drag.now * zoom + (fromFar ? farMargin : nearMargin);
+    return { at: fromFar === !para?.rtl ? box.w * zoom - v : v, mm: drag.now / PX_MM };
+  })();
   return (
     <div
       className="dc-ruler"
       dir="ltr"
-      style={{ width: box.w * zoom }}
+      style={{ width: box.w * zoom, "--cm": `${px(10)}px`, "--zero": `${px(zero)}px` } as React.CSSProperties}
       data-drag={drag ? "" : undefined}
       onClick={(e) => {
         if (!para || (e.target as HTMLElement).closest("b")) return;
@@ -219,13 +240,14 @@ export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }:
       }}
     >
       <i style={{ left: px(left), right: px(right) }} />
-      {Array.from({ length: Math.ceil(mm / 10) - 1 }, (_, i) => (
-        <span key={i} style={{ left: px((i + 1) * 10) }}>
-          {i + 1}
+      {marksOf(zero, mm).map(([at, n]) => (
+        <span key={at} style={{ left: px(at) }}>
+          {n}
         </span>
       ))}
-      <b {...handle("left", w.marginLeft, left, 1, PX_MM, side(right), (v) => onMargins(v, right))} style={{ left: px(left) }} />
-      <b {...handle("right", w.marginRight, right, -1, PX_MM, side(left), (v) => onMargins(left, v))} style={{ right: px(right) }} />
+      {guide && <Guide at={guide.at} mm={guide.mm} long={drag!.down} />}
+      <b {...handle("left", d.rulerLeft, left, 1, PX_MM, side(right), (v) => onMargins(v, right))} style={{ left: 0, width: Math.max(16, px(left)) }} />
+      <b {...handle("right", d.rulerRight, right, -1, PX_MM, side(left), (v) => onMargins(left, v))} style={{ right: 0, width: Math.max(16, px(right)) }} />
       {para?.stops.map((s, i) => {
         const key = `stop${i}`;
         const h = handle(key, `${d.stop}: ${d.stops[s.kind]}`, s.at, toward, 1, (v) => Math.max(5, Math.min(inner, stopAt(v))), (v) => onStops(para.stops.map((x, k) => (k === i ? { ...x, at: v } : x))));
@@ -271,7 +293,7 @@ export function Ruler({ setup, zoom, onMargins, para, onPara, onStops, onStop }:
 export function SideRuler({ setup, zoom, top: paperTop, onMargins }: { setup: PageSetup; zoom: number; /** How far down its page is, at 100 %. */ top: number; onMargins(top: number, bottom: number): void }) {
   const d = useD();
   const box = pageBox(setup);
-  const [drag, setDrag] = useState<{ bottom: boolean; y: number; was: number; now: number } | null>(null);
+  const [drag, setDrag] = useState<{ bottom: boolean; y: number; was: number; now: number; across: number } | null>(null);
   const top = drag && !drag.bottom ? drag.now : setup.margins[0];
   const bottom = drag?.bottom ? drag.now : setup.margins[2];
   const px = (v: number) => v * PX_MM * zoom;
@@ -292,7 +314,9 @@ export function SideRuler({ setup, zoom, top: paperTop, onMargins }: { setup: Pa
       onPointerDown: (e: PointerEvent<HTMLElement>) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
-        setDrag({ bottom: isBottom, y: e.clientY, was: value, now: value });
+        const r = e.currentTarget.parentElement!.getBoundingClientRect();
+        const sheet = e.currentTarget.closest(".dc-canvas")?.querySelector(".dc-sheet")?.getBoundingClientRect();
+        setDrag({ bottom: isBottom, y: e.clientY, was: value, now: value, across: sheet ? (sheet.left > r.left ? sheet.right - r.right : r.left - sheet.left) : 0 });
       },
       onPointerMove: (e: PointerEvent<HTMLElement>) => drag && setDrag({ ...drag, now: fix(drag.was + ((e.clientY - drag.y) * (isBottom ? -1 : 1)) / (PX_MM * zoom), isBottom ? top : bottom) }),
       onPointerUp: () => {
@@ -311,18 +335,19 @@ export function SideRuler({ setup, zoom, top: paperTop, onMargins }: { setup: Pa
   return (
     <div className="dc-ruler dc-vruler" style={{ height: box.h * zoom, top: paperTop * zoom }}>
       <i style={{ top: px(top), bottom: px(bottom) }} />
-      {Array.from({ length: Math.ceil(mm / 10) - 1 }, (_, i) => (
-        <span key={i} style={{ top: px((i + 1) * 10) }}>
-          {i + 1}
+      {marksOf(top, mm).map(([at, n]) => (
+        <span key={at} style={{ top: px(at) }}>
+          {n}
         </span>
       ))}
-      <b {...handle(false)} style={{ top: px(top) }} />
-      <b {...handle(true)} style={{ bottom: px(bottom) }} />
+      {drag && <Guide side at={drag.bottom ? box.h * zoom - px(bottom) : px(top)} mm={drag.now} long={drag.across} />}
+      <b {...handle(false)} style={{ top: 0, height: Math.max(12, px(top)) }} />
+      <b {...handle(true)} style={{ bottom: 0, height: Math.max(12, px(bottom)) }} />
     </div>
   );
 }
 
-export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; setup: PageSetup; onSet(p: Partial<PageSetup>): void; onClose(): void }) {
+export function SetupSheet({ show, setup, pageless, onSet, onDefault, onClose }: { show: boolean; setup: PageSetup; pageless: boolean; onSet(p: Partial<PageSetup>): void; onDefault(): void; onClose(): void }) {
   const w = useW();
   const same = (m: number[]) => m.every((v, i) => v === setup.margins[i]);
   const sides = [w.marginTop, w.marginRight, w.marginBottom, w.marginLeft];
@@ -335,13 +360,39 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
   );
   return (
     <WSheet show={show} title={w.pageSetup} onClose={onClose} wide>
-      <div className="dc-setup">
+      <div className="segmented dc-modes" role="group" aria-label={d.pageMode}>
+        {[false, true].map((k) => (
+          <button key={String(k)} type="button" aria-pressed={pageless === k} onClick={() => onSet({ pageless: k })}>
+            {k ? <ScrollText size={ICON.sm} aria-hidden /> : <Files size={ICON.sm} aria-hidden />}
+            {k ? d.pageless : d.pages}
+          </button>
+        ))}
+      </div>
+      {pageless && (
+        <div className="dc-setup">
+          <div className="pref">
+            <span className="field-label">{d.textWidth}</span>
+            <div className="segmented" role="group" aria-label={d.textWidth}>
+              {(["narrow", "medium", "wide", "full"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={(setup.width ?? "medium") === k} onClick={() => onSet({ width: k })}>
+                  {d.widths[k]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="pref">
+            <span className="field-label">{w.pageColor}</span>
+            <ColorPick value={setup.color} none={w.white} onPick={(color) => onSet({ color })} />
+          </div>
+        </div>
+      )}
+      <div className="dc-setup" hidden={pageless}>
         <label className="field">
           <span className="field-label">{w.paperSize}</span>
           <select className="text-input" value={setup.size} onChange={(e) => onSet({ size: e.target.value as PageSetup["size"] })}>
-            {(["A4", "Letter", "A5", "Legal"] as const).map((s) => (
+            {PAPERS.map((s) => (
               <option key={s} value={s}>
-                {w.sizes[s]}
+                {`${w.sizes[s]} \u2066(${PAPER_MM[s].map((v) => Math.round(v) / 10).join(" × ")})\u2069`}
               </option>
             ))}
           </select>
@@ -473,10 +524,13 @@ export function SetupSheet({ show, setup, onSet, onClose }: { show: boolean; set
           <ColorPick value={setup.color} none={w.white} onPick={(color) => onSet({ color })} />
         </div>
       </div>
-      <p className="settings-hint">{w.setupHint}</p>
+      <p className="settings-hint">{pageless ? d.pagelessHint : w.setupHint}</p>
       <div className="w-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => onSet({ ...DEFAULT_SETUP, firstHeader: "", firstFooter: "", oddEven: false, evenHeader: "", evenFooter: "", headAlign: "center", numberStyle: "n", numberText: "{n}", numbersTop: false, startAt: 1, lineNumbers: null })}>
+        <button type="button" className="btn btn-ghost" onClick={() => onSet(pageless ? { width: "medium", color: null } : { ...DEFAULT_SETUP, firstHeader: "", firstFooter: "", oddEven: false, evenHeader: "", evenFooter: "", headAlign: "center", numberStyle: "n", numberText: "{n}", numbersTop: false, startAt: 1, lineNumbers: null })}>
           {w.reset}
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={onDefault}>
+          {d.setDefault}
         </button>
         <button type="button" className="btn btn-primary" onClick={onClose}>
           {w.done}

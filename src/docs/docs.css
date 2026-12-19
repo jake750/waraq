@@ -580,6 +580,35 @@
   color: var(--page-ink-night);
 }
 
+/* Without pages: the paper is the whole desk, and the text keeps to the width chosen for it. */
+.dc-editor[data-pageless] .dc-desk-scroll {
+  background: var(--doc-paper, var(--page-bg));
+}
+.dc-editor[data-pageless][data-dark] .dc-desk-scroll {
+  background: var(--page-bg-night);
+}
+.dc-editor[data-pageless] .dc-sheet {
+  max-inline-size: var(--read);
+  background: none;
+  box-shadow: none;
+}
+.dc-editor[data-pageless] .dc-sheet .rt {
+  min-block-size: calc(100vh - 260px);
+  padding: var(--sp-8) 0 var(--sp-12);
+}
+.dc-modes {
+  margin-block-end: var(--sp-3);
+}
+.dc-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+.dc-setup[hidden] {
+  display: none;
+}
+
 /* Pages: the sheet has the paper's width and margins; gaps between blocks show the desk. */
 .dc-editor[data-paged] .dc-sheet {
   flex: none;
@@ -762,58 +791,107 @@ tr.dc-gap td table {
 .dc-ruler {
   position: relative;
   flex: none;
-  block-size: 20px;
+  block-size: 30px;
   margin: 0 0 var(--sp-2);
   background: var(--surface-2);
   color: var(--text-3);
   font-size: 10px;
+  line-height: 1;
 }
 .dc-ruler > i {
   position: absolute;
   inset-block: 0;
   background: var(--surface);
 }
+/* Numbers above, what can be dragged below: an arrow never covers a number. */
 .dc-ruler > span {
   position: absolute;
-  top: 3px;
+  top: 4px;
   transform: translateX(-50%);
+  pointer-events: none;
 }
+.dc-ruler::after {
+  content: "";
+  position: absolute;
+  inset: 7px 0 auto;
+  block-size: 4px;
+  background: linear-gradient(to right, var(--text-3) 1px, transparent 1px) calc(var(--zero) + var(--cm) / 2) 0 / var(--cm) 100% repeat-x;
+  opacity: 0.6;
+  pointer-events: none;
+}
+/* The whole margin is its handle. */
 .dc-ruler > b {
   position: absolute;
-  bottom: 0;
-  inline-size: 12px;
-  block-size: 12px;
-  margin-inline: -6px;
-  background: var(--accent);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  inset-block: 0;
   touch-action: none;
   cursor: ew-resize;
 }
-/* A margin is dragged by its side of the line; the paragraph's own edges are the arrows on it. */
-.dc-ruler > b:not(.dc-tab) {
-  inline-size: 18px;
-  block-size: 20px;
-  margin: 0 -22px;
-  background: none;
-  clip-path: none;
-}
-.dc-ruler:not(.dc-vruler) > b:not(.dc-tab):is(:hover, :focus-visible) {
+.dc-ruler > b:not(.dc-tab, .dc-stop):is(:hover, :focus-visible) {
   background: var(--accent-soft);
 }
+.dc-ruler > :is(.dc-tab, .dc-stop) {
+  z-index: 1;
+  inline-size: 22px;
+  margin: 0 -11px;
+}
+.dc-ruler > .dc-tab::before {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--accent);
+}
 .dc-ruler > .dc-tab[data-key="first"] {
-  inset-block: 0 auto;
+  inset-block: 13px auto;
   block-size: 7px;
-  clip-path: none;
+}
+.dc-ruler > .dc-tab[data-key="first"]::before {
+  inset-block: 2px 1px;
+  border-radius: 1px;
 }
 .dc-ruler > .dc-tab:not([data-key="first"]) {
-  block-size: 11px;
+  inset-block: 20px 0;
+}
+.dc-ruler > .dc-tab:not([data-key="first"])::before {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.dc-ruler > :is(.dc-tab, .dc-stop):is(:hover, :focus-visible)::before {
+  filter: brightness(1.25);
+}
+/* What is dragged draws a line down the page, with its measure. */
+.dc-guide {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  border-left: 1px dashed var(--accent);
+  font-style: normal;
+  pointer-events: none;
+}
+.dc-guide > bdi {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 3px 7px;
+  border-radius: var(--r-xs);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.dc-guide[data-side] {
+  top: auto;
+  inset-inline-start: 100%;
+  border-left: 0;
+  border-top: 1px dashed var(--accent);
 }
 .dc-ruler.dc-vruler {
   position: absolute;
   inset-inline-start: -22px;
-  inline-size: 16px;
+  inline-size: 18px;
   block-size: auto;
   margin: 0;
+}
+.dc-vruler::after {
+  content: none;
 }
 .dc-vruler > i {
   inset-inline: 0;
@@ -823,12 +901,8 @@ tr.dc-gap td table {
   text-align: center;
   transform: translateY(-50%);
 }
-.dc-vruler > b:not(.dc-tab) {
+.dc-vruler > b {
   inset: auto 0;
-  inline-size: auto;
-  block-size: 8px;
-  margin: -4px 0;
-  background: linear-gradient(to bottom, transparent 3px, var(--stroke-strong) 3px 5px, transparent 5px);
   cursor: ns-resize;
 }
 .dc-side {
@@ -1081,6 +1155,7 @@ tr.dc-gap td table {
 }
 .dc-setup {
   display: grid;
+  align-items: start;
   gap: var(--sp-4);
 }
 @media (min-width: 720px) {
@@ -1311,25 +1386,25 @@ tr.dc-gap td table {
   tab-size: 0;
 }
 .dc-ruler > b.dc-stop {
-  z-index: 1;
-  inset-block: auto 0;
-  inline-size: 13px;
-  block-size: 12px;
-  margin: 0 -7px;
+  inset-block: 14px 0;
+}
+.dc-ruler > b.dc-stop::before {
+  content: "";
+  position: absolute;
+  inset: 3px 5px 0;
   background: linear-gradient(var(--text), var(--text)) 50% 0 / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) 50% 100% / 100% 2px no-repeat;
-  clip-path: none;
 }
-.dc-ruler > b.dc-stop:is([data-kind="s"]:not([data-rtl]), [data-kind="e"][data-rtl]) {
-  clip-path: inset(0 0 0 5.5px);
+.dc-ruler > b.dc-stop:is([data-kind="s"]:not([data-rtl]), [data-kind="e"][data-rtl])::before {
+  clip-path: inset(0 0 0 5px);
 }
-.dc-ruler > b.dc-stop:is([data-kind="e"]:not([data-rtl]), [data-kind="s"][data-rtl]) {
-  clip-path: inset(0 5.5px 0 0);
+.dc-ruler > b.dc-stop:is([data-kind="e"]:not([data-rtl]), [data-kind="s"][data-rtl])::before {
+  clip-path: inset(0 5px 0 0);
 }
 .dc-ruler > b.dc-stop[data-kind="d"]::after {
   content: "";
   position: absolute;
-  inset-block-start: 3px;
-  right: 1px;
+  inset-block-start: 6px;
+  right: 5px;
   inline-size: 3px;
   block-size: 3px;
   border-radius: 50%;

@@ -1,10 +1,11 @@
 // Writers that take sanitized HTML: plain text, Markdown, a printable HTML page, and DOCX.
 import TurndownService from "turndown";
+import { cssPaper, type PaperName } from "./paper";
 import { escapeHtml } from "./sanitize";
 
-export type PageOpts = { size: "A4" | "Letter" | "A5" | "Legal"; landscape: boolean; marginMm: number; /** top, right, bottom, left in mm, when they differ from `marginMm`. */ margins?: [number, number, number, number] };
-/** Paper sizes in mm, upright. */
-export const PAPER_MM: Record<PageOpts["size"], [number, number]> = { A4: [210, 297], Letter: [215.9, 279.4], A5: [148, 210], Legal: [215.9, 355.6] };
+export { cssPaper, PAPER_MM } from "./paper";
+
+export type PageOpts = { size: PaperName; landscape: boolean; marginMm: number; /** top, right, bottom, left in mm, when they differ from `marginMm`. */ margins?: [number, number, number, number] };
 export const DEFAULT_PAGE: PageOpts = { size: "A4", landscape: false, marginMm: 18 };
 
 export const BLOCK = new Set(["P", "DIV", "SECTION", "ARTICLE", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "UL", "OL", "TABLE", "TR", "BLOCKQUOTE", "PRE", "FIGURE", "HEADER", "FOOTER", "DL", "DT", "DD", "HR"]);
@@ -75,7 +76,7 @@ export function htmlToMarkdown(body: string): string {
 const FONTS = `"Traditional Arabic", "Simplified Arabic", "Noto Naskh Arabic", "Amiri", "Segoe UI", Arial, sans-serif`;
 
 export function htmlDocument(title: string, body: string, opts: PageOpts = DEFAULT_PAGE, css = ""): string {
-  const size = `${opts.size} ${opts.landscape ? "landscape" : "portrait"}`;
+  const size = cssPaper(opts.size, opts.landscape);
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'">

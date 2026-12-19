@@ -58,6 +58,9 @@ export type PageSetup = {
   startAt?: number;
   /** A number beside every line of the text: one run through the document, or from 1 on every page. */
   lineNumbers?: "all" | "page" | null;
+  /** Written on one endless sheet as wide as `width` says; a saved file still has the pages above. */
+  pageless?: boolean;
+  width?: "narrow" | "medium" | "wide" | "full";
   /** The document's own looks for its styles. */
   styles?: Styles;
 };
@@ -338,6 +341,6 @@ export async function makeFile(fmt: Exclude<OutFmt, "pages">, title: string, htm
       // Markdown's own footnotes; the marks go through as plain letters, which are never escaped.
       return utf8(w.htmlToMarkdown(body.replace(FN_MARK, "WARAQFN$1X").replace(FN_NOTE, "$1WARAQFN$2X:")).replace(/WARAQFN(\d+)X/g, "[^$1]"));
     case "html":
-      return utf8(w.htmlDocument(title, body, pageOpts(setup), body.includes("data-turned") ? `${PRINT_CSS}\n@page turned { size: ${setup.size} ${setup.landscape ? "portrait" : "landscape"}; } div[data-turned] { page: turned; }` : PRINT_CSS));
+      return utf8(w.htmlDocument(title, body, pageOpts(setup), body.includes("data-turned") ? `${PRINT_CSS}\n@page turned { size: ${w.cssPaper(setup.size, !setup.landscape)}; } div[data-turned] { page: turned; }` : PRINT_CSS));
   }
 }

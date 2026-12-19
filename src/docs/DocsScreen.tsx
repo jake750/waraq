@@ -9,7 +9,7 @@ import { ago, shortDate } from "../shell/time";
 import { haptic } from "../ui/haptic";
 import { usePhone } from "../ui/breakpoints";
 import { EMPTY, type Rich } from "../write/engine";
-import { DEFAULT_SETUP, exportBody } from "../write/export";
+import { exportBody } from "../write/export";
 import "../write/fonts";
 import "../write/write.css";
 import "./docs.css";
@@ -20,7 +20,7 @@ import { useW } from "../write/strings";
 import { AskSheet, type Ask } from "../write/WSheet";
 import { richFromHtml } from "../notes/templates";
 import DocEditor from "./DocEditor";
-import { listDocs, NO_DOC_FILTER, TRASH_DAYS, type DocBody, type DocFilter, type DocMeta, type DocSort } from "./docs";
+import { defaultSetup, listDocs, NO_DOC_FILTER, TRASH_DAYS, type DocBody, type DocFilter, type DocMeta, type DocSort } from "./docs";
 import { previewOf, useDocs, type DocTemplate } from "./store";
 import { DOC_TEMPLATES, docTemplate, type DocTemplateId } from "./templates";
 
@@ -70,7 +70,7 @@ export default function DocsScreen({ onToast, incoming, onTaken }: { onToast: To
 
   const start = async (title: string, body: Partial<DocBody>) => {
     await flush.current?.();
-    setOpen({ meta: store.create(title, filter.folder), body: { doc: EMPTY, setup: DEFAULT_SETUP, comments: [], ...body }, isNew: true, query: "", n: ++seq.current });
+    setOpen({ meta: store.create(title, filter.folder), body: { doc: EMPTY, setup: defaultSetup(), comments: [], ...body }, isNew: true, query: "", n: ++seq.current });
   };
   const openDoc = async (meta: DocMeta, query = "") => {
     await flush.current?.();

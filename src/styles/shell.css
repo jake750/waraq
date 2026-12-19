@@ -369,6 +369,11 @@
   flex-direction: column;
 }
 
+/* It takes the focus for the skip link only: a ring around the whole screen says nothing. */
+.content:focus-visible {
+  outline: none;
+}
+
 .tabbar {
   display: none;
 }

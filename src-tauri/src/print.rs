@@ -19,6 +19,13 @@ pub enum PaperSize {
     Letter,
     A5,
     Legal,
+    A3,
+    B4,
+    B5,
+    Tabloid,
+    Statement,
+    Executive,
+    Folio,
 }
 
 /// Paper size in inches (portrait).
@@ -28,6 +35,13 @@ pub fn paper_inches(size: PaperSize) -> (f64, f64) {
         PaperSize::Letter => (8.5, 11.0),
         PaperSize::A5 => (5.83, 8.27),
         PaperSize::Legal => (8.5, 14.0),
+        PaperSize::A3 => (11.69, 16.54),
+        PaperSize::B4 => (9.84, 13.9),
+        PaperSize::B5 => (6.93, 9.84),
+        PaperSize::Tabloid => (11.0, 17.0),
+        PaperSize::Statement => (5.5, 8.5),
+        PaperSize::Executive => (7.25, 10.5),
+        PaperSize::Folio => (8.5, 13.0),
     }
 }
 
@@ -389,6 +403,13 @@ fn start_print(view: &webkit2gtk::WebView, out: &std::path::Path, opts: PrintOpt
         PaperSize::Letter => "na_letter",
         PaperSize::A5 => "iso_a5",
         PaperSize::Legal => "na_legal",
+        PaperSize::A3 => "iso_a3",
+        PaperSize::B4 => "iso_b4",
+        PaperSize::B5 => "iso_b5",
+        PaperSize::Tabloid => "na_ledger",
+        PaperSize::Statement => "na_invoice",
+        PaperSize::Executive => "na_executive",
+        PaperSize::Folio => "na_foolscap",
     }));
     let orientation = if opts.landscape { gtk::PageOrientation::Landscape } else { gtk::PageOrientation::Portrait };
 
@@ -442,6 +463,11 @@ mod tests {
     fn paper_sizes() {
         assert_eq!(paper_inches(PaperSize::A4), (8.27, 11.69));
         assert_eq!(paper_inches(PaperSize::Letter), (8.5, 11.0));
+        // Every size the page setup offers (PAPER_MM in fromHtml.ts) is known here.
+        for name in ["A4", "A3", "A5", "B4", "B5", "Letter", "Legal", "Tabloid", "Statement", "Executive", "Folio"] {
+            let (w, h) = paper_inches(serde_json::from_value(serde_json::json!(name)).unwrap());
+            assert!(w > 5.0 && h > w);
+        }
     }
 
     #[test]

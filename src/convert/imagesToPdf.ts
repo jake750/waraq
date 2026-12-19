@@ -1,13 +1,12 @@
 // JPG/PNG images → one PDF, one image per page. (WEBP is turned into PNG by the caller with a canvas.)
 import { concatTransformationMatrix, drawObject, PDFDocument, popGraphicsState, pushGraphicsState, type PDFImage, type PDFPage } from "pdf-lib";
 import { jpegOrientation, orientMatrix, swapsSides } from "./exif";
-import type { PageOpts } from "./fromHtml";
+import { PAPER_MM, type PageOpts } from "./fromHtml";
 import { ConvertError } from "./errors";
 
 export type ImageInput = { bytes: Uint8Array; fmt: "png" | "jpg" };
 export type ImagesOpts = PageOpts & { fit: "page" | "image" };
 
-const SIZES = { A4: [595.28, 841.89], Letter: [612, 792], A5: [419.53, 595.28], Legal: [612, 1008] } as const;
 const MM = 72 / 25.4;
 const PX = 0.75; // 96 dpi pixels → points
 
@@ -53,7 +52,7 @@ export async function imagesToPdf(images: ImageInput[], opts: ImagesOpts, onImag
       const page = pdf.addPage([iw + 2 * m, ih + 2 * m]);
       draw(page, embedded, o, m, m, iw, ih);
     } else {
-      const [a, b] = SIZES[opts.size];
+      const [a, b] = PAPER_MM[opts.size].map((v) => v * MM);
       const [pw, ph] = opts.landscape ? [b, a] : [a, b];
       const page = pdf.addPage([pw, ph]);
       const k = Math.min((pw - 2 * m) / iw, (ph - 2 * m) / ih, 1 / PX); // never upscale past 72 dpi of the source

@@ -2,6 +2,8 @@
 
 import { matchWords } from "../text/fold";
 import { countText, plainOf, type Rich } from "../write/engine";
+import { PAPERS } from "../convert/paper";
+import { loadToolOpts, saveToolOpts } from "../prefs";
 import { DEFAULT_SETUP, type PageSetup } from "../write/export";
 import { cleanStyles } from "../write/styles";
 import type { Version } from "../write/versions";
@@ -40,6 +42,19 @@ export function docDigest(doc: Rich): Pick<DocMeta, "text" | "words"> {
   return { text: text.slice(0, SEARCH_MAX), words: countText(text).words };
 }
 
+/** How wide the text of a document without pages gets, in pixels at 100 %. */
+export const READ_PX = { narrow: 620, medium: 820, wide: 1080, full: 0 };
+/** What a new document starts with: the writer's own default, when there is one. */
+export function defaultSetup(): PageSetup {
+  try {
+    return cleanSetup(JSON.parse(loadToolOpts("docSetup", { json: "null" }).json) ?? undefined);
+  } catch {
+    return DEFAULT_SETUP;
+  }
+}
+/** Keeps the paper, the margins and the page mode for new documents; texts in the margins belong to this one. */
+export const keepDefaultSetup = ({ size, landscape, margins, color, pageless, width }: PageSetup) => saveToolOpts("docSetup", { json: JSON.stringify({ size, landscape, margins, color, pageless, width }) });
+
 /** A stored setup, with every missing or odd value replaced by the usual one. */
 export function cleanSetup(s: Partial<PageSetup> | undefined): PageSetup {
   const d = DEFAULT_SETUP;
@@ -48,13 +63,15 @@ export function cleanSetup(s: Partial<PageSetup> | undefined): PageSetup {
   return {
     ...d,
     ...s,
-    size: (["A4", "Letter", "A5", "Legal"] as const).includes(s.size!) ? s.size! : d.size,
+    size: PAPERS.includes(s.size!) ? s.size! : d.size,
     margins: [0, 1, 2, 3].map((i) => mm(s.margins?.[i], i)) as PageSetup["margins"],
     columns: s.columns === 2 || s.columns === 3 ? s.columns : 1,
     color: /^#[0-9a-f]{6}$/i.test(s.color ?? "") ? s.color! : null,
     sizePt: s.sizePt! >= 6 && s.sizePt! <= 40 ? s.sizePt! : d.sizePt,
     lineHeight: s.lineHeight! >= 1 && s.lineHeight! <= 4 ? s.lineHeight! : d.lineHeight,
     lineNumbers: s.lineNumbers === "all" || s.lineNumbers === "page" ? s.lineNumbers : null,
+    ...(s.pageless === undefined ? {} : { pageless: s.pageless === true }),
+    ...(s.width && s.width in READ_PX ? { width: s.width } : { width: undefined }),
     ...(s.styles ? { styles: cleanStyles(s.styles) } : {}),
   };
 }

@@ -3,9 +3,9 @@ import { DOMSerializer, Node as PMNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
 import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, ChevronDown, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
+  Files, AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRight, Bold, Brush as BrushIcon, CalendarDays, ChevronDown, CirclePlay, Code, Columns2, CopyPlus, Download, EllipsisVertical, Eraser, FilePlus2,
   FolderOpen, Highlighter, History, MoveHorizontal, RotateCw, ImagePlus, IndentDecrease, IndentIncrease, Info, Italic, Keyboard, LayoutTemplate, Link2, List, ListChecks, ListOrdered, ListTree, MessageSquarePlus, MessageSquareText, Minus,
-  Palette, PenLine, PilcrowLeft, PilcrowRight, Plus, Printer, Quote, Redo2, Scissors, Search, SeparatorHorizontal, Settings2, Smile, Sigma, SquareCode, Star, Strikethrough, Subscript, Superscript, Table, TableOfContents,
+  Palette, PenLine, PilcrowLeft, PilcrowRight, Plus, Printer, Quote, Redo2, Scissors, Search, SeparatorHorizontal, Settings2, Smile, Sigma, SquareCode, Star, ScrollText, Strikethrough, Subscript, Superscript, Table, TableOfContents,
   ArrowDown, ArrowUp, Blocks, CalendarClock, CaseSensitive, ClipboardPaste, ClipboardType, Copy, Ellipsis, Eye, FileDiff, LibraryBig, ListCollapse, PencilLine, SquarePen, SquareDashed, Tag, Trash2, Type, Underline, Undo2, UnfoldVertical, X, Baseline, Asterisk, Bookmark as BookmarkIcon, CircleDot, Maximize, Milestone, Minimize, Radical, RefreshCw, Signature, SpellCheck, type LucideIcon,
 } from "lucide-react";
 import { useLang, useT } from "../i18n";
@@ -43,7 +43,7 @@ import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../writ
 import WSheet, { AskSheet, type Ask } from "../write/WSheet";
 import AtMenu from "./AtMenu";
 import { compareDocs } from "./compare";
-import { FIRST_TAB, fixText, SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type Tab, type TextFix } from "./docs";
+import { FIRST_TAB, fixText, keepDefaultSetup, READ_PX, SWAPS, type Comment, type DocBody, type DocMeta, type Swap, type Tab, type TextFix } from "./docs";
 import { CiteSheet, CompareSheet, DocVersions, TableSheet } from "./DocSheets";
 import { MarginEditor, marginAt, PageSheets, type MarginAt } from "./PageSheets";
 import { Rail, type Draft } from "./Rail";
@@ -174,7 +174,9 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const [spell, setSpell] = useSpell();
   const desk = useRef<HTMLDivElement>(null);
   const gone = useRef(false);
-  const paged = prefs.paged && !phone && setup.columns === 1;
+  // A document keeps its own mode; one from before there were modes follows what "Show pages" was set to.
+  const pageless = setup.pageless ?? !prefs.paged;
+  const paged = !pageless && !phone && setup.columns === 1;
 
   const editor = useRich({
     doc: body.doc,
@@ -378,7 +380,8 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const marked = new Set<string>();
   if (railOn && unsolved.length) editor.state.doc.descendants((n) => n.marks.forEach((m) => m.type.name === "comment" && marked.add(m.attrs.id as string)));
   const cards = railOn && (!!draft || edits.length > 0 || unsolved.some((x) => marked.has(x.id)));
-  const fit = room ? Math.floor(Math.max(0.4, (room - 72 - (cards ? RAIL : 0)) / Math.max(...laid.papers.map((p) => pageBox(setup, p).w))) * 100) / 100 : 1;
+  const textPx = READ_PX[setup.width ?? "medium"];
+  const fit = pageless ? (prefs.scale === FILL && textPx && room ? Math.floor((Math.max(1, (room - 72 - (cards ? RAIL : 0)) / textPx)) * 100) / 100 : 1) : room ? Math.floor(Math.max(0.4, (room - 72 - (cards ? RAIL : 0)) / Math.max(...laid.papers.map((p) => pageBox(setup, p).w))) * 100) / 100 : 1;
   const zoom = prefs.scale > 0 ? prefs.scale : prefs.scale === FILL ? Math.min(2, fit) : Math.min(1, fit);
   const name = title.trim() || text.split("\n")[0]?.slice(0, 60) || w.untitled;
   const c = () => editor.chain().focus();
@@ -643,12 +646,13 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
       id: "view",
       title: w.mView,
       items: [
-        ...(phone ? [] : [item(w.paged, SeparatorHorizontal, () => setPrefs({ paged: !prefs.paged }), 0, undefined, prefs.paged), item(w.ruler, undefined, () => setPrefs({ ruler: !prefs.ruler }), 0, undefined, prefs.ruler)]),
+        ...(phone ? [] : [{ ...item(d.pages, Files, () => setSetup({ pageless: false }), -1), checked: !pageless }, { ...item(d.pageless, ScrollText, () => setSetup({ pageless: true }), -1), checked: pageless }]),
+        ...(phone ? [] : [item(w.ruler, undefined, () => setPrefs({ ruler: !prefs.ruler }), 0, undefined, prefs.ruler)]),
         item(w.outline, ListTree, () => setPanel(panel === "outline" ? null : "outline"), 0, undefined, panel === "outline"),
         item(w.commentsPanel, MessageSquareText, () => setPanel(panel === "comments" ? null : "comments"), 0, undefined, panel === "comments"),
         ...(phone ? [] : [item(d.sideComments, undefined, () => setPrefs({ notes: !prefs.notes }), 0, undefined, prefs.notes)]),
         item(w.showMarks, undefined, () => setPrefs({ marks: !prefs.marks }), 0, undefined, prefs.marks),
-        item(d.lineNumbers, undefined, () => setSetup({ lineNumbers: setup.lineNumbers ? null : "all" }), 0, undefined, !!setup.lineNumbers),
+        ...(pageless && !phone ? [] : [item(d.lineNumbers, undefined, () => setSetup({ lineNumbers: setup.lineNumbers ? null : "all" }), 0, undefined, !!setup.lineNumbers)]),
         item(w.darkPage, undefined, () => setPrefs({ dark: !prefs.dark }), 1, undefined, prefs.dark),
         item(w.focusMode, undefined, () => setFocus(!focus), 1, undefined, focus),
         item(w.fullScreen, Maximize, () => setFull(!full), 1, "F11", full),
@@ -1134,12 +1138,16 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     "--doc-lh": setup.lineHeight,
     ...(setup.color && !prefs.dark ? { "--doc-paper": setup.color } : {}),
     ...(paged ? { "--pw": `${box.w}px`, "--pt": `${box.top}px`, "--pr": `${box.right}px`, "--pb": `${box.bottom}px`, "--pl": `${box.left}px`, "--tall": `${tall}px`, "--tw": `${wide}px`, "--spill": `${spill}px`, zoom } : phone ? {} : { zoom }),
+    ...(pageless && !phone ? { "--read": textPx ? `${textPx}px` : "none" } : {}),
   };
   // The paragraph's own edges, for the ruler; and the page the cursor is on.
   const ruled = paged && prefs.ruler && !focus;
   const line = (() => {
     if (!ruled || reading) return null;
-    const { $from } = editor.state.selection;
+    // With everything selected, the first paragraph speaks for the rest.
+    const { selection, doc } = editor.state;
+    const $from = selection.$from.depth ? selection.$from : doc.resolve(1);
+    if (!$from.depth) return null;
     const top = $from.depth === 1 || ($from.depth === 2 && $from.node(1).type.name === "turned");
     const el = top && /^(paragraph|heading)$/.test($from.parent.type.name) ? editor.view.nodeDOM($from.before()) : null;
     if (!(el instanceof HTMLElement)) return null;
@@ -1185,7 +1193,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   );
 
   return (
-    <section className="dc-editor" data-dark={prefs.dark || undefined} data-marks={prefs.marks || undefined} data-paged={paged || undefined} data-focus={focus || undefined} aria-label={name}>
+    <section className="dc-editor" data-dark={prefs.dark || undefined} data-marks={prefs.marks || undefined} data-paged={paged || undefined} data-pageless={(pageless && !phone) || undefined} data-focus={focus || undefined} aria-label={name}>
       <header className="dc-head">
         <button type="button" className="icon-btn" onClick={() => void close()} aria-label={w.back} title={w.back}>
           <ArrowRight size={ICON.md} className="nt-back" />
@@ -1285,6 +1293,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
         <div
           className="dc-desk-scroll"
           ref={desk}
+          style={pageless && setup.color && !prefs.dark ? ({ "--doc-paper": setup.color } as React.CSSProperties) : undefined}
           data-brush={brush ? "" : undefined}
           onContextMenu={contextMenu}
           onClick={chipClick}
@@ -1382,7 +1391,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
           </div>
         )}
       </ExportSheet>
-      <SetupSheet show={sheet === "setup"} setup={setup} onSet={setSetup} onClose={() => setSheet(null)} />
+      <SetupSheet show={sheet === "setup"} setup={setup} pageless={pageless} onDefault={() => (keepDefaultSetup({ ...setup, pageless }), onToast(d.defaultSet))} onSet={setSetup} onClose={() => setSheet(null)} />
       <DocVersions
         show={sheet === "versions"}
         load={() => store.body(meta.id).then((b) => b?.versions ?? [])}

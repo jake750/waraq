@@ -500,6 +500,13 @@ class WaraqPlugin(private val activity: Activity) : Plugin(activity) {
       "Letter" -> PrintAttributes.MediaSize.NA_LETTER
       "Legal" -> PrintAttributes.MediaSize.NA_LEGAL
       "A5" -> PrintAttributes.MediaSize.ISO_A5
+      "A3" -> PrintAttributes.MediaSize.ISO_A3
+      "B4" -> PrintAttributes.MediaSize.ISO_B4
+      "B5" -> PrintAttributes.MediaSize.ISO_B5
+      "Tabloid" -> PrintAttributes.MediaSize("waraq_tabloid", "Tabloid", 11000, 17000)
+      "Statement" -> PrintAttributes.MediaSize("waraq_statement", "Statement", 5500, 8500)
+      "Executive" -> PrintAttributes.MediaSize("waraq_executive", "Executive", 7250, 10500)
+      "Folio" -> PrintAttributes.MediaSize("waraq_folio", "Folio", 8500, 13000)
       else -> PrintAttributes.MediaSize.ISO_A4
     }
     val landscape = args.getBoolean("landscape", false)

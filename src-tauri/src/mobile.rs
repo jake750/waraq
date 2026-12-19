@@ -53,6 +53,13 @@ pub async fn html_to_pdf(app: &tauri::AppHandle, html_path: String, out_path: St
         PaperSize::Letter => "Letter",
         PaperSize::A5 => "A5",
         PaperSize::Legal => "Legal",
+        PaperSize::A3 => "A3",
+        PaperSize::B4 => "B4",
+        PaperSize::B5 => "B5",
+        PaperSize::Tabloid => "Tabloid",
+        PaperSize::Statement => "Statement",
+        PaperSize::Executive => "Executive",
+        PaperSize::Folio => "Folio",
     };
     let _: Value = call(
         app,
