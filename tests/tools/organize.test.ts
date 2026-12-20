@@ -24,3 +24,28 @@ test("insert after the last selected page, or at the end", () => {
   expect(idx(insertAfter(items(3), new Set(["k0"]), [blank]))).toEqual([0, "b", 1, 2]);
   expect(idx(insertAfter(items(2), new Set(), [blank]))).toEqual([0, 1, "b"]);
 });
+
+import { duplicateSel, pickPages, rangeKeys, reverseSel } from "../../src/tools/organize";
+
+test("duplicate puts each copy right after its page", () => {
+  let n = 0;
+  const out = duplicateSel(items(3), new Set(["k0", "k2"]), () => `c${n++}`);
+  expect(idx(out)).toEqual([0, 0, 1, 2, 2]);
+  expect(out.map((x) => x.key)).toEqual(["k0", "c0", "k1", "k2", "c1"]);
+});
+
+test("reverse turns the selected pages around in their places, or all of them", () => {
+  expect(idx(reverseSel(items(4), new Set()))).toEqual([3, 2, 1, 0]);
+  expect(idx(reverseSel(items(5), new Set(["k0", "k2", "k4"])))).toEqual([4, 1, 2, 3, 0]);
+});
+
+test("odd, even and listed pages are picked by their place", () => {
+  expect([...pickPages(items(5), "odd")]).toEqual(["k0", "k2", "k4"]);
+  expect([...pickPages(items(5), "even")]).toEqual(["k1", "k3"]);
+  expect([...pickPages(items(3), [2, 9, 0])]).toEqual(["k2", "k0"]);
+});
+
+test("shift-click picks the run between two pages either way", () => {
+  expect(rangeKeys(items(5), "k3", "k1")).toEqual(["k1", "k2", "k3"]);
+  expect(rangeKeys(items(3), "gone", "k1")).toEqual(["k1"]);
+});

@@ -242,6 +242,71 @@
   font-size: var(--fs-xl);
 }
 
+/* Where a file's bytes are: one bar of three parts, then its legend. */
+.size-audit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-width: 480px;
+}
+.size-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+.size-bar > span {
+  flex-basis: 0;
+  min-width: 0;
+}
+.size-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+.size-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1-5);
+}
+.size-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+}
+.size-images {
+  background: var(--accent);
+}
+.size-fonts {
+  background: var(--accent-line);
+}
+.size-other {
+  background: var(--text-3);
+}
+
+/* Merge: each file's pages box, and the options under the list. */
+.merge-pages {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 180px;
+  margin-top: var(--sp-1);
+  padding-block: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+.merge-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+}
+
 @media (max-width: 719px) {
   .tools {
     padding: var(--sp-6) var(--sp-4);

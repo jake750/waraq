@@ -3,6 +3,9 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { PDFDocument } from "pdf-lib";
 import {
   ArrowDown,
+  ArrowDownAZ,
+  ArrowDownUp,
+  Copy,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -72,16 +75,18 @@ import { renderPageImage, renderPagePixels } from "../convert/fromPdf";
 import { cleanPage, cleanedPdf, type CleanPage, type Pixels, type ScanMode } from "./scanClean";
 import { canvasGrayJpeg, grayscalePdf } from "./grayscale";
 import { repairPdf } from "./repair";
-import { move as moveEntry, remove as removeEntry, shift as shiftEntry, writeOutline, type Entry } from "./outlineEdit";
+import { mergeOutlines, move as moveEntry, readOutline, remove as removeEntry, shift as shiftEntry, writeOutline, type Entry } from "./outlineEdit";
 import { asConvertError } from "../convert/errors";
 import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/native";
 import type { Saved } from "../convert/queue";
 import { OPEN_DOC, TOOL_DROP } from "../shell/events";
 import { nearestInDirection } from "../ui/roving";
-import { assemble, groupsPreview, loadPdf, outlineGroups, pageWeights, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
+import { assemble, groupsPreview, loadPdf, outlineGroups, pageWeights, parseRanges, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
-import { deleteSel, insertAfter, moveSel, rotateSel, type Item } from "./organize";
-import { compressPdf, fitWithin, toRgba, type EncodePixels, type Reencode } from "./compress";
+import { deleteSel, duplicateSel, insertAfter, moveSel, pickPages, rangeKeys, reverseSel, rotateSel, type Item } from "./organize";
+import MoreMenu from "../reader/MoreMenu";
+import Presence from "../ui/Presence";
+import { compressPdf, fitWithin, maxDimFor, sizeAudit, toRgba, type EncodePixels, type Reencode, type SizeAudit } from "./compress";
 import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
@@ -98,6 +103,9 @@ import { pushRecent } from "../files/mru";
 import { appKV } from "../files/kv";
 export { pickPdfs };
 import "./tools.css";
+// Merge's file rows (.job-list) are drawn by the converter's sheet: opened straight from Home, the
+// Tools screen had them unstyled (bullets, buttons stacked) until Convert had been visited once.
+import "../convert/convert.css";
 import { ICON } from "../shell/icons";
 import ScreenHeader from "../shell/ScreenHeader";
 import type { ToastKind } from "../shell/toast";
@@ -537,6 +545,9 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
     setSel(new Set());
   };
   const [sel, setSel] = useState<Set<string>>(new Set());
+  // The page a Shift+click runs from (the last one tapped), and the Select menu.
+  const anchor = useRef<string | null>(null);
+  const [selMenu, setSelMenu] = useState(false);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   const dragKey = useRef<string | null>(null);
@@ -580,14 +591,26 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
     );
 
   const first = sources[0];
-  // Tapping toggles a page in the selection (works the same with a mouse and on a phone).
-  const toggle = (key: string) =>
+  // Tapping toggles a page in the selection (works the same with a mouse and on a phone);
+  // Shift+click adds every page from the last one tapped.
+  const toggle = (key: string, shift = false) => {
+    const from = anchor.current;
+    anchor.current = key;
     setSel((cur) => {
       const next = new Set(cur);
-      if (next.has(key)) next.delete(key);
+      if (shift && from) for (const k of rangeKeys(items, from, key)) next.add(k);
+      else if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
+  };
+  const selItems = [
+    { group: 1, label: t.selectAll, run: () => setSel(new Set(items.map((i) => i.key))) },
+    { group: 1, label: t.selectNone, run: () => setSel(new Set()) },
+    { group: 2, label: t.selectOdd, run: () => setSel(pickPages(items, "odd")) },
+    { group: 2, label: t.selectEven, run: () => setSel(pickPages(items, "even")) },
+    { group: 2, label: t.selectInvert, run: () => setSel(new Set(items.filter((i) => !sel.has(i.key)).map((i) => i.key))) },
+  ];
   const blankSize = async (): Promise<[number, number]> => {
     const near = [...items].reverse().find((it) => sel.has(it.key) && "src" in it.spec) ?? items.find((it) => "src" in it.spec);
     if (!near || !("src" in near.spec)) return A4;
@@ -612,9 +635,14 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
           <button className="icon-btn" title={t.edUndo} aria-label={t.edUndo} disabled={!past.length} onClick={undo}>
             <Undo2 size={ICON.md} />
           </button>
-          <button className="icon-btn" title={sel.size === items.length ? t.selectNone : t.selectAll} aria-label={t.selectAll} onClick={() => setSel(sel.size === items.length ? new Set() : new Set(items.map((i) => i.key)))}>
-            <CheckSquare size={ICON.md} />
-          </button>
+          <span className="tone-wrap">
+            <button className="icon-btn" title={t.selectPages} aria-label={t.selectPages} aria-haspopup="menu" aria-expanded={selMenu} onClick={() => setSelMenu((o) => !o)}>
+              <CheckSquare size={ICON.md} />
+            </button>
+            <Presence show={selMenu}>
+              <MoreMenu label={t.selectPages} items={selItems} onClose={() => setSelMenu(false)} />
+            </Presence>
+          </span>
           <button className="icon-btn" title={t.rotateLeft} aria-label={t.rotateLeft} disabled={!sel.size} onClick={() => edit(rotateSel(items, sel, 270))}>
             <RotateCcw size={ICON.md} />
           </button>
@@ -626,6 +654,12 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
           </button>
           <button className="icon-btn" title={t.moveLater} aria-label={t.moveLater} disabled={!sel.size} onClick={() => edit(moveSel(items, sel, 1))}>
             <ArrowRight size={ICON.md} className="flip-rtl" />
+          </button>
+          <button className="icon-btn" title={t.duplicatePages} aria-label={t.duplicatePages} disabled={!sel.size} onClick={() => edit(duplicateSel(items, sel, () => `p${keySeq++}`))}>
+            <Copy size={ICON.md} />
+          </button>
+          <button className="icon-btn" title={sel.size > 1 ? t.reverseSelected : t.reverseAll} aria-label={sel.size > 1 ? t.reverseSelected : t.reverseAll} disabled={sel.size === 1 || items.length < 2} onClick={() => edit(reverseSel(items, sel))}>
+            <ArrowDownUp size={ICON.md} />
           </button>
           <button
             className="icon-btn danger"
@@ -677,7 +711,7 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
                 edit(next);
               }}
             >
-              <button className="page-tile" aria-pressed={sel.has(it.key)} onClick={() => toggle(it.key)}>
+              <button className="page-tile" aria-pressed={sel.has(it.key)} onClick={(e) => toggle(it.key, e.shiftKey)}>
                 {"src" in s ? (
                   <div className="pthumb-turn" style={{ transform: `rotate(${turnOf(it.key, s.rotate)}deg)` }}>
                     <PdfThumb className="pthumb" doc={sources[s.src].doc} index={s.index} width={120} height={120} fitBox />
@@ -711,7 +745,14 @@ function Organize({ fail }: { onToast(m: string): void; fail(e: unknown): void }
 
 function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
   const t = useT();
-  const [list, setList] = useState<{ ref: DocRef; name: string; id: number }[]>([]);
+  const [list, setList] = useState<{ ref: DocRef; name: string; id: number; pages?: string }[]>([]);
+  // A bookmark for each file (with its own contents under it) and a blank page after files with an
+  // odd number of pages (so each starts on a front side when printed on both sides); remembered.
+  const [opts, setOptsState] = useState(() => loadToolOpts("merge", { bookmarks: true, duplex: false }));
+  const setOpts = (o: typeof opts) => {
+    setOptsState(o);
+    saveToolOpts("merge", o);
+  };
   // Each file's page count, read in the background, so the order and the total are clear before merging.
   const [counts, setCounts] = useState<Record<number, number>>({});
   useEffect(() => {
@@ -738,7 +779,13 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
     // Only new files are counted; a count once read stays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list]);
-  const total = list.reduce((sum, f) => sum + (counts[f.id] ?? 0), 0);
+  // Pages each file brings: all, or the ones its "pages" box names (null when that box is wrong).
+  const picked = (f: (typeof list)[number]): number[] | null => {
+    const n = counts[f.id] ?? 0;
+    return f.pages?.trim() ? parseRanges(f.pages, n) : Array.from({ length: n }, (_, i) => i);
+  };
+  const badPages = list.some((f) => counts[f.id] && f.pages?.trim() && !picked(f));
+  const total = list.reduce((sum, f) => sum + (picked(f)?.length ?? 0), 0);
   const rows = useFlip<HTMLUListElement>();
   const nextId = useRef(0);
   const [saved, setSaved] = useState<Saved[]>([]);
@@ -765,6 +812,17 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
                   {repeatsEarlier(list.map((o) => docKey(o.ref)), i) && <> · {t.mergeTwice}</>}
                 </span>
               )}
+              {!!counts[f.id] && counts[f.id] > 1 && (
+                <input
+                  className="text-input merge-pages"
+                  dir="ltr"
+                  placeholder={t.mergePagesAll}
+                  value={f.pages ?? ""}
+                  aria-label={t.mergePagesOf(f.name)}
+                  aria-invalid={!!f.pages?.trim() && !picked(f)}
+                  onChange={(e) => setList(list.map((o) => (o.id === f.id ? { ...o, pages: e.target.value } : o)))}
+                />
+              )}
             </span>
             <span className="job-actions">
               <button className="icon-btn" aria-label={t.moveUp} title={t.moveUp} disabled={i === 0} onClick={() => move(i, -1)}>
@@ -780,6 +838,22 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
           </li>
         ))}
       </ul>
+      {badPages && <p className="field-error">{t.badRanges}</p>}
+      <div className="merge-opts">
+        <label className="check">
+          <input type="checkbox" checked={opts.bookmarks} onChange={(e) => setOpts({ ...opts, bookmarks: e.target.checked })} />
+          <span>{t.mergeBookmarks}</span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={opts.duplex} onChange={(e) => setOpts({ ...opts, duplex: e.target.checked })} />
+          <span>{t.mergeDuplex}</span>
+        </label>
+        {list.length > 2 && (
+          <button className="btn btn-ghost btn-sm" onClick={() => setList([...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })))}>
+            <ArrowDownAZ size={ICON.sm} aria-hidden /> {t.mergeSortName}
+          </button>
+        )}
+      </div>
       <div className="convert-actions">
         <Results saved={saved} />
         <button className="btn btn-ghost" onClick={async () => add(await pickPdfs(true))}>
@@ -787,17 +861,25 @@ function Merge({ fail }: { onToast(m: string): void; fail(e: unknown): void }) {
         </button>
         <button
           className="btn btn-primary"
-          disabled={list.length < 2 || busy}
+          disabled={list.length < 2 || busy || badPages}
           onClick={() =>
             run(async () => {
               const docs: PDFDocument[] = [];
               const pages: PageSpec[] = [];
+              const files: Parameters<typeof mergeOutlines>[0] = [];
               for (const [k, f] of list.entries()) {
                 const d = await loadPdf(await readShownOr(f.ref)); // parsed once: counted, then copied
                 docs.push(d);
-                for (let i = 0; i < d.getPageCount(); i++) pages.push({ src: k, index: i, rotate: 0 });
+                const all = Array.from({ length: d.getPageCount() }, (_, i) => i);
+                const keep = f.pages?.trim() ? (parseRanges(f.pages, all.length) ?? all) : all;
+                files.push({ title: f.name.replace(/\.pdf$/i, ""), start: pages.length + 1, outline: readOutline(d), keep });
+                for (const i of keep) pages.push({ src: k, index: i, rotate: 0 });
+                if (opts.duplex && keep.length % 2 === 1 && k < list.length - 1) {
+                  const { width, height } = d.getPage(keep[keep.length - 1]).getSize();
+                  pages.push({ blank: [width, height] });
+                }
               }
-              const out = await assemble(docs, pages);
+              const out = await assemble(docs, pages, { outline: mergeOutlines(files, opts.bookmarks) });
               setSaved([await saveOutput(out, suffixName(list[0].name, "merged"), folderOf(list[0].ref), "application/pdf")]);
             }, fail)
           }
@@ -911,7 +993,8 @@ function Split({ fail, onToast }: { onToast(m: string, undo?: () => void, kind?:
 
 // ---------- Compress ----------
 
-const PRESETS = { strong: { maxDim: 1200, quality: 0.55 }, balanced: { maxDim: 1800, quality: 0.7 }, light: { maxDim: 2600, quality: 0.82 } };
+// Pictures are sized for the file's own pages at these dpi (screen, e-mail and reading, print).
+const PRESETS = { strong: { dpi: 100, quality: 0.55 }, balanced: { dpi: 150, quality: 0.7 }, light: { dpi: 220, quality: 0.82 } };
 
 const reencodeJpeg: Reencode = async (jpeg, maxDim, quality, size) => {
   // PDF ignores EXIF: keep the pixels as stored, or a tagged photo comes out turned and squashed.
@@ -970,15 +1053,56 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
     setPresetState(p);
     saveToolOpts("compress", { preset: p });
   };
+  const [strip, setStripState] = useState(() => loadToolOpts("compressStrip", { on: true }).on);
+  const setStrip = (on: boolean) => {
+    setStripState(on);
+    saveToolOpts("compressStrip", { on });
+  };
+  // Where the file's bytes are (pictures, fonts, the rest) and its page sizes, read once it is picked.
+  const [info, setInfo] = useState<{ audit: SizeAudit; sizes: { width: number; height: number }[] } | null>(null);
   const [result, setResult] = useState<{ before: number; after: number } | null>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
+  useEffect(() => {
+    if (!file) return;
+    let live = true;
+    readShownOr(file.ref)
+      .then(async (bytes) => {
+        const pdf = await loadPdf(bytes);
+        if (live) setInfo({ audit: sizeAudit(pdf, bytes.length), sizes: pdf.getPages().map((pg) => pg.getSize()) });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [file]);
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  const a = info?.audit;
+  const share = (n: number) => (a && a.total ? Math.round((n / a.total) * 100) : 0);
   return (
     <>
       <p className="tool-file">
         <span className="job-name"><FileName name={file.name} /></span>
+        {a && <> · {mb(a.total)}</>}
       </p>
+      {a && (
+        <div className="size-audit">
+          <div className="size-bar" aria-hidden>
+            {(["images", "fonts", "other"] as const).map((k) => (
+              <span key={k} className={`size-${k}`} style={{ flexGrow: Math.max(share(a[k]), a[k] ? 1 : 0) }} />
+            ))}
+          </div>
+          <ul className="size-legend">
+            {(["images", "fonts", "other"] as const).map((k) => (
+              <li key={k}>
+                <span className={`size-dot size-${k}`} aria-hidden />
+                {t.compressAudit[k]} <bdi>{share(a[k])}%</bdi>
+              </li>
+            ))}
+          </ul>
+          {share(a.images) < 15 && <p className="settings-hint">{t.compressMostlyText}</p>}
+        </div>
+      )}
       <div className="segmented compress-presets">
         {(
           [
@@ -992,6 +1116,11 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
           </button>
         ))}
       </div>
+      <p className="settings-hint">{t.compressDpi(PRESETS[preset].dpi)}</p>
+      <label className="check">
+        <input type="checkbox" checked={strip} onChange={(e) => setStrip(e.target.checked)} />
+        <span>{t.compressStrip}</span>
+      </label>
       {result && (
         <p className="compress-result">
           {mb(result.before)} → <strong>{mb(result.after)}</strong> (<SavedPct pct={Math.round((1 - result.after / result.before) * 100)} />%)
@@ -1005,7 +1134,9 @@ function Compress({ fail, onToast }: { onToast(m: string): void; fail(e: unknown
           onClick={() =>
             run(async () => {
               const bytes = await readShownOr(file.ref);
-              const r = await compressPdf(bytes, PRESETS[preset], { jpeg: reencodeJpeg, pixels: encodePixels });
+              const sizes = info?.sizes ?? (await loadPdf(bytes)).getPages().map((pg) => pg.getSize());
+              const { dpi, quality } = PRESETS[preset];
+              const r = await compressPdf(bytes, { maxDim: maxDimFor(sizes, dpi), quality, strip }, { jpeg: reencodeJpeg, pixels: encodePixels });
               if (!r.smaller) {
                 setResult(null);
                 onToast(t.alreadySmall);

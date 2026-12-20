@@ -3,6 +3,7 @@
 
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, PDFString, degrees, EncryptedPDFError, type PDFObject, type PDFPage } from "pdf-lib";
 import { ConvertError } from "../convert/errors";
+import { writeOutline, type Entry } from "./outlineEdit";
 
 export type PageSpec = { src: number; index: number; rotate: number } | { blank: [number, number] };
 export type SplitMode = { kind: "each" } | { kind: "every"; n: number } | { kind: "ranges"; text: string };
@@ -77,7 +78,7 @@ const LINK_MARK = "waraq-page:";
  * Links to other pages point at their copy in the new file, or are dropped when that page isn't in it
  * (copied as they are, a link would bring its target page along, and through it the whole document).
  */
-export async function assemble(sources: (Uint8Array | PDFDocument)[], pages: PageSpec[]): Promise<Uint8Array> {
+export async function assemble(sources: (Uint8Array | PDFDocument)[], pages: PageSpec[], opts: { outline?: Entry[] } = {}): Promise<Uint8Array> {
   const docs = new Map<number, PDFDocument>();
   const pageAt = new Map<number, Map<PDFRef, number>>();
   const placed = new Map<string, PDFRef>();
@@ -127,6 +128,7 @@ export async function assemble(sources: (Uint8Array | PDFDocument)[], pages: Pag
       else annots.remove(k);
     }
   }
+  if (opts.outline?.length) writeOutline(out, opts.outline);
   return out.save({ useObjectStreams: true });
 }
 

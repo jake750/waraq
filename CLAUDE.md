@@ -115,7 +115,7 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   on desktop `App.tsx` checks while the app is open.
 - **Scan** (`src/scan/`): `paper.ts` finds the page in a photo, flattens and cleans it; the pages become a PDF.
 - **Tools** (`src/tools/`): `assemble()` takes bytes or a loaded `PDFDocument` per source. `compress.ts` gets
-  its `Reencode` injected. Merge, split and organize drop forms and the outline by design.
+  its `Reencode` injected. Merge keeps each file's outline (`readOutline`, `mergeOutlines`, under a bookmark per file); split and organize drop forms and the outline by design.
 - **UI shell:** all raw values live in `src/styles/tokens.css` (colour roles, `--fs-*` rem type scale, `--sp-*`
   4px spacing grid, `--r-*`, `--elev-*`, `--z-*`, `--t-*`/`--ease-*` motion); other CSS uses only those names
   (`npm run lint` runs ESLint + Stylelint, which rejects raw hex/rgba outside tokens). `src/styles/` holds

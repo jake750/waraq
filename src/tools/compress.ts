@@ -7,7 +7,7 @@
 // An image is replaced only if its new stream is smaller; the caller keeps the original
 // file when the whole result isn't smaller (`smaller: false`), so a file never grows.
 
-import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, decodePDFRawStream, type PDFContext, type PDFObject } from "pdf-lib";
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFContext, type PDFDocument, type PDFObject } from "pdf-lib";
 import { loadPdf } from "./pages";
 
 /**
@@ -35,7 +35,8 @@ export type EncodePixels = (
   quality: number,
 ) => Promise<{ bytes: Uint8Array; width: number; height: number } | null>;
 export type Codecs = { jpeg: Reencode; pixels?: EncodePixels };
-export type CompressOpts = { maxDim: number; quality: number };
+/** `strip`: also drop what no reader shows (page thumbnails, editors' private data, XMP on pictures). */
+export type CompressOpts = { maxDim: number; quality: number; strip?: boolean };
 export type CompressResult = { bytes: Uint8Array; before: number; after: number; smaller: boolean };
 
 const name = (d: PDFDict, key: string) => d.get(PDFName.of(key))?.toString();
@@ -216,6 +217,77 @@ export function dedupeStreams(ctx: PDFContext): number {
   return alias.size;
 }
 
+/**
+ * The longest side, in pixels, a picture needs to print at `dpi` on the largest page of the file
+ * (a picture never needs more than the page it fills). Slides get less, posters more; kept in
+ * 600–5000 so an odd page box can't ask for nothing or for everything.
+ */
+export function maxDimFor(pageSizes: { width: number; height: number }[], dpi: number): number {
+  const longest = Math.max(0, ...pageSizes.map((s) => Math.max(Math.abs(s.width), Math.abs(s.height))));
+  if (!longest) return Math.round(11.69 * dpi); // A4 when the file says nothing usable
+  return Math.min(5000, Math.max(600, Math.round((longest / 72) * dpi)));
+}
+
+/** Drops what no reader shows: page thumbnails, editors' private data, XMP packets on pages and pictures. */
+export function stripExtras(pdf: PDFDocument): void {
+  const drop = (d: PDFDict, ...keys: string[]) => keys.forEach((k) => d.delete(PDFName.of(k)));
+  drop(pdf.catalog, "PieceInfo", "SpiderInfo");
+  for (const page of pdf.getPages()) drop(page.node, "Thumb", "PieceInfo", "Metadata");
+  for (const [, obj] of pdf.context.enumerateIndirectObjects())
+    if (obj instanceof PDFRawStream && name(obj.dict, "Subtype") === "/Image") drop(obj.dict, "Metadata", "PieceInfo");
+}
+
+/** Removes objects nothing in the document points to (left behind by edits or by `stripExtras`). Returns how many. */
+export function dropUnreachable(ctx: PDFContext): number {
+  const seen = new Set<string>();
+  const stack: PDFObject[] = [];
+  const t = ctx.trailerInfo;
+  for (const r of [t.Root, t.Info, t.Encrypt]) if (r) stack.push(r);
+  while (stack.length) {
+    const o = stack.pop()!;
+    if (o instanceof PDFRef) {
+      const k = o.toString();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const v = ctx.lookup(o);
+      if (v) stack.push(v);
+    } else if (o instanceof PDFStream) stack.push(o.dict);
+    else if (o instanceof PDFDict) for (const [, v] of o.entries()) stack.push(v);
+    else if (o instanceof PDFArray) for (const v of o.asArray()) stack.push(v);
+  }
+  let n = 0;
+  for (const [ref] of [...ctx.enumerateIndirectObjects()])
+    if (!seen.has(ref.toString())) {
+      ctx.delete(ref);
+      n++;
+    }
+  return n;
+}
+
+export type SizeAudit = { images: number; fonts: number; other: number; total: number };
+
+/** Where a file's bytes are: pictures, embedded fonts, and everything else (text, drawings, structure). */
+export function sizeAudit(pdf: PDFDocument, total: number): SizeAudit {
+  const fontFiles = new Set<string>();
+  let images = 0;
+  let fonts = 0;
+  const streams: [PDFRef, PDFRawStream][] = [];
+  for (const [ref, obj] of pdf.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream) streams.push([ref, obj]);
+    else if (obj instanceof PDFDict && name(obj, "Type") === "/FontDescriptor")
+      for (const k of ["FontFile", "FontFile2", "FontFile3"]) {
+        const r = obj.get(PDFName.of(k));
+        if (r instanceof PDFRef) fontFiles.add(r.toString());
+      }
+  }
+  for (const [ref, s] of streams) {
+    if (name(s.dict, "Subtype") === "/Image") images += s.contents.length;
+    else if (fontFiles.has(ref.toString())) fonts += s.contents.length;
+  }
+  const sum = Math.max(total, images + fonts);
+  return { images, fonts, other: Math.max(0, sum - images - fonts), total: sum };
+}
+
 export async function compressPdf(input: Uint8Array, opts: CompressOpts, codecs: Codecs, onImage?: (n: number) => void): Promise<CompressResult> {
   const pdf = await loadPdf(input);
   const ctx = pdf.context;
@@ -257,6 +329,8 @@ export async function compressPdf(input: Uint8Array, opts: CompressOpts, codecs:
     }
   }
   dedupeStreams(ctx);
+  if (opts.strip) stripExtras(pdf);
+  dropUnreachable(ctx);
   const bytes = await pdf.save({ useObjectStreams: true });
   return { bytes, before: input.length, after: bytes.length, smaller: bytes.length < input.length };
 }

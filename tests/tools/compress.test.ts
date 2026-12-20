@@ -128,3 +128,34 @@ test("the re-encoder is told the picture's size from the PDF", async () => {
   const img = await PDFDocument.create().then((d) => d.embedJpg(fx("office/sample.jpg")));
   expect(sizes).toEqual([{ width: img.width, height: img.height }]);
 });
+
+import { dropUnreachable, maxDimFor, sizeAudit, stripExtras } from "../../src/tools/compress";
+
+test("pictures are sized for the largest page at the chosen dpi", () => {
+  expect(maxDimFor([{ width: 595, height: 842 }], 150)).toBe(1754);
+  expect(maxDimFor([{ width: 720, height: 405 }, { width: 100, height: 100 }], 100)).toBe(1000);
+  expect(maxDimFor([{ width: 10, height: 10 }], 150)).toBe(600);
+  expect(maxDimFor([], 100)).toBe(1169);
+});
+
+test("objects nothing points to are removed, and page thumbnails with --strip", async () => {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([100, 100]);
+  const orphan = pdf.context.register(pdf.context.stream("left behind"));
+  const thumb = pdf.context.register(pdf.context.stream("thumbnail"));
+  page.node.set(PDFName.of("Thumb"), thumb);
+  expect(dropUnreachable(pdf.context)).toBeGreaterThanOrEqual(1);
+  expect(pdf.context.lookup(orphan)).toBeUndefined();
+  expect(pdf.context.lookup(thumb)).toBeDefined();
+  stripExtras(pdf);
+  dropUnreachable(pdf.context);
+  expect(pdf.context.lookup(thumb)).toBeUndefined();
+  expect((await PDFDocument.load(await pdf.save())).getPageCount()).toBe(1);
+});
+
+test("the size audit finds the pictures", async () => {
+  const bytes = await withJpeg(1);
+  const a = sizeAudit(await PDFDocument.load(bytes), bytes.length);
+  expect(a.images).toBeGreaterThan(bytes.length / 2);
+  expect(a.images + a.fonts + a.other).toBe(a.total);
+});
