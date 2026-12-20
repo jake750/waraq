@@ -3,7 +3,20 @@
 // descriptions); the rest needs the file's author (tags, picture descriptions, scanned pages → OCR).
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, PDFString, PDFHexString, type PDFObject } from "pdf-lib";
 
-export type A11yCheck = "title" | "showTitle" | "lang" | "tags" | "figureAlt" | "text" | "fieldTips" | "fonts";
+export type A11yCheck = "title" | "showTitle" | "lang" | "tags" | "figureAlt" | "text" | "bookmarks" | "tabOrder" | "fieldTips" | "fonts" | "access";
+
+/** From this many pages on, a file needs bookmarks to be found one's way in (as Acrobat's check asks). */
+export const BOOKMARKS_FROM = 21;
+
+/** Pages with annotations (links, fields, comments) whose Tab key order isn't the document's structure. */
+function pagesWithoutTabOrder(doc: PDFDocument): number[] {
+  const out: number[] = [];
+  doc.getPages().forEach((p, i) => {
+    const annots = p.node.lookup(PDFName.of("Annots"));
+    if (annots instanceof PDFArray && annots.size() > 0 && p.node.lookup(PDFName.of("Tabs"))?.toString() !== "/S") out.push(i);
+  });
+  return out;
+}
 export type A11yResult = { id: A11yCheck; ok: boolean; count?: number; fixable: boolean };
 
 /** What the caller read through pdf.js: pages with no text (scans) out of those looked at. */
@@ -59,6 +72,13 @@ export async function checkAccessibility(bytes: Uint8Array, text: TextFacts): Pr
   const fields = doc.getForm().getFields();
   const untipped = fields.filter((f) => !str(f.acroField.dict.lookup(PDFName.of("TU"))).trim()).length;
   const fonts = fontsNotEmbedded(doc);
+  const pages = doc.getPageCount();
+  const outline = cat.lookupMaybe(PDFName.of("Outlines"), PDFDict);
+  const tabs = pagesWithoutTabOrder(doc);
+  // An encrypted file must still let assistive technology read it (permission bit 10).
+  const enc = doc.context.trailerInfo.Encrypt;
+  const encDict = enc ? doc.context.lookup(enc) : undefined;
+  const p = encDict instanceof PDFDict ? Number(encDict.get(PDFName.of("P"))?.toString() ?? -1) : -1;
   return [
     { id: "title", ok: !!doc.getTitle()?.trim(), fixable: true },
     { id: "showTitle", ok: prefs?.get(PDFName.of("DisplayDocTitle"))?.toString() === "true", fixable: true },
@@ -66,8 +86,11 @@ export async function checkAccessibility(bytes: Uint8Array, text: TextFacts): Pr
     { id: "tags", ok: tagged, fixable: false },
     { id: "figureAlt", ok: figs.missing === 0, count: figs.missing, fixable: false },
     { id: "text", ok: text.textless === 0, count: text.textless, fixable: false },
+    { id: "bookmarks", ok: pages < BOOKMARKS_FROM || !!outline?.has(PDFName.of("First")), count: pages, fixable: false },
+    { id: "tabOrder", ok: tabs.length === 0, count: tabs.length, fixable: tabs.length > 0 },
     { id: "fieldTips", ok: untipped === 0, count: untipped, fixable: untipped > 0 },
     { id: "fonts", ok: fonts === 0, count: fonts, fixable: false },
+    { id: "access", ok: !(encDict instanceof PDFDict) || (p & 512) !== 0, fixable: false },
   ];
 }
 
@@ -81,7 +104,7 @@ export function fieldWords(name: string): string {
     .trim();
 }
 
-/** A copy with what can be fixed fixed: the title (shown in the window), the language, field descriptions. */
+/** A copy with what can be fixed fixed: the title (shown in the window), the language, field descriptions, Tab order. */
 export async function fixAccessibility(bytes: Uint8Array, o: { title: string; lang: string }): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   doc.setTitle(doc.getTitle()?.trim() || o.title, { showInWindowTitleBar: true });
@@ -91,5 +114,7 @@ export async function fixAccessibility(bytes: Uint8Array, o: { title: string; la
     const words = fieldWords(f.getName());
     if (!str(d.lookup(PDFName.of("TU"))).trim() && words) d.set(PDFName.of("TU"), PDFHexString.fromText(words));
   }
+  // Tab follows the document's structure (reading order) on pages with links, fields or comments.
+  for (const i of pagesWithoutTabOrder(doc)) doc.getPage(i).node.set(PDFName.of("Tabs"), PDFName.of("S"));
   return doc.save({ useObjectStreams: false });
 }

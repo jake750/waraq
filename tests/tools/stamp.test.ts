@@ -68,7 +68,7 @@ test("sanitizing removes scripts, attached files and automatic actions, and keep
   const js = ctx.register(ctx.obj({ Type: "Annot", Subtype: "Link", Rect: [0, 20, 10, 30], A: { S: "JavaScript", JS: PDFString.of("x()") } }));
   page.node.set(PDFName.of("Annots"), ctx.obj([web, js]));
   const { bytes, removed } = await sanitizePdf(await pdf.save());
-  expect(removed).toEqual({ scripts: 1, files: 1, actions: 1 });
+  expect(removed).toMatchObject({ scripts: 1, files: 1, actions: 1, comments: 0, links: 0 });
   const back = await PDFDocument.load(bytes);
   expect(back.catalog.has(PDFName.of("OpenAction"))).toBe(false);
   const names = back.catalog.lookup(PDFName.of("Names"));

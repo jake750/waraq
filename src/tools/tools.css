@@ -341,6 +341,14 @@
   margin-block-end: var(--sp-3);
   inline-size: fit-content;
 }
+.protect-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.protect-sub {
+  margin-inline-start: var(--sp-6);
+}
 
 /* Watermark: a small sheet showing the text in its colour, strength and angle. */
 .wm-preview {

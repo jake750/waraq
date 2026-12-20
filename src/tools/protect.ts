@@ -20,7 +20,25 @@ export async function isProtected(bytes: Uint8Array): Promise<boolean> {
 }
 
 /** What a file that opens freely still lets its readers do (the password lifts the limits). */
-export type Allow = { print: boolean; copy: boolean; edit: boolean };
+/** `lowPrint`: printing only at low resolution (150 dpi), so a clean copy can't be printed from it. */
+export type Allow = { print: boolean; copy: boolean; edit: boolean; lowPrint?: boolean };
+
+/** Letters that can't be mistaken for each other (no 0/O, 1/l/I, 5/S). */
+const PW_LETTERS = "abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY2346789";
+
+/**
+ * A strong password to suggest: four groups of five letters and digits, from the system's secure
+ * random source, easy to read out and type ("k7Qmx-3Rtpa-…"). `random` fills an array (tests).
+ */
+export function suggestPassword(random: (a: Uint32Array<ArrayBuffer>) => Uint32Array = (a) => crypto.getRandomValues(a)): string {
+  const n = PW_LETTERS.length;
+  const limit = Math.floor(0x100000000 / n) * n; // no bias toward the first letters
+  const out: string[] = [];
+  while (out.length < 20) {
+    for (const v of random(new Uint32Array(24))) if (v < limit && out.length < 20) out.push(PW_LETTERS[v % n]);
+  }
+  return [0, 5, 10, 15].map((i) => out.slice(i, i + 5).join("")).join("-");
+}
 
 /**
  * A copy of `bytes` that opens only with `password` (AES-256); or, with `allow`, one that opens
@@ -42,7 +60,7 @@ export async function protectPdf(bytes: Uint8Array, password: string, allow?: Al
           userPassword: "",
           ownerPassword: password,
           permissions: {
-            printing: allow.print ? "highResolution" : false,
+            printing: allow.print ? (allow.lowPrint ? "lowResolution" : "highResolution") : false,
             copying: allow.copy,
             contentAccessibility: true,
             modifying: allow.edit,

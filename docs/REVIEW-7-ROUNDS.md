@@ -92,3 +92,18 @@ scans") remove the dark band a scanner leaves round the paper and drop blank sid
 - [x] Scan cleanup: clear the dark edges a scanner leaves (`clearEdges`: only near the edge, never the text).
 - [x] Scan cleanup: leave out blank pages (`isBlank`), and say how many.
 - [x] Scan cleanup: its choices are remembered.
+
+## Round 5: hidden details, password, accessibility (part 1)
+
+References: Acrobat's "Remove hidden information" lists what it found (details, attached files,
+comments, links, bookmarks) with a box for each; its password dialog offers printing at low
+resolution (150 dpi); its accessibility check asks for bookmarks in long files and for Tab order to
+follow the structure, and flags protection that keeps assistive technology out.
+
+- [x] Hidden details: the file is looked at first, and each kind found is listed with its count and a box.
+- [x] Hidden details: comments, links and bookmarks can be taken out too (off by default); choices remembered.
+- [x] Hidden details: page thumbnails go with the details.
+- [x] Password: printing only at low resolution.
+- [x] Password: "Suggest a strong password" (secure random, no look-alike letters), shown with a word on keeping it.
+- [x] Accessibility: bookmarks in files of 21 pages or more, Tab order (fixed in the copy), protection that keeps screen readers out.
+- [ ] Compare: filters by kind and swapping the files (`changeKind`/`countKinds` are in; the screen is not yet).

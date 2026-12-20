@@ -55,6 +55,7 @@ import {
   Accessibility,
   CircleCheck,
   CircleAlert,
+  KeyRound,
 } from "lucide-react";
 import { useT, type Strings } from "../i18n";
 import { PAPER, nUp, pageBackground, replacePages, resizePages } from "./layout";
@@ -87,8 +88,8 @@ import { deleteSel, duplicateSel, insertAfter, moveSel, pickPages, rangeKeys, re
 import MoreMenu from "../reader/MoreMenu";
 import Presence from "../ui/Presence";
 import { compressPdf, fitWithin, maxDimFor, sizeAudit, toRgba, type EncodePixels, type Reencode, type SizeAudit } from "./compress";
-import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
-import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
+import { latinPrefix, numberPages, numbersPreview, sanitizePdf, type NumberOpts } from "./stamp";
+import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, suggestPassword, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, fillTokens, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import { NO_MARGINS, cropPdf, emptyMargins, sameMargins, type Margins } from "./crop";
 import { pageCanvas } from "../pdf/pageCanvas";
@@ -1319,45 +1320,81 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
 
 // ---------- Remove metadata ----------
 
+/** The kinds the hidden-details tool lists, in order; the last three are part of the content. */
+const CLEAN_KINDS = ["details", "scripts", "files", "comments", "links", "bookmarks"] as const;
+type CleanKind = (typeof CLEAN_KINDS)[number];
+
 function Clean({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
-  // Also take out scripts, attached files and actions that run by themselves.
-  const [deep, setDeep] = useState(true);
+  // What the file holds, found when it is picked; scripts count with the automatic actions.
+  const [found, setFound] = useState<Record<CleanKind, number> | null>(null);
+  // What to take out; content (comments, links, bookmarks) only when asked. Remembered.
+  const [pick, setPick] = useState(() => loadToolOpts("cleanWhat", { details: true, scripts: true, files: true, comments: false, links: false, bookmarks: false }));
+  const toggle = (k: CleanKind, v: boolean) => {
+    const next = { ...pick, [k]: v };
+    setPick(next);
+    saveToolOpts("cleanWhat", next);
+  };
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
-  if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  const look = (f: { ref: DocRef; name: string }) =>
+    run(async () => {
+      const r = (await sanitizePdf(await readShownOr(f.ref), {})).found;
+      setFound({ details: r.details, scripts: r.scripts + r.actions, files: r.files, comments: r.comments, links: r.links, bookmarks: r.bookmarks });
+    }, fail);
+  if (!file)
+    return (
+      <Pick
+        label={t.choosePdf}
+        multiple={false}
+        onPicked={async (r) => {
+          if (!r[0]) return;
+          const f = { ref: r[0], name: await resolveName(r[0]) };
+          setFile(f);
+          look(f);
+        }}
+      />
+    );
+  const there = found ? CLEAN_KINDS.filter((k) => found[k] > 0) : [];
+  const chosen = there.filter((k) => pick[k]);
   return (
     <>
       <p className="tool-file">
         <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <p className="settings-hint">{t.cleanHint}</p>
-      <label className="check">
-        <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
-        <span>{t.cleanDeep}</span>
-      </label>
+      {!found && busy && <p className="settings-hint" role="status">{t.a11yChecking}</p>}
+      {found && !there.length && <p className="settings-hint" role="status">{t.cleanNothing}</p>}
+      {there.length > 0 && (
+        <div className="protect-allow">
+          {there.map((k) => (
+            <label key={k} className="check">
+              <input type="checkbox" checked={pick[k]} onChange={(e) => toggle(k, e.target.checked)} />
+              <span>{t.cleanKind[k](found![k])}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {there.some((k) => k === "comments" || k === "links" || k === "bookmarks") && <p className="settings-hint">{t.cleanContentHint}</p>}
       {note && <p className="settings-hint" role="status">{note}</p>}
       <div className="convert-actions">
         <Results saved={saved} />
         <button
           className="btn btn-primary"
-          disabled={busy}
+          disabled={busy || !chosen.length}
           onClick={() =>
             run(async () => {
-              const bytes = await readShownOr(file.ref);
-              let out: Uint8Array;
-              if (deep) {
-                const r = await sanitizePdf(bytes);
-                out = r.bytes;
-                setNote(t.cleanRemoved(r.removed.scripts, r.removed.files, r.removed.actions));
-              } else out = await stripMetadata(bytes);
-              setSaved([await saveOutput(out, suffixName(file.name, "clean"), folderOf(file.ref), "application/pdf")]);
+              const o = Object.fromEntries(chosen.map((k) => [k, true]));
+              const r = await sanitizePdf(await readShownOr(file.ref), o);
+              const n = Object.values(r.removed).reduce((x, y) => x + y, 0);
+              setSaved([await saveOutput(r.bytes, suffixName(file.name, "clean"), folderOf(file.ref), "application/pdf")]);
+              setNote(t.cleanRemovedN(n));
             }, fail)
           }
         >
-          {busy ? t.working : t.cleanBtn}
+          {busy && found ? t.working : t.cleanBtn}
         </button>
       </div>
     </>
@@ -2641,7 +2678,9 @@ function Protect({ fail }: { fail(e: unknown): void }) {
   const [saved, setSaved] = useState<Saved[]>([]);
   // Ask for the password to open, or open freely with limits (the password lifts them).
   const [limit, setLimit] = useState(false);
-  const [allow, setAllow] = useState<Allow>({ print: true, copy: false, edit: false });
+  const [allow, setAllow] = useState<Allow>({ print: true, copy: false, edit: false, lowPrint: false });
+  // A suggested password is shown in clear, with a word on keeping it.
+  const [suggested, setSuggested] = useState(false);
   const { busy, run } = useBusy();
   if (!file)
     return (
@@ -2720,9 +2759,23 @@ function Protect({ fail }: { fail(e: unknown): void }) {
               <span>{label}</span>
             </label>
           ))}
+          {allow.print && (
+            <label className="check protect-sub">
+              <input type="checkbox" checked={!!allow.lowPrint} onChange={(e) => setAllow({ ...allow, lowPrint: e.target.checked })} />
+              <span>{t.protectLowPrint}</span>
+            </label>
+          )}
         </div>
       )}
-      {field(pw, setPw, adding ? t.protectNew : t.protectCurrent, adding ? "new-password" : "current-password")}
+      {field(
+        pw,
+        (v) => {
+          setPw(v);
+          setSuggested(false);
+        },
+        adding ? t.protectNew : t.protectCurrent,
+        adding ? "new-password" : "current-password",
+      )}
       {adding && field(again, setAgain, t.protectAgain, "new-password")}
       {mismatch && <p className="field-error" role="alert">{t.protectMismatch}</p>}
       {adding && pw.length > 0 && pw.length < MIN_PASSWORD && <p className="settings-hint">{t.protectShort(MIN_PASSWORD)}</p>}
@@ -2737,10 +2790,29 @@ function Protect({ fail }: { fail(e: unknown): void }) {
           {t.protectStrength[passwordStrength(pw)]}
         </p>
       )}
-      <button type="button" className="btn btn-ghost btn-sm protect-show" onClick={() => setShow((s) => !s)} aria-pressed={show}>
-        {show ? <EyeOff size={ICON.sm} /> : <Eye size={ICON.sm} />}
-        {show ? t.protectHide : t.protectShow}
-      </button>
+      {suggested && <p className="settings-hint" role="status">{t.protectKeepIt}</p>}
+      <div className="protect-row">
+        <button type="button" className="btn btn-ghost btn-sm protect-show" onClick={() => setShow((s) => !s)} aria-pressed={show}>
+          {show ? <EyeOff size={ICON.sm} /> : <Eye size={ICON.sm} />}
+          {show ? t.protectHide : t.protectShow}
+        </button>
+        {adding && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm protect-show"
+            onClick={() => {
+              const s = suggestPassword();
+              setPw(s);
+              setAgain(s);
+              setShow(true);
+              setSuggested(true);
+            }}
+          >
+            <KeyRound size={ICON.sm} aria-hidden />
+            {t.protectSuggest}
+          </button>
+        )}
+      </div>
       <div className="convert-actions">
         <Results saved={saved} />
         <button className="btn btn-primary" disabled={busy || !ready} onClick={go}>

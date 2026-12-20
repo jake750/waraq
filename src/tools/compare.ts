@@ -129,6 +129,17 @@ export type Change = {
 };
 export type Comparison = { changes: Change[]; added: number; removed: number; wordsA: Word[]; wordsB: Word[] };
 
+export type ChangeKind = "added" | "removed" | "replaced";
+/** What a change does: words put in, taken out, or one put in place of the other. */
+export const changeKind = (c: Change): ChangeKind => (c.added && c.removed ? "replaced" : c.added ? "added" : "removed");
+
+/** How many changes of each kind. */
+export function countKinds(changes: Change[]): Record<ChangeKind, number> {
+  const n = { added: 0, removed: 0, replaced: 0 };
+  for (const c of changes) n[changeKind(c)]++;
+  return n;
+}
+
 /** The word-level differences from `a` (old) to `b` (new), or null when they are too different. */
 export function compareLayouts(a: PageLayout[], b: PageLayout[]): Comparison | null {
   const wordsA = wordsOf(a),

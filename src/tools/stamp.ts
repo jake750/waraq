@@ -127,26 +127,65 @@ export async function stripMetadata(bytes: Uint8Array): Promise<Uint8Array> {
   return doc.save();
 }
 
-/** What `sanitizePdf` took out, for the result line. */
-export type Sanitized = { scripts: number; files: number; actions: number };
+/** What `sanitizePdf` found (or took out), by kind. `details`: document information entries and the XMP stream. */
+export type Sanitized = { details: number; scripts: number; files: number; actions: number; comments: number; links: number; bookmarks: number };
+/**
+ * What to take out. `scripts` also takes the automatic actions (on opening, on events, opening
+ * other files, sending data). Comments, links and bookmarks are part of the content: off unless asked.
+ */
+export type SanitizeOpts = { details?: boolean; scripts?: boolean; files?: boolean; comments?: boolean; links?: boolean; bookmarks?: boolean };
 
 const ACTIVE = new Set(["JavaScript", "Launch", "ImportData", "SubmitForm", "GoToR", "GoToE", "Rendition", "Sound", "Movie", "RichMediaExecute"]);
+/** Annotations a reader lists as comments and markup (their pop-up notes go with them). */
+const COMMENTS = new Set(["Text", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight", "Underline", "Squiggly", "StrikeOut", "Stamp", "Caret", "Ink", "Sound", "Redact"]);
+
+/** Entries in the outline (bookmarks), counted through First and Next. */
+function outlineCount(outlines: unknown): number {
+  let n = 0;
+  const seen = new Set<unknown>();
+  const walk = (item: unknown, depth: number) => {
+    while (item instanceof PDFDict && !seen.has(item) && depth < 50 && n < 100000) {
+      seen.add(item);
+      n++;
+      walk(item.lookup(PDFName.of("First")), depth + 1);
+      item = item.lookup(PDFName.of("Next"));
+    }
+  };
+  if (outlines instanceof PDFDict) walk(outlines.lookup(PDFName.of("First")), 0);
+  return n;
+}
 
 /**
- * Removes what can act or hide in a PDF, beyond its details: scripts, files attached to it,
- * actions that run on opening or on events, actions that open other files or send data, and
- * the details (`stripMetadata`). Links to pages and web addresses stay; the pages look the same.
+ * Removes what can act or hide in a PDF: its details (`stripMetadata`), scripts and automatic
+ * actions, attached files, and, when asked, comments, links and bookmarks. Links to pages and web
+ * addresses stay unless `links`; the pages look the same. `found` counts everything that was there,
+ * so a call with no options is a look at the file.
  */
-export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Array; removed: Sanitized }> {
-  const doc = await loadPdf(await stripMetadata(bytes));
-  const removed: Sanitized = { scripts: 0, files: 0, actions: 0 };
-  /** Deletes `key` from `d`, counting it under `kind` when it was there. */
+export async function sanitizePdf(bytes: Uint8Array, o: SanitizeOpts = { details: true, scripts: true, files: true }): Promise<{ bytes: Uint8Array; removed: Sanitized; found: Sanitized }> {
+  const doc = await loadPdf(bytes);
+  const zero = (): Sanitized => ({ details: 0, scripts: 0, files: 0, actions: 0, comments: 0, links: 0, bookmarks: 0 });
+  const [found, removed] = [zero(), zero()];
+  const on = (kind: keyof Sanitized) => !!(kind === "actions" ? o.scripts : o[kind]);
+  /** Counts `key` of `d` under `kind`, and deletes it when that kind is being taken out. */
   const drop = (d: PDFDict, key: string, kind: keyof Sanitized) => {
     if (!d.has(PDFName.of(key))) return;
+    found[kind]++;
+    if (!on(kind)) return;
     d.delete(PDFName.of(key));
     removed[kind]++;
   };
   const cat = doc.catalog;
+  // Details: the information dictionary's entries and the XMP stream.
+  const infoRef = doc.context.trailerInfo.Info;
+  const info = infoRef ? doc.context.lookup(infoRef) : undefined;
+  const infoKeys = info instanceof PDFDict ? info.keys().filter((k) => !!String(info.lookup(k) ?? "").replace(/[()<>]/g, "").trim()).length : 0;
+  found.details = infoKeys + (cat.has(PDFName.of("Metadata")) ? 1 : 0);
+  if (o.details) {
+    if (info instanceof PDFDict) for (const k of info.keys()) info.delete(k);
+    cat.delete(PDFName.of("Metadata"));
+    cat.delete(PDFName.of("PieceInfo"));
+    removed.details = found.details;
+  }
   const names = cat.lookup(PDFName.of("Names"));
   if (names instanceof PDFDict) {
     drop(names, "JavaScript", "scripts");
@@ -154,7 +193,12 @@ export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Arra
   }
   drop(cat, "OpenAction", "actions");
   drop(cat, "AA", "actions");
-  cat.delete(PDFName.of("PieceInfo"));
+  found.bookmarks = outlineCount(cat.lookup(PDFName.of("Outlines")));
+  if (o.bookmarks && found.bookmarks) {
+    cat.delete(PDFName.of("Outlines"));
+    if (cat.lookup(PDFName.of("PageMode"))?.toString() === "/UseOutlines") cat.set(PDFName.of("PageMode"), PDFName.of("UseNone"));
+    removed.bookmarks = found.bookmarks;
+  }
   const actionKind = (a: unknown): string => {
     const s = a instanceof PDFDict ? a.lookup(PDFName.of("S")) : undefined;
     return s instanceof PDFName ? s.decodeText() : "";
@@ -162,7 +206,10 @@ export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Arra
   for (const page of doc.getPages()) {
     const node = page.node;
     drop(node, "AA", "actions");
-    node.delete(PDFName.of("PieceInfo"));
+    if (o.details) {
+      node.delete(PDFName.of("PieceInfo"));
+      node.delete(PDFName.of("Thumb"));
+    }
     const annots = node.Annots();
     if (!annots) continue;
     const keep = [];
@@ -171,13 +218,17 @@ export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Arra
       const annot = annots.lookup(i);
       if (!(annot instanceof PDFDict)) continue;
       const sub = annot.lookup(PDFName.of("Subtype"));
-      if (sub instanceof PDFName && sub.decodeText() === "FileAttachment") {
-        removed.files++;
+      const kind = sub instanceof PDFName ? sub.decodeText() : "";
+      const as: keyof Sanitized | null = kind === "FileAttachment" ? "files" : kind === "Link" ? "links" : COMMENTS.has(kind) ? "comments" : null;
+      if (as) found[as]++;
+      if (as && on(as)) {
+        removed[as]++;
         continue;
       }
+      if (kind === "Popup" && o.comments) continue;
       drop(annot, "AA", "actions");
-      const kind = actionKind(annot.lookup(PDFName.of("A")));
-      if (ACTIVE.has(kind)) drop(annot, "A", kind === "JavaScript" ? "scripts" : "actions");
+      const act = actionKind(annot.lookup(PDFName.of("A")));
+      if (ACTIVE.has(act)) drop(annot, "A", act === "JavaScript" ? "scripts" : "actions");
       keep.push(ref);
     }
     node.set(PDFName.of("Annots"), doc.context.obj(keep));
@@ -185,10 +236,10 @@ export async function sanitizePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Arra
   // Form fields can carry scripts too (calculations, formatting, button presses).
   const form = cat.lookup(PDFName.of("AcroForm"));
   if (form instanceof PDFDict) {
-    form.delete(PDFName.of("XFA"));
+    drop(form, "XFA", "scripts");
     for (const [, obj] of doc.context.enumerateIndirectObjects()) if (obj instanceof PDFDict && obj.has(PDFName.of("FT"))) drop(obj, "AA", "scripts");
   }
-  return { bytes: await doc.save(), removed };
+  return { bytes: await doc.save(), removed, found };
 }
 
 /** The first few labels as they will be drawn ("— · 1 / 12 · 2 / 12 …"), so the choices can be checked before saving. */

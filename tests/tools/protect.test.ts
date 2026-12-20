@@ -61,3 +61,12 @@ test("password strength is a rough hint from length and mix", async () => {
   expect(passwordStrength("Garden-42-sky")).toBe("strong");
   expect(passwordStrength("حديقة الياسمين بعد المطر")).toBe("strong");
 });
+
+import { suggestPassword } from "../../src/tools/protect";
+
+test("a suggested password is four groups of five easy-to-read letters", () => {
+  const pw = suggestPassword();
+  expect(pw).toMatch(/^[a-zA-Z2-9]{5}(-[a-zA-Z2-9]{5}){3}$/);
+  expect(pw).not.toMatch(/[01OIlS5]/);
+  expect(suggestPassword()).not.toBe(pw);
+});
