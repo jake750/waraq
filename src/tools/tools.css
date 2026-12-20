@@ -358,6 +358,23 @@
   font-weight: 700;
   white-space: nowrap;
 }
+/* Across the page: smaller copies in a staggered grid. */
+.wm-preview.wm-tiled {
+  grid-template-columns: repeat(3, 1fr);
+}
+.wm-preview.wm-tiled span {
+  font-size: var(--fs-sm);
+}
+.wm-preview.wm-tiled span:nth-child(n + 4) {
+  translate: 40% 0;
+}
+
+/* Header and footer: the words a line can take ({n}, {date} …), added where the caret last was. */
+.hf-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1-5);
+}
 
 /* Crop: the first page, with the part that stays outlined. */
 .crop-preview {

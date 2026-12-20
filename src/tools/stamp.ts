@@ -10,7 +10,22 @@ export type NumberPos = "center" | "outer";
  * `roman`: how many front pages are numbered i, ii, iii before 1 starts. `prefix` and `digits`
  * make Bates numbers (ABC000123): a Latin prefix and the number padded with zeros.
  */
-export type NumberOpts = { pos: NumberPos; start: number; skipFirst: boolean; format: "n" | "n-of"; roman?: number; prefix?: string; digits?: number };
+export type NumberOpts = {
+  pos: NumberPos;
+  start: number;
+  skipFirst: boolean;
+  /** 1 · 1 / 12 · Page 1 · - 1 - */
+  format: "n" | "n-of" | "page" | "dash";
+  roman?: number;
+  prefix?: string;
+  digits?: number;
+  /** Top or bottom of the page (bottom when left out). */
+  edge?: "top" | "bottom";
+  /** Type size in points (10 when left out). */
+  size?: number;
+  /** Only these pages (0-based) get a number; the others keep their place in the count. */
+  only?: number[];
+};
 
 /** Lower-case Roman numerals (i, iv, xii). */
 export function toRoman(n: number): string {
@@ -36,7 +51,10 @@ export function pageLabel(i: number, count: number, o: NumberOpts): string | nul
   const fmt = (k: number) => latinPrefix(o.prefix ?? "") + String(k).padStart(o.digits ?? 1, "0");
   const n = o.start + j - roman;
   const last = o.start + count - 1 - (o.skipFirst ? 1 : 0) - roman;
-  return o.format === "n-of" ? `${fmt(n)} / ${fmt(last)}` : fmt(n);
+  if (o.format === "n-of") return `${fmt(n)} / ${fmt(last)}`;
+  if (o.format === "page") return `Page ${fmt(n)}`;
+  if (o.format === "dash") return `- ${fmt(n)} -`;
+  return fmt(n);
 }
 
 /**
@@ -63,11 +81,12 @@ export function labelRanges(count: number, o: NumberOpts): [number, { S?: "r" | 
 export async function numberPages(bytes: Uint8Array, o: NumberOpts): Promise<Uint8Array> {
   const doc = await loadPdf(bytes);
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const size = 10;
+  const size = Math.min(24, Math.max(6, o.size ?? 10));
+  const only = o.only && new Set(o.only);
   const pages = doc.getPages();
   pages.forEach((page, i) => {
     const label = pageLabel(i, pages.length, o);
-    if (!label) return;
+    if (!label || (only && !only.has(i))) return;
     const box = page.getCropBox();
     const rot = page.getRotation().angle;
     const [W, H] = rot % 180 ? [box.height, box.width] : [box.width, box.height];
@@ -76,7 +95,8 @@ export async function numberPages(bytes: Uint8Array, o: NumberOpts): Promise<Uin
     const odd = (i + 1) % 2 === 1;
     // Where the label starts on the page as shown (from its top-left), then in the page's own space.
     const dx = o.pos === "center" ? (W - w) / 2 : odd ? W - margin - w : margin;
-    const [x, y] = displayedToUser(box, rot, dx, H - margin * 0.75);
+    // The baseline: three quarters of the margin from the bottom, or as far from the top plus the type.
+    const [x, y] = displayedToUser(box, rot, dx, o.edge === "top" ? margin * 0.75 + size * 0.8 : H - margin * 0.75);
     isolate(doc, page);
     page.drawText(label, { x, y, size, font, color: rgb(0.25, 0.25, 0.28), rotate: degrees(rot) });
   });

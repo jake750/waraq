@@ -7,7 +7,7 @@ Lens, Adobe Scan) to see what a good version of it does. One round, one release.
 | Round | Area | Release |
 |---|---|---|
 | 1 | Merge, split, organize, compress | v0.8.1 |
-| 2 | Page numbers, header and footer, watermark | |
+| 2 | Page numbers, header and footer, watermark | v0.8.2 |
 | 3 | Crop, page layout, pictures (extract, to PDF) | |
 | 4 | OCR, scanning, scan cleanup, grayscale | |
 | 5 | Compare, password, repair, accessibility, hidden details | |
@@ -35,3 +35,21 @@ editor data and unused objects (pypdf's "remove orphans"). File managers pick wi
 - [x] Organize: Select menu (all, none, odd, even, invert) and Shift+click for a run of pages.
 - [x] Organize: duplicate the selected pages (each copy next to its page).
 - [x] Organize: reverse the order of the selected pages, or of all.
+
+## Round 2: page numbers, header and footer, watermark
+
+What the references do: Acrobat's header and footer take a date and the file's name, six places
+(left, centre, right, top and bottom), a font size, and a page range; books put numbers on the
+outer edge. PDF24 and Acrobat tile a watermark across the page, set its size, and can put it behind
+the page's content ("appearance: behind page") on a page range.
+
+- [x] Page numbers: top or bottom, three sizes, two more styles ("Page 1", "- 1 -").
+- [x] Page numbers, header and footer, watermark: a "Pages" box (blank is all; "1-3, 8").
+- [x] Header and footer: {date} and {file}, with buttons that add to the line last typed in.
+- [x] Header and footer: the outer edge (right on odd pages, left on even, whatever the text's direction).
+- [x] Header and footer: Arabic-Indic digits (١، ٢، ٣) for the numbers it fills in.
+- [x] Header and footer: a preview of page 1's line.
+- [x] Watermark: once in the middle, or tiled across the page along the words' own direction
+      (`tileAlong`: a gap after every word, so long words never run together).
+- [x] Watermark: three sizes; the preview shows the tiles and the size.
+- [x] Watermark: behind the page's text (a hint says scans hide it).

@@ -89,7 +89,7 @@ import Presence from "../ui/Presence";
 import { compressPdf, fitWithin, maxDimFor, sizeAudit, toRgba, type EncodePixels, type Reencode, type SizeAudit } from "./compress";
 import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
-import { addHeaderFooter, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
+import { addHeaderFooter, fillTokens, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
 import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
 import { pageCanvas } from "../pdf/pageCanvas";
 import PdfThumb, { drawnThumbs } from "../pdf/PdfThumb";
@@ -498,6 +498,42 @@ function Pick({ label, multiple, onPicked }: { label: string; multiple: boolean;
       <p className="pick-drop-hint">{t.pickDropHint(multiple)}</p>
     </section>
   );
+}
+
+/** The pages a tool acts on: blank means all (undefined), a wrong list null, else 0-based pages. */
+export function onlyPages(text: string, count: number | null): number[] | undefined | null {
+  if (!text.trim()) return undefined;
+  return count ? parseRanges(text, count) : null;
+}
+
+/** "Pages: all" — a box for the pages a tool acts on ("1-3, 8"), with its error under it. */
+function PagesField({ value, onChange, count }: { value: string; onChange(v: string): void; count: number | null }) {
+  const t = useT();
+  const bad = !!value.trim() && !!count && !parseRanges(value, count);
+  return (
+    <label className="field">
+      <span className="field-label">{t.toolPages}</span>
+      <input className="text-input" dir="ltr" placeholder={t.mergePagesAll} value={value} aria-invalid={bad} onChange={(e) => onChange(e.target.value)} />
+      {bad && <span className="field-error">{t.badRanges}</span>}
+    </label>
+  );
+}
+
+/** A file's page count, read once it is picked (null until then, or when it can't be read). */
+function usePageCount(file: { ref: DocRef } | null): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    setCount(null);
+    if (!file) return;
+    let live = true;
+    readShownOr(file.ref)
+      .then(loadPdf)
+      .then((d) => live && setCount(d.getPageCount()), () => {});
+    return () => {
+      live = false;
+    };
+  }, [file]);
+  return count;
 }
 
 function useBusy() {
@@ -1161,27 +1197,31 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
   // Position and style come back from last time; the start number belongs to the file and doesn't.
   const [opts, setOpts] = useState<NumberOpts>(() => {
-    const o = loadToolOpts("numbers", { pos: "center", skipFirst: false, format: "n", prefix: "", digits: 1 });
-    return { start: 1, pos: o.pos === "outer" ? "outer" : "center", skipFirst: o.skipFirst, format: o.format === "n-of" ? "n-of" : "n", prefix: latinPrefix(o.prefix), digits: [1, 3, 4, 6, 8].includes(o.digits) ? o.digits : 1 };
+    const o = loadToolOpts("numbers", { pos: "center", skipFirst: false, format: "n", prefix: "", digits: 1, edge: "bottom", size: 10 });
+    const formats = ["n", "n-of", "page", "dash"] as const;
+    return {
+      start: 1,
+      pos: o.pos === "outer" ? "outer" : "center",
+      skipFirst: o.skipFirst,
+      format: formats.find((f) => f === o.format) ?? "n",
+      prefix: latinPrefix(o.prefix),
+      digits: [1, 3, 4, 6, 8].includes(o.digits) ? o.digits : 1,
+      edge: o.edge === "top" ? "top" : "bottom",
+      size: [8, 10, 12].includes(o.size) ? o.size : 10,
+    };
   });
-  useEffect(() => saveToolOpts("numbers", { pos: opts.pos, skipFirst: opts.skipFirst, format: opts.format, prefix: opts.prefix ?? "", digits: opts.digits ?? 1 }), [opts]);
+  useEffect(
+    () => saveToolOpts("numbers", { pos: opts.pos, skipFirst: opts.skipFirst, format: opts.format, prefix: opts.prefix ?? "", digits: opts.digits ?? 1, edge: opts.edge ?? "bottom", size: opts.size ?? 10 }),
+    [opts],
+  );
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
-  // The file's page count, for the preview of the numbers (read once it is picked).
-  const [count, setCount] = useState<number | null>(null);
-  useEffect(() => {
-    setCount(null);
-    if (!file) return;
-    let live = true;
-    readShownOr(file.ref)
-      .then(loadPdf)
-      .then((d) => live && setCount(d.getPageCount()), () => {});
-    return () => {
-      live = false;
-    };
-  }, [file]);
+  // The file's page count, for the preview of the numbers and the pages box.
+  const count = usePageCount(file);
+  const [pages, setPages] = useState("");
+  const only = onlyPages(pages, count);
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
-  const seg = <K extends "pos" | "format">(key: K, items: [NumberOpts[K], string][]) => (
+  const seg = <K extends "pos" | "format" | "edge" | "size">(key: K, items: [NumberOpts[K], string][]) => (
     <div className="segmented">
       {items.map(([v, label]) => (
         <button key={String(v)} aria-pressed={opts[key] === v} onClick={() => setOpts({ ...opts, [key]: v })}>
@@ -1198,6 +1238,10 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
       </p>
       <div className="pref">
         <span className="field-label">{t.numPos}</span>
+        {seg("edge", [
+          ["bottom", t.numBottom],
+          ["top", t.numTop],
+        ])}
         {seg("pos", [
           ["center", t.numPosCenter],
           ["outer", t.numPosOuter],
@@ -1206,10 +1250,21 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
       <div className="pref">
         <span className="field-label">{t.numFormat}</span>
         {seg("format", [
-          ["n", "1, 2, 3"],
+          ["n", "1"],
           ["n-of", "1 / 12"],
+          ["page", "Page 1"],
+          ["dash", "- 1 -"],
         ])}
       </div>
+      <div className="pref">
+        <span className="field-label">{t.toolTextSize}</span>
+        {seg("size", [
+          [8, t.sizeSmall],
+          [10, t.sizeMedium],
+          [12, t.sizeLarge],
+        ])}
+      </div>
+      <PagesField value={pages} onChange={setPages} count={count} />
       <label className="check">
         <input type="checkbox" checked={opts.skipFirst} onChange={(e) => setOpts({ ...opts, skipFirst: e.target.checked })} />
         <span>{t.numSkipFirst}</span>
@@ -1247,10 +1302,10 @@ function Numbers({ fail }: { fail(e: unknown): void }) {
         <Results saved={saved} />
         <button
           className="btn btn-primary"
-          disabled={busy}
+          disabled={busy || only === null}
           onClick={() =>
             run(async () => {
-              const out = await numberPages(await readShownOr(file.ref), opts);
+              const out = await numberPages(await readShownOr(file.ref), { ...opts, only: only ?? undefined });
               setSaved([await saveOutput(out, suffixName(file.name, "numbered"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -1851,7 +1906,16 @@ function Watermark({ fail }: { fail(e: unknown): void }) {
   const [ink, setInk] = useState<keyof typeof WATERMARK_INKS>(last.ink in WATERMARK_INKS ? (last.ink as keyof typeof WATERMARK_INKS) : "grey");
   const [opacity, setOpacity] = useState(Math.min(1, Math.max(0.05, last.opacity)));
   const [diagonal, setDiagonal] = useState(last.diagonal);
+  // Repeated across the page, its size, and under the page's own text; remembered too.
+  const [look, setLook] = useState(() => {
+    const o = loadToolOpts("watermarkLook", { tile: false, scale: 1, behind: false });
+    return { ...o, scale: [0.6, 1, 1.4].includes(o.scale) ? o.scale : 1 };
+  });
   useEffect(() => saveToolOpts("watermark", { text, ink, opacity, diagonal }), [text, ink, opacity, diagonal]);
+  useEffect(() => saveToolOpts("watermarkLook", look), [look]);
+  const count = usePageCount(file);
+  const [pages, setPages] = useState("");
+  const only = onlyPages(pages, count);
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
@@ -1867,8 +1931,12 @@ function Watermark({ fail }: { fail(e: unknown): void }) {
         </span>
       </label>
       {/* A preview in the chosen ink, angle and strength. */}
-      <div className="wm-preview" aria-hidden>
-        <span style={{ color: WATERMARK_INKS[ink], opacity: Math.min(1, opacity * 2.2), transform: diagonal ? "rotate(-35deg)" : undefined }}>{text || t.wmPlaceholder}</span>
+      <div className={`wm-preview${look.tile ? " wm-tiled" : ""}`} aria-hidden>
+        {Array.from({ length: look.tile ? 6 : 1 }, (_, k) => (
+          <span key={k} style={{ color: WATERMARK_INKS[ink], opacity: Math.min(1, opacity * 2.2), transform: `${diagonal ? "rotate(-35deg) " : ""}scale(${look.scale})` }}>
+            {text || t.wmPlaceholder}
+          </span>
+        ))}
       </div>
       <div className="pref">
         <span className="field-label">{t.wmInk}</span>
@@ -1905,15 +1973,46 @@ function Watermark({ fail }: { fail(e: unknown): void }) {
           </button>
         </div>
       </div>
+      <div className="pref">
+        <span className="field-label">{t.wmLayout}</span>
+        <div className="segmented">
+          <button aria-pressed={!look.tile} onClick={() => setLook({ ...look, tile: false })}>
+            {t.wmOnce}
+          </button>
+          <button aria-pressed={look.tile} onClick={() => setLook({ ...look, tile: true })}>
+            {t.wmTile}
+          </button>
+        </div>
+      </div>
+      <div className="pref">
+        <span className="field-label">{t.toolTextSize}</span>
+        <div className="segmented">
+          {([
+            [0.6, t.sizeSmall],
+            [1, t.sizeMedium],
+            [1.4, t.sizeLarge],
+          ] as const).map(([v, label]) => (
+            <button key={v} aria-pressed={look.scale === v} onClick={() => setLook({ ...look, scale: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={look.behind} onChange={(e) => setLook({ ...look, behind: e.target.checked })} />
+        <span>{t.wmBehind}</span>
+      </label>
+      {look.behind && <p className="settings-hint">{t.wmBehindHint}</p>}
+      <PagesField value={pages} onChange={setPages} count={count} />
       <div className="convert-actions">
         <Results saved={saved} />
         <button
           className="btn btn-primary"
-          disabled={busy || !text.trim()}
+          disabled={busy || !text.trim() || only === null}
           onClick={() =>
             run(async () => {
               const img = await renderWatermark(text.trim(), WATERMARK_INKS[ink]);
-              const out = await watermarkPdf(await readShownOr(file.ref), img, { opacity, diagonal });
+              const out = await watermarkPdf(await readShownOr(file.ref), img, { opacity, diagonal, ...look, only: only ?? undefined });
               setSaved([await saveOutput(out, suffixName(file.name, "watermarked"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
@@ -1931,10 +2030,20 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
   const [opts, setOpts] = useState<HeaderFooter>(() => {
-    const o = loadToolOpts("headerFooter", { header: "", footer: "", align: "center", size: 10, skipFirst: false });
-    return { ...o, align: o.align === "start" || o.align === "end" ? o.align : "center", size: Math.min(24, Math.max(6, o.size)) };
+    const o = loadToolOpts("headerFooter", { header: "", footer: "", align: "center", size: 10, skipFirst: false, digits: "latin" });
+    return {
+      ...o,
+      align: o.align === "start" || o.align === "end" || o.align === "outer" ? o.align : "center",
+      size: Math.min(24, Math.max(6, o.size)),
+      digits: o.digits === "arabic" ? "arabic" : "latin",
+    };
   });
-  useEffect(() => saveToolOpts("headerFooter", opts), [opts]);
+  useEffect(() => saveToolOpts("headerFooter", { header: opts.header, footer: opts.footer, align: opts.align, size: opts.size, skipFirst: opts.skipFirst, digits: opts.digits ?? "latin" }), [opts]);
+  const count = usePageCount(file);
+  const [pages, setPages] = useState("");
+  const only = onlyPages(pages, count);
+  // Which line the token buttons add to: the one last typed in.
+  const [focusKey, setFocusKey] = useState<"header" | "footer">("header");
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
@@ -1942,13 +2051,16 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
     <label className="field">
       <span className="field-label">{label}</span>
       <span className="input-wrap">
-        <input dir="auto" maxLength={120} value={opts[key]} placeholder={example} onChange={(e) => setOpts({ ...opts, [key]: e.target.value })} />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpts({ ...opts, [key]: `${opts[key]}${opts[key] && !opts[key].endsWith(" ") ? " " : ""}{n}` })}>
-          {t.hfAddNumber}
-        </button>
+        <input dir="auto" maxLength={120} value={opts[key]} placeholder={example} onFocus={() => setFocusKey(key)} onChange={(e) => setOpts({ ...opts, [key]: e.target.value })} />
       </span>
     </label>
   );
+  const addToken = (token: string) => {
+    const v = opts[focusKey];
+    setOpts({ ...opts, [focusKey]: `${v}${v && !v.endsWith(" ") ? " " : ""}${token}` });
+  };
+  const lang = document.documentElement.lang === "ar" ? (opts.digits === "arabic" ? "ar" : "ar-u-nu-latn") : "en-GB";
+  const extra = { date: new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date()), file: file.name.replace(/\.pdf$/i, ""), digits: opts.digits };
   return (
     <>
       <p className="tool-file">
@@ -1957,6 +2069,23 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
       <p className="settings-hint">{t.hfHint}</p>
       {line("header", t.hfHeader, t.hfHeaderExample)}
       {line("footer", t.hfFooter, t.hfFooterExample)}
+      <div className="hf-tokens" role="group" aria-label={t.hfInsert(focusKey === "header" ? t.hfHeader : t.hfFooter)}>
+        {([
+          ["{n}", t.hfAddNumber],
+          ["{total}", t.hfAddTotal],
+          ["{date}", t.hfAddDate],
+          ["{file}", t.hfAddFile],
+        ] as const).map(([tok, label]) => (
+          <button key={tok} type="button" className="btn btn-ghost btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => addToken(tok)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {(opts.header.trim() || opts.footer.trim()) && (
+        <p className="num-preview" aria-live="polite">
+          <span>{t.hfPreview}</span> <bdi>{fillTokens(opts.header || opts.footer, 1, count ?? 1, extra)}</bdi>
+        </p>
+      )}
       <div className="pref">
         <span className="field-label">{t.hfAlign}</span>
         <div className="segmented">
@@ -1964,6 +2093,7 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
             ["start", t.hfStart],
             ["center", t.hfCenter],
             ["end", t.hfEnd],
+            ["outer", t.numPosOuter],
           ] as const).map(([v, label]) => (
             <button key={v} aria-pressed={opts.align === v} onClick={() => setOpts({ ...opts, align: v })}>
               {label}
@@ -1975,14 +2105,19 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
         <input type="checkbox" checked={opts.skipFirst} onChange={(e) => setOpts({ ...opts, skipFirst: e.target.checked })} />
         <span>{t.numSkipFirst}</span>
       </label>
+      <label className="check">
+        <input type="checkbox" checked={opts.digits === "arabic"} onChange={(e) => setOpts({ ...opts, digits: e.target.checked ? "arabic" : "latin" })} />
+        <span>{t.hfArabicDigits}</span>
+      </label>
+      <PagesField value={pages} onChange={setPages} count={count} />
       <div className="convert-actions">
         <Results saved={saved} />
         <button
           className="btn btn-primary"
-          disabled={busy || !(opts.header.trim() || opts.footer.trim())}
+          disabled={busy || !(opts.header.trim() || opts.footer.trim()) || only === null}
           onClick={() =>
             run(async () => {
-              const out = await addHeaderFooter(await readShownOr(file.ref), opts);
+              const out = await addHeaderFooter(await readShownOr(file.ref), { ...opts, ...extra, only: only ?? undefined });
               setSaved([await saveOutput(out, suffixName(file.name, "header"), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }

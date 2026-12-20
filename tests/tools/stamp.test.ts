@@ -113,3 +113,17 @@ test("a page that leaves its drawing scaled doesn't move the number", async () =
   expect(Math.abs(x - 197)).toBeLessThan(6);
   expect(y).toBeLessThan(40);
 });
+
+test("more number styles, and numbers only on the chosen pages, at the top", async () => {
+  const o = { pos: "center" as const, start: 1, skipFirst: false, format: "page" as const };
+  expect(pageLabel(1, 3, o)).toBe("Page 2");
+  expect(pageLabel(0, 3, { ...o, format: "dash" })).toBe("- 1 -");
+  const out = await numberPages(await blank(3), { ...o, format: "n", only: [1], edge: "top", size: 14 });
+  const doc = await openPdf(out);
+  expect((await pageText(doc, 0)).trim()).toBe("");
+  expect((await pageText(doc, 1)).trim()).toBe("2");
+  expect((await pageText(doc, 2)).trim()).toBe("");
+  // At the top: the number's baseline is in the upper part of the 600pt page.
+  const items = (await (await doc.getPage(2)).getTextContent()).items as { str: string; transform: number[] }[];
+  expect(items.find((x) => x.str === "2")?.transform[5]).toBeGreaterThan(500);
+});
