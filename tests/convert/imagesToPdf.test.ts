@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import { PDFDocument } from "pdf-lib";
 import { imagesToPdf } from "../../src/convert/imagesToPdf";
 
@@ -15,9 +16,45 @@ test("two images become two pages", async () => {
   );
   const doc = await PDFDocument.load(out);
   expect(doc.getPageCount()).toBe(2);
+  // sample.png is wider than tall: its paper turns to landscape so the picture isn't a strip.
   const { width, height } = doc.getPage(0).getSize();
-  expect(Math.round(width)).toBe(595);
-  expect(Math.round(height)).toBe(842);
+  expect(Math.round(width)).toBe(842);
+  expect(Math.round(height)).toBe(595);
+});
+
+/** A grey PNG of `w`×`h` pixels, made by hand (signature, IHDR, one IDAT, IEND). */
+function png(w: number, h: number): Uint8Array {
+  const crc = (buf: Buffer) => {
+    let c = ~0;
+    for (const x of buf) {
+      c ^= x;
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+    }
+    return ~c >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const t = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const out = Buffer.alloc(8 + data.length + 4);
+    out.writeUInt32BE(data.length, 0);
+    t.copy(out, 4);
+    out.writeUInt32BE(crc(t), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 0; // grey
+  const rows = Buffer.alloc((w + 1) * h, 128);
+  for (let y = 0; y < h; y++) rows[y * (w + 1)] = 0;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return new Uint8Array(Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]));
+}
+
+test("a tall picture keeps portrait paper", async () => {
+  const out = await imagesToPdf([{ bytes: png(30, 40), fmt: "png" }], { size: "A4", landscape: false, marginMm: 10, fit: "page" });
+  const { width, height } = (await PDFDocument.load(out)).getPage(0).getSize();
+  expect(width < height).toBe(true);
 });
 
 test("fit to image: the page is the image size (96 dpi → pt)", async () => {

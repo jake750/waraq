@@ -2,7 +2,7 @@
 // folded booklet, colour the paper, and replace pages with another file's. Pages are placed as
 // they are displayed (crop box and rotation), scaled to fit, centred.
 
-import { PDFArray, PDFDocument, PDFName, degrees, type PDFPage } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFName, degrees, rgb, type PDFPage } from "pdf-lib";
 import { loadPdf } from "./pages";
 import { centredAt } from "./watermark";
 
@@ -56,7 +56,21 @@ export function bookletOrder(n: number, rtl = false): number[] {
   return out;
 }
 
-export type Sheets = { per: 2 | 4; booklet?: boolean; rtl?: boolean };
+/**
+ * `per`: pages on a sheet. `paper`: print on this paper (turned to suit the grid) instead of sheets
+ * the size of the pages put together. `border`: a thin frame round each page.
+ */
+export type Sheets = { per: 2 | 4 | 6 | 9; booklet?: boolean; rtl?: boolean; paper?: Size; border?: boolean };
+
+/** Columns and rows for `per` pages, and whether the sheet is wider than tall for pages of `page` shape. */
+export function gridFor(per: Sheets["per"], page: Size): { cols: number; rows: number; landscape: boolean } {
+  const [cols, rows] = per === 2 ? [2, 1] : per === 4 ? [2, 2] : per === 6 ? [3, 2] : [3, 3];
+  // Portrait pages side by side make a wide sheet; landscape pages stacked make a tall one.
+  const portrait = page[1] >= page[0];
+  if (per === 2) return portrait ? { cols: 2, rows: 1, landscape: true } : { cols: 1, rows: 2, landscape: false };
+  if (per === 6) return portrait ? { cols, rows, landscape: true } : { cols: rows, rows: cols, landscape: false };
+  return { cols, rows, landscape: !portrait };
+}
 
 /**
  * Several pages on each sheet: 2 side by side (landscape sheet the size of two pages), or 4 in a
@@ -67,10 +81,12 @@ export async function nUp(bytes: Uint8Array, o: Sheets): Promise<Uint8Array> {
   const src = await loadPdf(bytes);
   const pages = src.getPages();
   const out = await PDFDocument.create();
-  const [pw, ph] = shown(pages[0]);
+  const first = shown(pages[0]);
   const order = o.booklet ? bookletOrder(pages.length, o.rtl) : pages.map((_, i) => i);
-  const [cols, rows] = o.per === 2 || o.booklet ? [2, 1] : [2, 2];
-  const [sw, sh] = [pw * cols, ph * rows];
+  // A booklet is always two portrait pages side by side.
+  const { cols, rows, landscape } = o.booklet ? { cols: 2, rows: 1, landscape: true } : gridFor(o.per, first);
+  const [sw, sh] = o.paper ? (landscape ? [o.paper[1], o.paper[0]] : o.paper) : [first[0] * cols, first[1] * rows];
+  const [cw, ch] = [sw / cols, sh / rows];
   const per = cols * rows;
   for (let k = 0; k < order.length; k += per) {
     const sheet = out.addPage([sw, sh]);
@@ -80,8 +96,17 @@ export async function nUp(bytes: Uint8Array, o: Sheets): Promise<Uint8Array> {
       const col = c % cols;
       const row = Math.floor(c / cols);
       // Booklet order already holds the side; otherwise fill from the reading side.
-      const x = (o.rtl && !o.booklet ? cols - 1 - col : col) * pw;
-      await place(out, sheet, pages[i], { x, y: sh - (row + 1) * ph, w: pw, h: ph }, Math.min(pw, ph) * 0.02);
+      const x = (o.rtl && !o.booklet ? cols - 1 - col : col) * cw;
+      const cell = { x, y: sh - (row + 1) * ch, w: cw, h: ch };
+      const margin = Math.min(cw, ch) * 0.02;
+      await place(out, sheet, pages[i], cell, margin);
+      if (o.border) {
+        // The frame hugs the page as placed (fitted and centred in its cell).
+        const [dw, dh] = shown(pages[i]);
+        const s = Math.min((cw - margin * 2) / dw, (ch - margin * 2) / dh);
+        const [fw, fh] = [dw * s, dh * s];
+        sheet.drawRectangle({ x: cell.x + (cw - fw) / 2, y: cell.y + (ch - fh) / 2, width: fw, height: fh, borderWidth: 0.5, borderColor: rgb(0.55, 0.55, 0.6) });
+      }
     }
   }
   return out.save();

@@ -53,3 +53,20 @@ test("page colour goes under the page, replace swaps pages and keeps the rest", 
   const out = await replacePages(await book(4), await book(2, [300, 400], "N"), 1, 2);
   expect(await texts(out)).toEqual(["P1", "N1", "N2", "P4"]);
 });
+
+import { gridFor } from "../../src/tools/layout";
+
+test("pages a sheet: grids and paper direction follow the pages' shape", () => {
+  expect(gridFor(2, [595, 842])).toEqual({ cols: 2, rows: 1, landscape: true });
+  expect(gridFor(2, [842, 595])).toEqual({ cols: 1, rows: 2, landscape: false });
+  expect(gridFor(6, [595, 842])).toEqual({ cols: 3, rows: 2, landscape: true });
+  expect(gridFor(9, [595, 842])).toEqual({ cols: 3, rows: 3, landscape: false });
+});
+
+test("several pages on A4 paper, with frames", async () => {
+  const out = await nUp(await book(7), { per: 6, paper: PAPER.a4, border: true });
+  const doc = await PDFDocument.load(out);
+  expect(doc.getPageCount()).toBe(2);
+  const { width, height } = doc.getPage(0).getSize();
+  expect([Math.round(width), Math.round(height)]).toEqual([842, 595]);
+});

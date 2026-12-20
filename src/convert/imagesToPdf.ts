@@ -53,7 +53,8 @@ export async function imagesToPdf(images: ImageInput[], opts: ImagesOpts, onImag
       draw(page, embedded, o, m, m, iw, ih);
     } else {
       const [a, b] = PAPER_MM[opts.size].map((v) => v * MM);
-      const [pw, ph] = opts.landscape ? [b, a] : [a, b];
+      // The paper turns with each picture: a wide photo gets a landscape page instead of a strip.
+      const [pw, ph] = opts.landscape || iw > ih * 1.05 ? [b, a] : [a, b];
       const page = pdf.addPage([pw, ph]);
       const k = Math.min((pw - 2 * m) / iw, (ph - 2 * m) / ih, 1 / PX); // never upscale past 72 dpi of the source
       const w = iw * k;

@@ -376,6 +376,21 @@
   gap: var(--sp-1-5);
 }
 
+/* Crop: four sides in two columns, and the pager under the preview. */
+.crop-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2) var(--sp-4);
+}
+.crop-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
 /* Crop: the first page, with the part that stays outlined. */
 .crop-preview {
   position: relative;

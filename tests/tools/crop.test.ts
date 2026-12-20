@@ -35,3 +35,12 @@ test("cropping sets each page's visible area and leaves skipped pages alone", as
   expect(a.getCropBox()).toEqual({ x: 60, y: 80, width: 480, height: 640 });
   expect(b.getCropBox()).toEqual({ x: 0, y: 0, width: 600, height: 800 });
 });
+
+import { sameMargins } from "../../src/tools/crop";
+
+test("the same crop for every page keeps each side's smallest margin", () => {
+  const a = { top: 0.1, right: 0.2, bottom: 0.05, left: 0.3 };
+  const b = { top: 0.2, right: 0.1, bottom: 0.15, left: 0.25 };
+  expect(sameMargins([a, b])).toEqual({ top: 0.1, right: 0.1, bottom: 0.05, left: 0.25 });
+  expect(sameMargins([])).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+});

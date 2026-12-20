@@ -45,6 +45,16 @@ export function emptyMargins(px: Uint8ClampedArray, w: number, h: number, pad = 
   return { top: f(y0 / h), right: f((w - 1 - x1) / w), bottom: f((h - 1 - y1) / h), left: f(x0 / w) };
 }
 
+/**
+ * One crop for every page that keeps everything on all of them: each side's smallest margin.
+ * Pages then stay one size, as a book's do (each page cropped alone would come out a different size).
+ */
+export function sameMargins(list: Margins[]): Margins {
+  if (!list.length) return NO_MARGINS;
+  const side = (k: keyof Margins) => Math.min(...list.map((m) => m[k]));
+  return { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") };
+}
+
 /** Crops page `i` by `margins(i)` (null leaves a page as it is). */
 export async function cropPdf(bytes: Uint8Array, margins: (i: number) => Margins | null): Promise<Uint8Array> {
   const doc = await loadPdf(bytes);

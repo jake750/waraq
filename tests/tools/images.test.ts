@@ -34,3 +34,18 @@ test("photos come out byte for byte, other pictures as PNG with transparency, ea
   expect(images.find((i) => i.ext === "jpg")!.bytes).toEqual(jpg);
   expect([...seen!.slice(0, 4)]).toEqual([255, 0, 0, 128]);
 });
+
+test("the same photo embedded twice is taken once, with its page; other pages can be left out", async () => {
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 3; i++) {
+    // Embedded anew each time: three separate copies of the same bytes.
+    const img = await pdf.embedJpg(jpg);
+    pdf.addPage([200, 200]).drawImage(img, { x: 0, y: 0, width: 100, height: 100 });
+  }
+  const bytes = await pdf.save();
+  const all = await extractImages(bytes, async () => new Uint8Array());
+  expect(all.images.map((i) => i.page)).toEqual([1]);
+  expect(all.repeats).toBe(2);
+  const later = await extractImages(bytes, async () => new Uint8Array(), 16, { pages: [2] });
+  expect(later.images.map((i) => i.page)).toEqual([3]);
+});

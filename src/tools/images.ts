@@ -5,7 +5,8 @@
 import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef, decodePDFRawStream, type PDFDocument } from "pdf-lib";
 import { loadPdf } from "./pages";
 
-export type Extracted = { bytes: Uint8Array; ext: "jpg" | "png"; w: number; h: number };
+/** `page`: the first page (1-based) the picture is on. */
+export type Extracted = { bytes: Uint8Array; ext: "jpg" | "png"; w: number; h: number; page: number };
 export type ToPng = (rgba: Uint8ClampedArray, w: number, h: number) => Promise<Uint8Array>;
 
 const name = (d: PDFDict, k: string) => {
@@ -75,11 +76,29 @@ export function channelsOf(doc: PDFDocument, d: PDFDict): number {
 }
 
 /** Every picture in the document (each once, however often it is shown), and how many were skipped. */
-export async function extractImages(bytes: Uint8Array, toPng: ToPng, minSide = 16): Promise<{ images: Extracted[]; skipped: number }> {
+/** `pages`: only pictures on these pages (0-based). `repeats`: copies of a picture already taken. */
+export async function extractImages(
+  bytes: Uint8Array,
+  toPng: ToPng,
+  minSide = 16,
+  opts: { pages?: number[] } = {},
+): Promise<{ images: Extracted[]; skipped: number; repeats: number }> {
   const doc = await loadPdf(bytes);
   const seen = new Set<string>();
   const images: Extracted[] = [];
   let skipped = 0;
+  // The same picture stored more than once (a logo copied onto every page) is taken once.
+  const kept = new Map<string, Uint8Array[]>();
+  let repeats = 0;
+  const twice = (s: PDFRawStream, w: number, h: number) => {
+    const key = `${w}x${h}:${s.contents.length}:${s.contents[0]}:${s.contents[s.contents.length >> 1]}:${s.contents[s.contents.length - 1]}`;
+    const list = kept.get(key) ?? [];
+    if (list.some((b) => b.length === s.contents.length && b.every((v, i) => v === s.contents[i]))) return true;
+    list.push(s.contents);
+    kept.set(key, list);
+    return false;
+  };
+  let page = 0;
   const visit = async (res: unknown) => {
     if (!(res instanceof PDFDict)) return;
     const xo = res.lookup(PDFName.of("XObject"));
@@ -98,9 +117,13 @@ export async function extractImages(bytes: Uint8Array, toPng: ToPng, minSide = 1
       if (sub !== "Image") continue;
       const [w, h] = [num(s.dict, "Width") ?? 0, num(s.dict, "Height") ?? 0];
       if (w < minSide || h < minSide || s.dict.lookup(PDFName.of("ImageMask"))?.toString() === "true") continue;
+      if (twice(s, w, h)) {
+        repeats++;
+        continue;
+      }
       const f = filters(s.dict);
       if (f.length === 1 && f[0] === "DCTDecode") {
-        images.push({ bytes: s.contents, ext: "jpg", w, h });
+        images.push({ bytes: s.contents, ext: "jpg", w, h, page });
         continue;
       }
       const ch = channelsOf(doc, s.dict);
@@ -122,11 +145,16 @@ export async function extractImages(bytes: Uint8Array, toPng: ToPng, minSide = 1
         const a = samples(sm, w, 1);
         if (a) for (let i = 0; i < w * h; i++) rgba[i * 4 + 3] = a[i];
       }
-      images.push({ bytes: await toPng(rgba, w, h), ext: "png", w, h });
+      images.push({ bytes: await toPng(rgba, w, h), ext: "png", w, h, page });
     }
   };
-  for (const page of doc.getPages()) await visit(page.node.Resources());
-  return { images, skipped };
+  const only = opts.pages && new Set(opts.pages);
+  for (const [i, p] of doc.getPages().entries()) {
+    if (only && !only.has(i)) continue;
+    page = i + 1;
+    await visit(p.node.Resources());
+  }
+  return { images, skipped, repeats };
 }
 
 /** A picture's PNG through the browser's canvas. */

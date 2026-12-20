@@ -8,7 +8,7 @@ Lens, Adobe Scan) to see what a good version of it does. One round, one release.
 |---|---|---|
 | 1 | Merge, split, organize, compress | v0.8.1 |
 | 2 | Page numbers, header and footer, watermark | v0.8.2 |
-| 3 | Crop, page layout, pictures (extract, to PDF) | |
+| 3 | Crop, page layout, pictures (extract, to PDF) | v0.8.3 |
 | 4 | OCR, scanning, scan cleanup, grayscale | |
 | 5 | Compare, password, repair, accessibility, hidden details | |
 | 6 | Reader | |
@@ -53,3 +53,23 @@ the page's content ("appearance: behind page") on a page range.
       (`tileAlong`: a gap after every word, so long words never run together).
 - [x] Watermark: three sizes; the preview shows the tiles and the size.
 - [x] Watermark: behind the page's text (a hint says scans hide it).
+
+## Round 3: crop, page layout, pictures
+
+What the references do: Acrobat's crop sets each side on its own, applies to a page range, and
+"Remove white margins"; book tools give every page the same crop so pages stay one size. Print
+dialogs put 2, 4, 6 or 9 pages on real paper (turned to suit) with an optional page border.
+Sejda and img2pdf turn the paper with each picture ("auto orientation"). Extractors name pictures
+by page, take a page range, and skip a logo repeated on every page.
+
+- [x] Crop: "each side" with its own amount for top, bottom, left and right.
+- [x] Crop: "the same size on every page" for the automatic crop (`sameMargins`: each side's smallest).
+- [x] Crop: a pages box, and a preview that steps through the pages (each with its own crop).
+- [x] Crop: the chosen kind and same-size choice are remembered.
+- [x] Layout: 2, 4, 6 or 9 pages a sheet (`gridFor`: the grid and the sheet's direction follow the pages).
+- [x] Layout: sheets on A4, A5 or Letter paper, or the size of the pages put together.
+- [x] Layout: a thin frame round each page; landscape pages two a sheet are stacked, not shrunk side by side.
+- [x] Layout: the last choices come back.
+- [x] Pictures to PDF: the paper turns with each picture (a wide photo gets a landscape page).
+- [x] Extract pictures: a picture stored more than once is taken once (and said).
+- [x] Extract pictures: named by page ("report - p3-1.jpg"), and a pages box.

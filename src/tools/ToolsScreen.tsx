@@ -90,7 +90,7 @@ import { compressPdf, fitWithin, maxDimFor, sizeAudit, toRgba, type EncodePixels
 import { latinPrefix, numberPages, numbersPreview, sanitizePdf, stripMetadata, type NumberOpts } from "./stamp";
 import { MIN_PASSWORD, isProtected, passwordStrength, protectPdf, unlockPdf, type Allow } from "./protect";
 import { addHeaderFooter, fillTokens, renderWatermark, watermarkPdf, type HeaderFooter } from "./watermark";
-import { NO_MARGINS, cropPdf, emptyMargins, type Margins } from "./crop";
+import { NO_MARGINS, cropPdf, emptyMargins, sameMargins, type Margins } from "./crop";
 import { pageCanvas } from "../pdf/pageCanvas";
 import PdfThumb, { drawnThumbs } from "../pdf/PdfThumb";
 import { turnTo, useFlip } from "../ui/useFlip";
@@ -1817,9 +1817,27 @@ async function findMargins(doc: PDFDocumentProxy, onPage: (i: number) => void): 
 function CropTool({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [src, setSrc] = useState<Source | null>(null);
-  const [auto, setAuto] = useState(true);
+  // Found by the page's own pixels, the same margin all round, or each side its own; remembered.
+  const [kind, setKindState] = useState<"auto" | "even" | "sides">(() => {
+    const k = loadToolOpts("crop", { kind: "auto", same: true }).kind;
+    return k === "even" || k === "sides" ? k : "auto";
+  });
+  const [same, setSameState] = useState(() => loadToolOpts("crop", { kind: "auto", same: true }).same);
+  const setKind = (k: typeof kind) => {
+    setKindState(k);
+    saveToolOpts("crop", { kind: k, same });
+  };
+  const setSame = (v: boolean) => {
+    setSameState(v);
+    saveToolOpts("crop", { kind, same: v });
+  };
+  const auto = kind === "auto";
   const [even, setEven] = useState(0.06);
+  const [sides, setSides] = useState<Margins>({ top: 0.06, right: 0.06, bottom: 0.06, left: 0.06 });
   const [found, setFound] = useState<Margins[] | null>(null);
+  // The page shown in the preview, and the pages the crop applies to.
+  const [at, setAt] = useState(0);
+  const [pages, setPages] = useState("");
   // Page 1's width over its height, so the preview box is the page's own shape.
   const [ratio, setRatio] = useState(0.75);
   const [progress, setProgress] = useState("");
@@ -1845,43 +1863,81 @@ function CropTool({ fail }: { fail(e: unknown): void }) {
         }}
       />
     );
-  const evenM: Margins = { top: even, right: even, bottom: even, left: even };
-  const first = auto ? (found?.[0] ?? NO_MARGINS) : evenM;
+  const evenM: Margins = kind === "sides" ? sides : { top: even, right: even, bottom: even, left: even };
+  const only = onlyPages(pages, src.doc.numPages);
+  const chosen = only ? found?.filter((_, i) => only.includes(i)) : found;
+  const union = found && same ? sameMargins(chosen ?? found) : null;
+  const marginsOf = (i: number): Margins | null => (only && !only.includes(i) ? null : !auto ? evenM : (union ?? found?.[i] ?? null));
+  const first = marginsOf(at) ?? NO_MARGINS;
   const pct = (v: number) => `${v * 100}%`;
+  const n = src.doc.numPages;
   return (
     <>
       <p className="tool-file">
         <span className="job-name"><FileName name={src.name} /></span>
       </p>
       <div className="segmented">
-        <button aria-pressed={auto} onClick={() => setAuto(true)}>
-          {t.cropAuto}
-        </button>
-        <button aria-pressed={!auto} onClick={() => setAuto(false)}>
-          {t.cropEven}
-        </button>
+        {([
+          ["auto", t.cropAuto],
+          ["even", t.cropEven],
+          ["sides", t.cropSides],
+        ] as const).map(([k, label]) => (
+          <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
+            {label}
+          </button>
+        ))}
       </div>
-      <p className="settings-hint">{auto ? t.cropAutoHint : t.cropEvenHint}</p>
-      {!auto && (
+      <p className="settings-hint">{auto ? t.cropAutoHint : kind === "sides" ? t.cropSidesHint : t.cropEvenHint}</p>
+      {auto && (
+        <label className="check">
+          <input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} />
+          <span>{t.cropSame}</span>
+        </label>
+      )}
+      {kind === "even" && (
         <label className="field">
           <span className="field-label">{t.cropAmount(Math.round(even * 100))}</span>
           <input type="range" min={0} max={0.25} step={0.01} value={even} onChange={(e) => setEven(Number(e.target.value))} />
         </label>
       )}
-      {/* Page 1 with what stays outlined; the rest is dimmed. */}
+      {kind === "sides" && (
+        <div className="crop-sides">
+          {(["top", "bottom", "right", "left"] as const).map((k) => (
+            <label key={k} className="field">
+              <span className="field-label">
+                {t.cropSide[k]} · <bdi>{Math.round(sides[k] * 100)}%</bdi>
+              </span>
+              <input type="range" min={0} max={0.4} step={0.01} value={sides[k]} onChange={(e) => setSides({ ...sides, [k]: Number(e.target.value) })} />
+            </label>
+          ))}
+        </div>
+      )}
+      <PagesField value={pages} onChange={setPages} count={n} />
+      {/* The page shown, with what stays outlined; the rest is dimmed. */}
       <div className="crop-preview">
-        <PdfThumb doc={src.doc} index={0} width={Math.round(240 * ratio)} height={240} fitBox />
+        <PdfThumb key={at} doc={src.doc} index={at} width={Math.round(240 * ratio)} height={240} fitBox />
         <span className="crop-keep" style={{ top: pct(first.top), right: pct(first.right), bottom: pct(first.bottom), left: pct(first.left) }} />
       </div>
+      {n > 1 && (
+        <div className="crop-pager">
+          <button className="icon-btn" aria-label={t.prevPage} title={t.prevPage} disabled={at === 0} onClick={() => setAt(at - 1)}>
+            <ArrowLeft size={ICON.sm} className="flip-rtl" />
+          </button>
+          <span aria-live="polite">{t.cropPageOf(at + 1, n)}</span>
+          <button className="icon-btn" aria-label={t.nextPage} title={t.nextPage} disabled={at === n - 1} onClick={() => setAt(at + 1)}>
+            <ArrowRight size={ICON.sm} className="flip-rtl" />
+          </button>
+        </div>
+      )}
       {progress && <p className="settings-hint" role="status">{progress}</p>}
       <div className="convert-actions">
         <Results saved={saved} />
         <button
           className="btn btn-primary"
-          disabled={busy || (auto && !found)}
+          disabled={busy || (auto && !found) || only === null}
           onClick={() =>
             run(async () => {
-              const out = await cropPdf(src.bytes, (i) => (auto ? (found?.[i] ?? null) : evenM));
+              const out = await cropPdf(src.bytes, marginsOf);
               setSaved([await saveOutput(out, suffixName(src.name, "cropped"), folderOf(src.ref), "application/pdf")]);
             }, fail)
           }
@@ -2059,7 +2115,7 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
     const v = opts[focusKey];
     setOpts({ ...opts, [focusKey]: `${v}${v && !v.endsWith(" ") ? " " : ""}${token}` });
   };
-  const lang = document.documentElement.lang === "ar" ? (opts.digits === "arabic" ? "ar" : "ar-u-nu-latn") : "en-GB";
+  const lang = `${t.locale.split("-u-")[0]}-u-nu-${opts.digits === "arabic" ? "arab" : "latn"}`;
   const extra = { date: new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date()), file: file.name.replace(/\.pdf$/i, ""), digits: opts.digits };
   return (
     <>
@@ -2131,17 +2187,40 @@ function HeaderFooterTool({ fail }: { fail(e: unknown): void }) {
 
 // ---------- Page size and layout ----------
 
-type LayoutMode = "resize" | "two" | "four" | "booklet";
+type LayoutMode = "resize" | "nup" | "booklet";
 
 function LayoutTool({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
-  const [mode, setMode] = useState<LayoutMode>("resize");
-  const [paper, setPaper] = useState<keyof typeof PAPER>("a4");
-  const [rtl, setRtl] = useState(true);
+  // The last layout, its paper and pages per sheet come back.
+  const [o, setO] = useState(() => {
+    const v = loadToolOpts("layout", { mode: "resize", paper: "a4", sheet: "auto", per: 2, border: false, rtl: document.documentElement.dir === "rtl" });
+    return {
+      ...v,
+      mode: (["resize", "nup", "booklet"].includes(v.mode) ? v.mode : "resize") as LayoutMode,
+      paper: (v.paper in PAPER ? v.paper : "a4") as keyof typeof PAPER,
+      sheet: (v.sheet in PAPER ? v.sheet : "auto") as keyof typeof PAPER | "auto",
+      per: ([2, 4, 6, 9].includes(v.per) ? v.per : 2) as 2 | 4 | 6 | 9,
+    };
+  });
+  const set = (p: Partial<typeof o>) => {
+    const next = { ...o, ...p };
+    setO(next);
+    saveToolOpts("layout", next);
+  };
+  const { mode, paper, rtl } = o;
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
+  const paperSeg = (value: string, onPick: (v: string) => void, auto: boolean) => (
+    <div className="segmented">
+      {[...(auto ? (["auto"] as const) : []), ...(["a4", "a5", "letter"] as const)].map((v) => (
+        <button key={v} aria-pressed={value === v} onClick={() => onPick(v)}>
+          {v === "auto" ? t.layPaperAuto : <span dir="ltr">{v === "letter" ? "Letter" : v.toUpperCase()}</span>}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <>
       <p className="tool-file">
@@ -2151,31 +2230,41 @@ function LayoutTool({ fail }: { fail(e: unknown): void }) {
         <div className="segmented">
           {([
             ["resize", t.layResize],
-            ["two", t.layTwo],
-            ["four", t.layFour],
+            ["nup", t.layNup],
             ["booklet", t.layBooklet],
           ] as const).map(([v, label]) => (
-            <button key={v} aria-pressed={mode === v} onClick={() => setMode(v)}>
+            <button key={v} aria-pressed={mode === v} onClick={() => set({ mode: v })}>
               {label}
             </button>
           ))}
         </div>
       </div>
-      {mode === "resize" ? (
+      {mode === "nup" && (
         <div className="pref">
-          <span className="field-label">{t.layPaper}</span>
+          <span className="field-label">{t.layPer}</span>
           <div className="segmented">
-            {(["a4", "a5", "letter"] as const).map((v) => (
-              <button key={v} aria-pressed={paper === v} onClick={() => setPaper(v)}>
-                <span dir="ltr">{v === "letter" ? "Letter" : v.toUpperCase()}</span>
+            {([2, 4, 6, 9] as const).map((v) => (
+              <button key={v} aria-pressed={o.per === v} onClick={() => set({ per: v })}>
+                {v}
               </button>
             ))}
           </div>
         </div>
-      ) : (
+      )}
+      <div className="pref">
+        <span className="field-label">{t.layPaper}</span>
+        {mode === "resize" ? paperSeg(paper, (v) => set({ paper: v as keyof typeof PAPER }), false) : paperSeg(o.sheet, (v) => set({ sheet: v as keyof typeof PAPER | "auto" }), true)}
+      </div>
+      {mode !== "resize" && (
         <label className="check">
-          <input type="checkbox" checked={rtl} onChange={(e) => setRtl(e.target.checked)} />
+          <input type="checkbox" checked={rtl} onChange={(e) => set({ rtl: e.target.checked })} />
           <span>{t.layRtl}</span>
+        </label>
+      )}
+      {mode === "nup" && (
+        <label className="check">
+          <input type="checkbox" checked={o.border} onChange={(e) => set({ border: e.target.checked })} />
+          <span>{t.layBorder}</span>
         </label>
       )}
       <p className="settings-hint">{mode === "booklet" ? t.layBookletHint : t.layLinksNote}</p>
@@ -2187,8 +2276,10 @@ function LayoutTool({ fail }: { fail(e: unknown): void }) {
           onClick={() =>
             run(async () => {
               const bytes = await readShownOr(file.ref);
-              const out = mode === "resize" ? await resizePages(bytes, PAPER[paper]) : await nUp(bytes, { per: mode === "four" ? 4 : 2, booklet: mode === "booklet", rtl });
-              setSaved([await saveOutput(out, suffixName(file.name, mode === "resize" ? paper : mode === "booklet" ? "booklet" : `${mode === "four" ? 4 : 2}-up`), folderOf(file.ref), "application/pdf")]);
+              const sheet = o.sheet === "auto" ? undefined : PAPER[o.sheet];
+              const out =
+                mode === "resize" ? await resizePages(bytes, PAPER[paper]) : await nUp(bytes, { per: mode === "booklet" ? 2 : o.per, booklet: mode === "booklet", rtl, paper: sheet, border: mode === "nup" && o.border });
+              setSaved([await saveOutput(out, suffixName(file.name, mode === "resize" ? paper : mode === "booklet" ? "booklet" : `${o.per}-up`), folderOf(file.ref), "application/pdf")]);
             }, fail)
           }
         >
@@ -2381,6 +2472,9 @@ function ImagesTool({ fail }: { fail(e: unknown): void }) {
   const [file, setFile] = useState<{ ref: DocRef; name: string } | null>(null);
   const [saved, setSaved] = useState<Saved[]>([]);
   const [note, setNote] = useState("");
+  const count = usePageCount(file);
+  const [pages, setPages] = useState("");
+  const only = onlyPages(pages, count);
   const { busy, run } = useBusy();
   if (!file) return <Pick label={t.choosePdf} multiple={false} onPicked={async (r) => r[0] && setFile({ ref: r[0], name: await resolveName(r[0]) })} />;
   return (
@@ -2389,21 +2483,27 @@ function ImagesTool({ fail }: { fail(e: unknown): void }) {
         <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <p className="settings-hint">{t.imgHint}</p>
+      <PagesField value={pages} onChange={setPages} count={count} />
       {note && <p className="settings-hint" role="status">{note}</p>}
       <div className="convert-actions">
         <Results saved={saved} mime={saved[0]?.name.endsWith(".png") ? "image/png" : "image/jpeg"} />
         <button
           className="btn btn-primary"
-          disabled={busy}
+          disabled={busy || only === null}
           onClick={() =>
             run(async () => {
-              const { images, skipped } = await extractImages(await readShownOr(file.ref), canvasPng);
+              const { images, skipped, repeats } = await extractImages(await readShownOr(file.ref), canvasPng, 16, { pages: only ?? undefined });
               const base = file.name.replace(/\.pdf$/i, "");
               const out: Saved[] = [];
-              for (const [k, im] of images.entries())
-                out.push(await saveOutput(im.bytes, `${base} - ${k + 1}.${im.ext}`, folderOf(file.ref), im.ext === "jpg" ? "image/jpeg" : "image/png"));
+              // Named by page ("report - p3-1.jpg"), so a picture can be found again in the file.
+              const nth = new Map<number, number>();
+              for (const im of images) {
+                const k = (nth.get(im.page) ?? 0) + 1;
+                nth.set(im.page, k);
+                out.push(await saveOutput(im.bytes, `${base} - p${im.page}-${k}.${im.ext}`, folderOf(file.ref), im.ext === "jpg" ? "image/jpeg" : "image/png"));
+              }
               setSaved(out);
-              setNote(!images.length ? t.imgNone : skipped ? t.imgSkipped(skipped) : "");
+              setNote([!images.length ? t.imgNone : skipped ? t.imgSkipped(skipped) : "", repeats ? t.imgRepeats(repeats) : ""].filter(Boolean).join(" "));
             }, fail)
           }
         >
