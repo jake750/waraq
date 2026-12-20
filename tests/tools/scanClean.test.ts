@@ -50,3 +50,30 @@ test("a black-and-white page makes a small PDF that opens", async () => {
   expect(doc.numPages).toBe(1);
   expect((await PDFDocument.load(bytes)).getPage(0).getSize()).toEqual({ width: 288, height: 403 });
 });
+
+import { clearEdges, isBlank } from "../../src/tools/scanClean";
+
+test("a blank side is found, a page with a line of text is not", () => {
+  const w = 200;
+  const g = new Uint8Array(w * w).fill(250);
+  // A dark scanner band on the left edge does not count as ink.
+  for (let y = 0; y < w; y++) for (let x = 0; x < 6; x++) g[y * w + x] = 0;
+  expect(isBlank(g, w, w)).toBe(true);
+  for (let x = 40; x < 160; x++) for (let y = 98; y < 102; y++) g[y * w + x] = 10;
+  expect(isBlank(g, w, w)).toBe(false);
+});
+
+test("dark bands touching the edge turn white; ink inside the page stays", () => {
+  const w = 100;
+  const g = new Uint8Array(w * w).fill(255);
+  for (let y = 0; y < w; y++) for (let x = 0; x < 5; x++) g[y * w + x] = 0; // scanner band
+  g[50 * w + 50] = 0; // a dot of ink in the middle
+  // A dark stroke from the edge deep into the page is only cleared within the band.
+  for (let x = 95; x < 100; x++) g[30 * w + x] = 0;
+  for (let x = 40; x < 95; x++) g[30 * w + x] = 0;
+  const n = clearEdges(g, w, w);
+  expect(n).toBeGreaterThan(500);
+  expect(g[10 * w + 2]).toBe(255);
+  expect(g[50 * w + 50]).toBe(0);
+  expect(g[30 * w + 50]).toBe(0);
+});

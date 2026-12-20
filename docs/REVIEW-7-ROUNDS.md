@@ -9,7 +9,7 @@ Lens, Adobe Scan) to see what a good version of it does. One round, one release.
 | 1 | Merge, split, organize, compress | v0.8.1 |
 | 2 | Page numbers, header and footer, watermark | v0.8.2 |
 | 3 | Crop, page layout, pictures (extract, to PDF) | v0.8.3 |
-| 4 | OCR, scanning, scan cleanup, grayscale | |
+| 4 | OCR, scanning, scan cleanup, grayscale | v0.8.4 |
 | 5 | Compare, password, repair, accessibility, hidden details | |
 | 6 | Reader | |
 | 7 | Editor, converter, Notes and Docs | |
@@ -73,3 +73,22 @@ by page, take a page range, and skip a logo repeated on every page.
 - [x] Pictures to PDF: the paper turns with each picture (a wide photo gets a landscape page).
 - [x] Extract pictures: a picture stored more than once is taken once (and said).
 - [x] Extract pictures: named by page ("report - p3-1.jpg"), and a pages box.
+
+## Round 4: OCR, scanning, scan cleanup
+
+What the references do: Tesseract's own guide asks for 300 dpi or more, straight lines ("deskew
+almost always improves accuracy", ocrmypdf), and adaptive binarisation where the paper's light is
+uneven; it suggests reading one script when only one is there. ocrmypdf and Acrobat take a page
+range and can give the text as a sidecar file. Scan cleaners (ScanTailor, Acrobat's "enhance
+scans") remove the dark band a scanner leaves round the paper and drop blank sides.
+
+- [x] OCR reads at 300 dpi (was 250).
+- [x] OCR straightens a tilted page before reading and puts each line back where it sits (`unturnLine`);
+      a page tilted 4° read 42 of 42 words.
+- [x] OCR evens out shadows and uneven light first (the scanner's `enhance`, then the levels).
+- [x] OCR languages: Arabic and English, Arabic only, or English only (remembered).
+- [x] OCR: a pages box; the progress counts only the pages chosen.
+- [x] OCR: the text can also be saved as a text file, page by page.
+- [x] Scan cleanup: clear the dark edges a scanner leaves (`clearEdges`: only near the edge, never the text).
+- [x] Scan cleanup: leave out blank pages (`isBlank`), and say how many.
+- [x] Scan cleanup: its choices are remembered.

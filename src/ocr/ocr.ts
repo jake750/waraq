@@ -9,11 +9,14 @@ import { writeMarks } from "../editor/write";
 import { editorFonts } from "../editor/fonts";
 import type { Mark } from "../editor/marks";
 import { ocrMarks, type OcrLine } from "./layer";
-import { grayOf, levelsOf, stretch } from "../tools/scanClean";
+import { estimateSkew, grayOf, levelsOf, rotateGray, stretch } from "../tools/scanClean";
+import { enhance } from "../scan/paper";
 import { isAndroid } from "../platform";
 
-/** Pages are read at about this resolution (tesseract's sweet spot), within MAX_PIXELS. */
-const OCR_DPI = 250;
+/** Pages are read at about this resolution (tesseract reads best from 300 dpi up), within MAX_PIXELS. */
+const OCR_DPI = 300;
+/** A tilt smaller than this is left alone (turning costs a little sharpness). */
+const MIN_SKEW = 0.3;
 const MAX_PIXELS = 14e6;
 /** A page with at least this many letters already has text. */
 const HAS_TEXT = 20;
@@ -27,10 +30,13 @@ type Reader = { read(c: HTMLCanvasElement): Promise<OcrLine[]>; stop(): Promise<
 /** Loads the engine's code ahead of use (no worker is started, so nothing stays in memory). */
 export const preloadOcr = (): Promise<unknown> => import("tesseract.js");
 
-/** A started engine (Arabic and English); `stop` frees it. */
-export async function reader(): Promise<Reader> {
+/** The languages read: both, or one alone (faster, and fewer wrong guesses from the other script). */
+export type OcrLangs = "both" | "ara" | "eng";
+
+/** A started engine for `langs`; `stop` frees it. */
+export async function reader(langs: OcrLangs = "both"): Promise<Reader> {
   const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker(["ara", "eng"], 1, {
+  const worker = await createWorker(langs === "both" ? ["ara", "eng"] : [langs], 1, {
     workerPath: asset("worker.min.js"),
     corePath: asset(WebAssembly.validate(SIMD) ? "core-simd.js" : "core.js"),
     langPath: asset("").replace(/\/$/, ""),
@@ -55,13 +61,32 @@ async function pageHasText(doc: PDFDocumentProxy, n: number): Promise<boolean> {
 }
 
 export type OcrProgress = { page: number; of: number };
-export type OcrResult = { bytes: Uint8Array; read: number; hadText: number };
+/** `text`: what was read, page by page (pages that already had text are not in it). */
+export type OcrResult = { bytes: Uint8Array; read: number; hadText: number; text: string };
+/** `pages`: only these (0-based); the rest are left as they are. */
+export type OcrOpts = { langs?: OcrLangs; pages?: number[] };
+
+/**
+ * A line found on a page that was turned `deg` (as `rotateGray` turns) to straighten it, put back
+ * where it is on the page as it was: its middle turned back, its size kept.
+ */
+export function unturnLine(l: OcrLine, w: number, h: number, deg: number): OcrLine {
+  if (!deg) return l;
+  const a = (deg * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [mx, my] = [(l.x0 + l.x1) / 2 - w / 2, (l.y0 + l.y1) / 2 - h / 2];
+  const [x, y] = [w / 2 + mx * c - my * s, h / 2 + mx * s + my * c];
+  const [hw, hh] = [(l.x1 - l.x0) / 2, (l.y1 - l.y0) / 2];
+  return { ...l, x0: x - hw, x1: x + hw, y0: y - hh, y1: y + hh };
+}
 
 /**
  * Gets a page picture ready to be read: grey, with the faintest ink made black and the paper white.
  * Faded scans, coloured paper and grey photocopies read far better that way. Works in place.
  */
 export function prepareForOcr(rgba: Uint8ClampedArray, w: number, h: number): void {
+  // Shadows and uneven light first: each part of the page measured against the paper around it.
+  if (w >= 64 && h >= 64) rgba.set(enhance({ rgba, w, h }, "clean").rgba);
   const g = grayOf({ rgba, w, h });
   const [lo, hi] = levelsOf(g);
   for (let i = 0; i < w * h; i++) {
@@ -77,10 +102,13 @@ export function ocrLanes(android: boolean, cores: number): number {
 }
 
 /** `bytes` with an invisible text layer on every page that has no text yet. */
-export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgress) => void, signal?: AbortSignal): Promise<OcrResult> {
+export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgress) => void, signal?: AbortSignal, opts: OcrOpts = {}): Promise<OcrResult> {
   const doc = await openPdf(bytes); // openPdf copies: `bytes` is written to below
   const readers: Reader[] = [];
   const byPage: Mark[][] = [];
+  const textOf: string[] = [];
+  const only = opts.pages && new Set(opts.pages);
+  const langs = opts.langs ?? "both";
   let hadText = 0;
   let done = 0;
   let stopped = false;
@@ -92,18 +120,20 @@ export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgr
     const todo: number[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
       signal?.throwIfAborted();
+      if (only && !only.has(n - 1)) continue;
       if (await pageHasText(doc, n)) hadText++;
       else {
         todo.push(n);
-        if (!early) (early = reader()).catch(() => {});
+        if (!early) (early = reader(langs)).catch(() => {});
       }
     }
     done = hadText;
-    onProgress({ page: done, of: doc.numPages });
+    const of = todo.length + hadText;
+    onProgress({ page: done, of });
     const lanes = Math.min(todo.length, ocrLanes(isAndroid(), navigator.hardwareConcurrency ?? 2));
     let next = 0;
     const lane = async () => {
-      const starting = early ?? reader();
+      const starting = early ?? reader(langs);
       early = null;
       const ocr = await starting;
       // Another lane failed while this engine was starting: free it at once.
@@ -126,14 +156,24 @@ export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgr
         await page.render({ canvas: c, canvasContext: ctx, viewport: vp } as never).promise;
         const img = ctx.getImageData(0, 0, c.width, c.height);
         prepareForOcr(img.data, c.width, c.height);
+        // A tilted scan is straightened before reading (lines found more reliably), and what is
+        // found is put back where it sits on the tilted page.
+        const g = grayOf({ rgba: img.data, w: c.width, h: c.height });
+        const skew = estimateSkew(g, c.width, c.height);
+        const tilt = Math.abs(skew) >= MIN_SKEW ? skew : 0;
+        if (tilt) {
+          const straight = rotateGray(g, c.width, c.height, tilt);
+          for (let i = 0; i < straight.length; i++) img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = straight[i];
+        }
         ctx.putImageData(img, 0, 0);
-        const lines = await ocr.read(c);
+        const lines = (await ocr.read(c)).map((l) => unturnLine(l, c.width, c.height, tilt));
         c.width = c.height = 0;
+        textOf[n] = lines.map((l) => l.text.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
         // The crop box and turn as pdf.js shows the page (view = crop box, rotate = its turn).
         const [x0, y0, x1, y1] = page.view;
         byPage[n] = ocrMarks(n - 1, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, page.rotate, scale, lines);
         page.cleanup();
-        onProgress({ page: ++done, of: doc.numPages });
+        onProgress({ page: ++done, of });
       }
     };
     await Promise.all(Array.from({ length: lanes }, lane));
@@ -146,6 +186,11 @@ export async function makeSearchable(bytes: Uint8Array, onProgress: (p: OcrProgr
   }
   const marks = byPage.flat();
   const read = done - hadText;
-  if (!marks.length) return { bytes, read, hadText };
-  return { bytes: await writeMarks(bytes, marks, await editorFonts(marks), { flatten: true }), read, hadText };
+  // Page by page, each under its number, for the .txt copy.
+  const text = textOf
+    .map((s, n) => (s ? `--- ${n} ---\n${s}` : ""))
+    .filter(Boolean)
+    .join("\n\n");
+  if (!marks.length) return { bytes, read, hadText, text };
+  return { bytes: await writeMarks(bytes, marks, await editorFonts(marks), { flatten: true }), read, hadText, text };
 }

@@ -157,34 +157,100 @@ export function packBits(g: Uint8Array, w: number, h: number, thr: number): Uint
   return out;
 }
 
-export type CleanOpts = { mode: ScanMode; straighten: boolean };
+/**
+ * A page with next to no ink once the outer edges are left out (a scanner's blank side, a separator
+ * sheet): under 0.15% of its pixels dark. `g` has had its levels stretched (paper white).
+ */
+export function isBlank(g: Uint8Array, w: number, h: number): boolean {
+  const [mx, my] = [Math.floor(w * 0.06), Math.floor(h * 0.06)];
+  let ink = 0;
+  let all = 0;
+  for (let y = my; y < h - my; y += 2)
+    for (let x = mx; x < w - mx; x += 2) {
+      all++;
+      if (g[y * w + x] < 128) ink++;
+    }
+  return all > 0 && ink / all < 0.0015;
+}
 
-/** One page cleaned. `jpeg` turns pixels into a JPEG (the browser's canvas). */
-export async function cleanPage(px: Pixels, opts: CleanOpts, jpeg: (p: Pixels) => Promise<Uint8Array>): Promise<CleanPage & { skew: number }> {
+/**
+ * Turns white the dark areas that touch the picture's edge and stay near it: the black bands a
+ * scanner leaves round the paper, and a book's dark gutter. Text inside the page is never reached.
+ * Returns how many pixels changed. Works in place on stretched grey pixels.
+ */
+export function clearEdges(g: Uint8Array, w: number, h: number, dark = 90, band = 0.1): number {
+  const [bx, by] = [Math.max(2, Math.floor(w * band)), Math.max(2, Math.floor(h * band))];
+  const inBand = (x: number, y: number) => x < bx || x >= w - bx || y < by || y >= h - by;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  const push = (x: number, y: number) => {
+    const i = y * w + x;
+    if (!seen[i] && g[i] < dark) {
+      seen[i] = 1;
+      stack.push(i);
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    push(x, 0);
+    push(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    push(0, y);
+    push(w - 1, y);
+  }
+  let n = 0;
+  while (stack.length) {
+    const i = stack.pop()!;
+    const [x, y] = [i % w, (i / w) | 0];
+    if (!inBand(x, y)) continue;
+    g[i] = 255;
+    n++;
+    if (x > 0) push(x - 1, y);
+    if (x < w - 1) push(x + 1, y);
+    if (y > 0) push(x, y - 1);
+    if (y < h - 1) push(x, y + 1);
+  }
+  return n;
+}
+
+/** `edges`: clear dark scanner edges (`clearEdges`). */
+export type CleanOpts = { mode: ScanMode; straighten: boolean; edges?: boolean };
+
+/** One page cleaned. `jpeg` turns pixels into a JPEG (the browser's canvas). `blank`: it has next to no ink. */
+export async function cleanPage(px: Pixels, opts: CleanOpts, jpeg: (p: Pixels) => Promise<Uint8Array>): Promise<CleanPage & { skew: number; blank: boolean }> {
   const { w, h } = px;
   let g = grayOf(px);
   const skew = opts.straighten ? estimateSkew(g, w, h) : 0;
   if (opts.mode === "color") {
     const turned = rotateRgba(px, skew);
-    const [lo, hi] = levelsOf(skew ? grayOf(turned) : g);
+    const tg = skew ? grayOf(turned) : g;
+    const [lo, hi] = levelsOf(tg);
     const d = turned.rgba;
     for (let i = 0; i < d.length; i += 4) {
       d[i] = stretch(d[i], lo, hi);
       d[i + 1] = stretch(d[i + 1], lo, hi);
       d[i + 2] = stretch(d[i + 2], lo, hi);
     }
-    return { kind: "jpeg", bytes: await jpeg(turned), w, h, skew };
+    const sg = tg.map((v) => stretch(v, lo, hi));
+    if (opts.edges) {
+      const before = sg.slice();
+      clearEdges(sg, w, h);
+      for (let i = 0; i < sg.length; i++) if (sg[i] !== before[i]) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255;
+    }
+    return { kind: "jpeg", bytes: await jpeg(turned), w, h, skew, blank: isBlank(sg, w, h) };
   }
   g = rotateGray(g, w, h, skew);
   const [lo, hi] = levelsOf(g);
   for (let i = 0; i < g.length; i++) g[i] = stretch(g[i], lo, hi);
-  if (opts.mode === "bw") return { kind: "bits", bits: packBits(g, w, h, otsu(g)), w, h, skew };
+  if (opts.edges) clearEdges(g, w, h);
+  const blank = isBlank(g, w, h);
+  if (opts.mode === "bw") return { kind: "bits", bits: packBits(g, w, h, otsu(g)), w, h, skew, blank };
   const rgba = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < g.length; i++) {
     rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = g[i];
     rgba[i * 4 + 3] = 255;
   }
-  return { kind: "jpeg", bytes: await jpeg({ rgba, w, h }), w, h, skew };
+  return { kind: "jpeg", bytes: await jpeg({ rgba, w, h }), w, h, skew, blank };
 }
 
 /** A PDF of cleaned pages, each the size (in points) it had. */

@@ -1499,8 +1499,17 @@ async function pixelsJpeg({ rgba, w, h }: Pixels): Promise<Uint8Array> {
 function ScanTool({ fail }: { fail(e: unknown): void }) {
   const t = useT();
   const [src, setSrc] = useState<Source | null>(null);
-  const [mode, setMode] = useState<ScanMode>("gray");
-  const [straighten, setStraighten] = useState(true);
+  // The look and the clean-ups come back from last time.
+  const [o, setO] = useState(() => {
+    const v = loadToolOpts("scanClean", { mode: "gray", straighten: true, edges: true, dropBlank: false });
+    return { ...v, mode: (["color", "gray", "bw"].includes(v.mode) ? v.mode : "gray") as ScanMode };
+  });
+  const set = (p: Partial<typeof o>) => {
+    const next = { ...o, ...p };
+    setO(next);
+    saveToolOpts("scanClean", next);
+  };
+  const { mode, straighten } = o;
   const [progress, setProgress] = useState("");
   const [saved, setSaved] = useState<Saved[]>([]);
   const { busy, run } = useBusy();
@@ -1516,14 +1525,22 @@ function ScanTool({ fail }: { fail(e: unknown): void }) {
       <div className="split-modes" role="radiogroup" aria-label={t.scanMode}>
         {(["color", "gray", "bw"] as const).map((k) => (
           <label key={k} className="radio-row">
-            <input type="radio" name="scan-mode" checked={mode === k} onChange={() => setMode(k)} />
+            <input type="radio" name="scan-mode" checked={mode === k} onChange={() => set({ mode: k })} />
             <span>{t.scanModes[k]}</span>
           </label>
         ))}
       </div>
       <label className="check">
-        <input type="checkbox" checked={straighten} onChange={(e) => setStraighten(e.target.checked)} />
+        <input type="checkbox" checked={straighten} onChange={(e) => set({ straighten: e.target.checked })} />
         <span>{t.scanStraighten}</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={o.edges} onChange={(e) => set({ edges: e.target.checked })} />
+        <span>{t.scanEdges}</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={o.dropBlank} onChange={(e) => set({ dropBlank: e.target.checked })} />
+        <span>{t.scanDropBlank}</span>
       </label>
       {progress && <p className="settings-hint" role="status">{progress}</p>}
       <div className="convert-actions">
@@ -1535,18 +1552,24 @@ function ScanTool({ fail }: { fail(e: unknown): void }) {
             run(async () => {
               const pages: { page: CleanPage; size: [number, number] }[] = [];
               let turned = 0;
+              let blanks = 0;
               setSaved([]);
               for (let i = 0; i < n; i++) {
                 setProgress(t.scanProgress(i + 1, n));
                 const page = await src.doc.getPage(i + 1);
                 const vp = page.getViewport({ scale: 1 });
                 const px = await renderPagePixels(src.doc, i, 200);
-                const done = await cleanPage(px, { mode, straighten }, pixelsJpeg);
+                const done = await cleanPage(px, { mode, straighten, edges: o.edges }, pixelsJpeg);
                 if (Math.abs(done.skew) >= 0.2) turned++;
+                // Blank sides are left out, but never every page.
+                if (o.dropBlank && done.blank && blanks < n - 1) {
+                  blanks++;
+                  continue;
+                }
                 pages.push({ page: done, size: [vp.width, vp.height] });
               }
               const out = await cleanedPdf(pages);
-              setProgress(straighten ? t.scanTurned(turned) : "");
+              setProgress([straighten ? t.scanTurned(turned) : "", o.dropBlank && blanks ? t.scanBlanks(blanks) : ""].filter(Boolean).join(" "));
               setSaved([await save(out, suffixName(src.name, "cleaned"), src)]);
             }, (e) => {
               setProgress("");
@@ -1753,6 +1776,19 @@ function OcrTool({ fail }: { fail(e: unknown): void }) {
   const [progress, setProgress] = useState("");
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState<Saved[]>([]);
+  // Which languages are read, and a .txt copy of the text; remembered.
+  const [o, setO] = useState(() => {
+    const v = loadToolOpts("ocr", { langs: "both", txt: false });
+    return { ...v, langs: (["both", "ara", "eng"].includes(v.langs) ? v.langs : "both") as "both" | "ara" | "eng" };
+  });
+  const set = (p: Partial<typeof o>) => {
+    const next = { ...o, ...p };
+    setO(next);
+    saveToolOpts("ocr", next);
+  };
+  const count = usePageCount(file);
+  const [pages, setPages] = useState("");
+  const only = onlyPages(pages, count);
   const { busy, run } = useBusy();
   // The text reader's code (and tesseract.js) loads while a file is being picked, not after "Run".
   useEffect(() => void import("../ocr/ocr").then((m) => m.preloadOcr()).catch(() => {}), []);
@@ -1763,6 +1799,25 @@ function OcrTool({ fail }: { fail(e: unknown): void }) {
         <span className="job-name"><FileName name={file.name} /></span>
       </p>
       <p className="settings-hint">{t.ocrHint}</p>
+      <div className="pref">
+        <span className="field-label">{t.ocrLangs}</span>
+        <div className="segmented">
+          {([
+            ["both", t.ocrBoth],
+            ["ara", t.ocrArabic],
+            ["eng", t.ocrEnglish],
+          ] as const).map(([v, label]) => (
+            <button key={v} aria-pressed={o.langs === v} onClick={() => set({ langs: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <PagesField value={pages} onChange={setPages} count={count} />
+      <label className="check">
+        <input type="checkbox" checked={o.txt} onChange={(e) => set({ txt: e.target.checked })} />
+        <span>{t.ocrTxt}</span>
+      </label>
       {(progress || note) && (
         <p className="settings-hint" role="status">
           {busy ? progress : note}
@@ -1772,14 +1827,16 @@ function OcrTool({ fail }: { fail(e: unknown): void }) {
         <Results saved={saved} />
         <button
           className="btn btn-primary"
-          disabled={busy}
+          disabled={busy || only === null}
           onClick={() =>
             run(async () => {
               setNote("");
               const { makeSearchable } = await import("../ocr/ocr");
-              const r = await makeSearchable(await readShownOr(file.ref), (p) => setProgress(t.ocrReading(p.page, p.of)));
+              const r = await makeSearchable(await readShownOr(file.ref), (p) => setProgress(t.ocrReading(p.page, p.of)), undefined, { langs: o.langs, pages: only ?? undefined });
               if (!r.read) return setNote(t.ocrNothing);
-              setSaved([await saveOutput(r.bytes, suffixName(file.name, "searchable"), folderOf(file.ref), "application/pdf")]);
+              const out = [await saveOutput(r.bytes, suffixName(file.name, "searchable"), folderOf(file.ref), "application/pdf")];
+              if (o.txt && r.text) out.push(await saveOutput(new TextEncoder().encode(r.text), suffixName(file.name, "text", "txt"), folderOf(file.ref), "text/plain"));
+              setSaved(out);
               setNote(t.ocrDone(r.read));
             }, fail)
           }
