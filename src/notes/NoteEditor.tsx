@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { EditorContent } from "@tiptap/react";
 import {
   Archive, ArrowRight, Bell, BookOpen, Copy, CopyPlus, Download, Ellipsis, EyeOff, FileText, Folder as FolderIcon, History, LayoutTemplate, ListX, Maximize2, Palette, Pin, PinOff,
@@ -12,7 +12,7 @@ import { BACK_SCREEN, useBack } from "../shell/back";
 import { ICON } from "../shell/icons";
 import Presence from "../ui/Presence";
 import { copyText } from "../ui/clipboard";
-import { countText, plainOf, type Rich } from "../write/engine";
+import { liveText, NO_TEXT, plainOf, type Rich } from "../write/engine";
 import { DEFAULT_SETUP, type PageSetup } from "../write/export";
 import { readInk, type Drawing } from "../write/ink";
 import { pickBlobs, pictureUrl } from "../write/media";
@@ -163,9 +163,8 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
-  const text = editor ? plainOf(editor.getJSON()) : "";
+  const { text, counts } = editor ? liveText(editor.state.doc) : NO_TEXT;
   const full = () => [title.trim(), text].filter(Boolean).join("\n\n");
-  const counts = useMemo(() => countText(text), [text]);
   const name = title.trim() || text.split("\n")[0]?.slice(0, 60) || w.note;
   const setup: PageSetup = { ...DEFAULT_SETUP, font: FONT_OF[meta.font], sizePt: [11, 12, 15][meta.size], lineHeight: meta.loose ? 2 : 1.6 };
   const html = () => `${title.trim() ? `<p data-role="title">${title.trim().replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!)}</p>` : ""}${editor!.getHTML()}`;

@@ -10,6 +10,8 @@ import type { PageSetup } from "../write/export";
 import { PAPER_MM } from "../convert/paper";
 import { breakRuns, PX_MM, type Break, type Unit } from "./docs";
 import { linesOf, numberLines } from "./lines";
+import { footnotesOf } from "../write/blocks";
+import { changedBlocks } from "../write/perBlock";
 
 const KEY = new PluginKey<{ set: DecorationSet }>("pages");
 /** The desk showing between two pages. */
@@ -91,7 +93,7 @@ const headRow = (table: PMNode): PMNode | null => {
 const SPLIT = new Set(["bulletList", "orderedList", "taskList", "listItem", "taskItem", "blockquote", "timeline"]);
 
 /** The document as units to lay out, measured with the pages' own gaps taken away. `k`: how much it is zoomed. */
-function unitsOf(view: EditorView, k: number): Unit[] {
+function unitsOf(view: EditorView, k: number, heights?: WeakMap<PMNode, number>): Unit[] {
   const box = (el: Element) => {
     const r = el.getBoundingClientRect();
     return { top: r.top / k, bottom: r.bottom / k };
@@ -99,8 +101,8 @@ function unitsOf(view: EditorView, k: number): Unit[] {
   const lines = (node: PMNode, pos: number, el: HTMLElement, top: number, bottom: number): Unit["line"] => {
     const [from, to] = [pos + 1, pos + 1 + node.content.size];
     if (to - from < 2) return undefined;
-    const s = getComputedStyle(el);
-    const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.4;
+    // Asked for only by a paragraph that does not fit its page: reading it for every one is slow.
+    let lh = 0;
     const at = (p: number) => {
       let r = view.coordsAtPos(p, 1);
       if (!r.top && !r.bottom) r = view.coordsAtPos(Math.min(to, p + 1), -1);
@@ -122,6 +124,10 @@ function unitsOf(view: EditorView, k: number): Unit[] {
       return a;
     };
     return (limit) => {
+      if (!lh) {
+        const s = getComputedStyle(el);
+        lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.4;
+      }
       let p = first(limit);
       if (p === null) return null;
       // At least two lines stay, and two go when there are that many: a paragraph of three is
@@ -136,6 +142,7 @@ function unitsOf(view: EditorView, k: number): Unit[] {
     const el = view.nodeDOM(pos);
     if (!(el instanceof HTMLElement)) return null;
     const u: Unit = { ...box(el), at: pos };
+    heights?.set(node, u.bottom - u.top);
     if (node.attrs.newPage) u.fresh = true;
     if (node.attrs.keepNext || node.type.name === "heading" || node.attrs.role === "title") u.keep = true;
     if (node.type.name === "paragraph") u.line = lines(node, pos, el, u.top, u.bottom);
@@ -168,8 +175,29 @@ function unitsOf(view: EditorView, k: number): Unit[] {
   return list(view.state.doc, -1);
 }
 
+/**
+ * Whether `now` lies on its pages just as `was` did: all that changed is the words of one paragraph (or
+ * heading) that is still as tall as `heights` says, with no page ending inside it.
+ */
+function samePlace(view: EditorView, was: PMNode, now: PMNode, heights: WeakMap<PMNode, number>, k: number): boolean {
+  const { from, endA, endB } = changedBlocks(was, now);
+  if (from === endA && from === endB) return true;
+  if (endA !== from + 1 || endB !== from + 1) return false;
+  const [a, b] = [was.child(from), now.child(from)];
+  const tall = heights.get(a);
+  if (!a.isTextblock || tall === undefined || !a.sameMarkup(b)) return false;
+  if (footnotesOf(was).map((n) => n.text).join("\0") !== footnotesOf(now).map((n) => n.text).join("\0")) return false;
+  let pos = 0;
+  for (let i = 0; i < from; i++) pos += now.child(i).nodeSize;
+  const el = view.nodeDOM(pos);
+  if (!(el instanceof HTMLElement) || el.querySelector(".dc-gap")) return false;
+  if (Math.abs(el.getBoundingClientRect().height / k - tall) > 0.5) return false;
+  heights.set(b, tall);
+  return true;
+}
+
 /** Where the pages of a text end. `k`: how much it is zoomed. */
-export const findPages = (view: EditorView, setup: PageSetup, k: number) => breakRuns(unitsOf(view, k), { base: pageBox(setup).text, turned: pageBox(setup, true).text });
+export const findPages = (view: EditorView, setup: PageSetup, k: number, heights?: WeakMap<PMNode, number>) => breakRuns(unitsOf(view, k, heights), { base: pageBox(setup).text, turned: pageBox(setup, true).text });
 
 /** What a text takes: for each page whether it is turned, and (when they show) the lines' numbers with how far down each is. */
 export type Laid = { papers: boolean[]; lines: [number, number][] };
@@ -192,6 +220,10 @@ export const Pages = Extension.create<{ onPages(l: Laid): void }, { setup: PageS
           let shown = "";
           let told = "";
           let cost = 0;
+          let since = 0;
+          // The text as it was when its pages were last right, and how tall its blocks were.
+          let sure: PMNode | null = null;
+          const heights = new WeakMap<PMNode, number>();
           const put = (set: DecorationSet) => view.dispatch(view.state.tr.setMeta(KEY, { set }).setMeta("addToHistory", false));
           const gap = (b: Break, setup: PageSetup): [string, Decoration] => {
             const box = pageBox(setup);
@@ -223,14 +255,15 @@ export const Pages = Extension.create<{ onPages(l: Laid): void }, { setup: PageS
             const scroll = view.dom.closest<HTMLElement>(".dc-desk-scroll");
             if (!sheet || !view.dom.offsetWidth) return;
             const began = performance.now();
+            const k = view.dom.getBoundingClientRect().width / view.dom.offsetWidth || 1;
+            if (sure && samePlace(view, sure, view.state.doc, heights, k)) return void (sure = view.state.doc);
             const top = scroll?.scrollTop ?? 0;
             sheet.dataset.measure = "";
             let found: ReturnType<typeof breakRuns>;
-            const k = view.dom.getBoundingClientRect().width / view.dom.offsetWidth || 1;
             let gaps: [string, Decoration][];
             try {
               // The page may be drawn zoomed: sizes are read back to what they are at 100 %.
-              found = findPages(view, setup, k);
+              found = findPages(view, setup, k, heights);
               gaps = found.breaks.map((b) => gap(b, setup));
             } finally {
               delete sheet.dataset.measure;
@@ -262,22 +295,31 @@ export const Pages = Extension.create<{ onPages(l: Laid): void }, { setup: PageS
             const said = JSON.stringify([turned, lines]);
             if (said !== told) options.onPages({ papers: turned, lines });
             told = said;
+            sure = view.state.doc;
             cost = performance.now() - began;
           };
           const later = () => {
-            // A long document is measured less often, so typing in it stays quick.
-            if (!timer) timer = window.setTimeout(measure, Math.min(600, 40 + cost * 5));
+            // A long document waits for a pause in the typing (but not for ever), so typing in it stays quick.
+            const now = performance.now();
+            if (!timer) since = now;
+            clearTimeout(timer);
+            timer = window.setTimeout(measure, Math.max(0, Math.min(40 + Math.min(260, cost * 2), since + 40 + Math.min(1500, cost * 10) - now)));
           };
-          storage.redo = later;
+          /** Something other than the words changed: everything is measured again. */
+          const again = () => {
+            sure = null;
+            later();
+          };
+          storage.redo = again;
           later();
           // Pictures and fonts that finish loading move what follows them.
-          view.dom.addEventListener("load", later, true);
-          void document.fonts?.ready.then(later);
+          view.dom.addEventListener("load", again, true);
+          void document.fonts?.ready.then(again);
           return {
             update: (_, before) => void (before.doc !== view.state.doc && later()),
             destroy: () => {
               clearTimeout(timer);
-              view.dom.removeEventListener("load", later, true);
+              view.dom.removeEventListener("load", again, true);
             },
           };
         },

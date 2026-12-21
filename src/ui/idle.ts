@@ -27,3 +27,23 @@ export function whenIdle(f: () => void, after = 0, timeout = 2000): () => void {
 export function prefetch(load: () => Promise<unknown>, after = 0): () => void {
   return whenIdle(() => void load().catch(() => {}), after);
 }
+
+const waiting = new Set<() => void>();
+/**
+ * Runs small jobs of drawing after the screen they are on has shown, a few at a time with room between
+ * for a press or a scroll. Returns a function that takes the job back.
+ */
+export function inTurn(job: () => void): () => void {
+  if (!waiting.size) setTimeout(runSome);
+  waiting.add(job);
+  return () => void waiting.delete(job);
+}
+function runSome(): void {
+  let n = 0;
+  for (const job of waiting) {
+    waiting.delete(job);
+    job();
+    if (++n === 4) break;
+  }
+  if (waiting.size) setTimeout(runSome);
+}

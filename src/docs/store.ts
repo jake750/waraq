@@ -1,12 +1,11 @@
 // The documents on this device: their list, shared by the screens, each in a file of its own.
 
 import { useSyncExternalStore } from "react";
-import { getSchema } from "@tiptap/core";
 import { DOMSerializer, Node as PMNode } from "@tiptap/pm/model";
-import { EMPTY, richExtensions, validRich, type Rich } from "../write/engine";
+import { EMPTY, richSchema, validRich, type Rich } from "../write/engine";
 import { exportBody, type PageSetup } from "../write/export";
 import { appBackend, Library, newItemId, type Backend } from "../write/library";
-import { keepVersion } from "../write/versions";
+import { keepVersion, versionDue } from "../write/versions";
 import { cleanSources } from "./cite";
 import { blankDoc, cleanSetup, docDigest, TRASH_DAYS, type DocBody, type DocMeta } from "./docs";
 
@@ -21,7 +20,7 @@ const FOLDERS = "x-folders";
 /** The first blocks of a text as clean HTML for its small page (big pictures left out). */
 export function previewOf(doc: Rich): string {
   if (typeof document === "undefined") return "";
-  const schema = getSchema(richExtensions());
+  const schema = richSchema();
   const top: Rich = { type: "doc", content: (doc.content ?? []).slice(0, 14) };
   const box = document.createElement("div");
   box.append(DOMSerializer.fromSchema(schema).serializeFragment(PMNode.fromJSON(schema, top).content));
@@ -91,8 +90,10 @@ export class DocsStore {
 
   async save(meta: DocMeta, body: DocBody): Promise<DocMeta> {
     const next: DocMeta = { ...meta, ...docDigest(body.tabs?.length ? { type: "doc", content: [body.doc, ...body.tabs.map((t) => t.doc)].flatMap((d) => d.content ?? []) } : body.doc), preview: this.preview(body.doc), color: body.setup.color, updated: Date.now() };
-    const old = await this.body(meta.id).catch(() => null);
-    const versions = old ? keepVersion(old.versions, { at: meta.updated, title: meta.title, doc: old.doc, ...(old.tabs?.length ? { tabs: old.tabs } : {}) }, body.doc) : undefined;
+    // The text before this save is looked at only when a version of it is due.
+    const raw = (await this.lib.body(meta.id).catch(() => null)) as DocBody | null;
+    const old = raw && versionDue(raw.versions, meta.updated) ? await this.body(meta.id).catch(() => null) : null;
+    const versions = old ? keepVersion(old.versions, { at: meta.updated, title: meta.title, doc: old.doc, ...(old.tabs?.length ? { tabs: old.tabs } : {}) }, body.doc) : raw?.versions;
     this.put(next);
     await this.write(this.lib.save(next, { ...body, ...(versions?.length ? { versions } : {}) }));
     return next;

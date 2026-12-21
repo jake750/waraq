@@ -6,6 +6,7 @@ import { Extension, Mark, mergeAttributes, type Editor } from "@tiptap/core";
 import type { Mark as PMMark, MarkType, Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
+import { collector } from "./perBlock";
 
 const side = (name: "insertion" | "deletion", tag: "ins" | "del") =>
   Mark.create({
@@ -130,17 +131,17 @@ export type Suggestion = { id: string; at: number; pos: number; added: string; r
 /** The suggestions in the text, in reading order. */
 export function suggestionsOf(doc: PMNode): Suggestion[] {
   const all = new Map<string, Suggestion>();
-  doc.descendants((n, pos) => {
-    if (!n.isInline) return;
-    for (const m of n.marks) {
-      if (m.type.name !== "insertion" && m.type.name !== "deletion") continue;
-      const s = all.get(m.attrs.id) ?? { id: m.attrs.id, at: m.attrs.at, pos, added: "", removed: "" };
-      s[m.type.name === "insertion" ? "added" : "removed"] += n.text ?? "▨";
-      all.set(m.attrs.id, s);
-    }
-  });
+  for (const p of editsIn(doc)) {
+    const s = all.get(p.id) ?? { id: p.id, at: p.at, pos: p.pos, added: "", removed: "" };
+    s[p.kind] += p.text;
+    all.set(p.id, s);
+  }
   return [...all.values()];
 }
+const editsIn = collector<{ id: string; at: number; pos: number; kind: "added" | "removed"; text: string }>((n, pos, add) => {
+  if (!n.isInline) return;
+  for (const m of n.marks) if (m.type.name === "insertion" || m.type.name === "deletion") add({ id: m.attrs.id, at: m.attrs.at, pos, kind: m.type.name === "insertion" ? "added" : "removed", text: n.text ?? "▨" });
+});
 
 /** Takes suggestions into the text, or puts it back as it was. `id` null: all of them. */
 export function settle(editor: Editor, id: string | null, accept: boolean): void {

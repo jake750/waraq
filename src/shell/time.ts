@@ -21,15 +21,24 @@ export function ago(then: number, now: number): Ago {
   return { unit: days >= DATE_FROM_DAYS ? "date" : "d", n: days };
 }
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+/** A date format, made once: making one costs far more than using it, and a list needs one per row. */
+export function dateFormat(locale: string, o: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}${JSON.stringify(o)}`;
+  let f = formats.get(key);
+  if (!f) formats.set(key, (f = new Intl.DateTimeFormat(locale, o)));
+  return f;
+}
+
 /** A past day as "3 Nov", with the year only when it isn't this year's. */
 export function shortDate(then: number, now: number, locale: string): string {
   const sameYear = new Date(then).getFullYear() === new Date(now).getFullYear();
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(then);
+  return dateFormat(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(then);
 }
 
 /** When something happened, briefly: the time today, else the date and time ("3 Nov, 14:05"). */
 export function lastCheckText(then: number, locale: string, now = Date.now()): string {
   const sameDay = new Date(then).toDateString() === new Date(now).toDateString();
   const time: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
-  return new Intl.DateTimeFormat(locale, sameDay ? time : { day: "numeric", month: "short", ...time }).format(then);
+  return dateFormat(locale, sameDay ? time : { day: "numeric", month: "short", ...time }).format(then);
 }

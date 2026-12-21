@@ -11,19 +11,15 @@ import {
   ArrowUp,
   ChevronRight,
   CheckSquare,
-  ExternalLink,
-  BookOpen,
   FilePen,
   FilePlus2,
   FileStack,
-  FolderOpen,
   Hash,
   LayoutGrid,
   Minimize2,
   RotateCcw,
   RotateCw,
   Scissors,
-  Share2,
   SquareDashed,
   Trash2,
   Undo2,
@@ -78,14 +74,15 @@ import { canvasGrayJpeg, grayscalePdf } from "./grayscale";
 import { repairPdf } from "./repair";
 import { mergeOutlines, move as moveEntry, readOutline, remove as removeEntry, shift as shiftEntry, writeOutline, type Entry } from "./outlineEdit";
 import { asConvertError } from "../convert/errors";
-import { openOutput, revealOutput, saveOutput, shareOutput } from "../convert/native";
+import { saveOutput } from "../convert/native";
 import type { Saved } from "../convert/queue";
-import { OPEN_DOC, TOOL_DROP } from "../shell/events";
+import { TOOL_DROP } from "../shell/events";
 import { nearestInDirection } from "../ui/roving";
 import { assemble, groupsPreview, loadPdf, outlineGroups, pageWeights, parseRanges, partName, partsUnder, repeatsEarlier, sizeGroups, splitGroups, type PageSpec, type SplitMode } from "./pages";
 import { flattenOutline } from "../reader/outline";
 import { deleteSel, duplicateSel, insertAfter, moveSel, pickPages, rangeKeys, reverseSel, rotateSel, type Item } from "./organize";
 import MoreMenu from "../reader/MoreMenu";
+import { Results } from "./Results";
 import Presence from "../ui/Presence";
 import { compressPdf, fitWithin, maxDimFor, sizeAudit, toRgba, type EncodePixels, type Reencode, type SizeAudit } from "./compress";
 import { latinPrefix, numberPages, numbersPreview, sanitizePdf, type NumberOpts } from "./stamp";
@@ -422,51 +419,6 @@ function marked(text: string, query: string): ReactNode {
     </>
   );
 }
-
-/** Saved results with open / show in folder (PC) / share (phone). */
-export function Results({ saved, mime = "application/pdf" }: { saved: Saved[]; mime?: string }) {
-  const t = useT();
-  // A result that moved or has no app to open it says so, instead of a button that does nothing.
-  const [failed, setFailed] = useState(false);
-  if (!saved.length) return null;
-  const err = () => setFailed(true);
-  return (
-    <div className="tool-results" role="status">
-      <span className="tool-results-text">
-        {failed ? t.actionFailed : saved.length === 1 ? t.savedAs(saved[0].name) : t.savedParts(saved.length)}
-      </span>
-      {mime === "application/pdf" ? (
-        <>
-          {/* A PDF opens here, in Waraq's reader; the icon beside it hands it to another app. */}
-          <button className="btn btn-ghost btn-sm" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_DOC, { detail: savedRef(saved[0]) }))}>
-            <BookOpen size={ICON.sm} />
-            {saved.length > 1 ? t.openFirstPart : t.openInWaraq}
-          </button>
-          <button className="icon-btn" aria-label={t.openWithApp} title={t.openWithApp} onClick={() => openOutput(saved[0], mime).catch(err)}>
-            <ExternalLink size={ICON.sm} />
-          </button>
-        </>
-      ) : (
-        <button className="btn btn-ghost btn-sm" onClick={() => openOutput(saved[0], mime).catch(err)}>
-          <ExternalLink size={ICON.sm} />
-          {saved.length > 1 ? t.openFirstPart : t.openFile}
-        </button>
-      )}
-      {isAndroid() ? (
-        <button className="icon-btn" aria-label={t.share} title={t.share} onClick={() => shareOutput(saved[0], mime).catch(err)}>
-          <Share2 size={ICON.sm} />
-        </button>
-      ) : (
-        <button className="icon-btn" aria-label={t.showInFolder} title={t.showInFolder} onClick={() => revealOutput(saved[0]).catch(err)}>
-          <FolderOpen size={ICON.sm} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-const savedRef = (s: Saved): DocRef => (s.uri ? { kind: "uri", uri: s.uri } : { kind: "path", path: s.path });
-
 
 function Pick({ label, multiple, onPicked }: { label: string; multiple: boolean; onPicked(refs: DocRef[]): void }) {
   const t = useT();

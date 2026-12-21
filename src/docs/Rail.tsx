@@ -6,6 +6,7 @@ import { Check, MessageSquarePlus, Pencil, Trash2, Undo2, X } from "lucide-react
 import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
 import { newItemId } from "../write/library";
+import { commentsIn } from "../write/nodes";
 import { settle, suggestionsOf, type Suggestion } from "../write/review";
 import { useW } from "../write/strings";
 import type { Comment } from "./docs";
@@ -162,9 +163,7 @@ export function Rail({ editor, comments, draft, onDraft, onSet, onComment }: Car
   const now = draft ? "draft" : (here?.attrs.id as string | undefined);
   const doc = editor.state.doc;
   const places = new Map<string, number>();
-  doc.descendants((n, pos) => {
-    for (const m of n.marks) if (m.type.name === "comment" && !places.has(m.attrs.id)) places.set(m.attrs.id, pos);
-  });
+  for (const c of commentsIn(doc)) if (!places.has(c.id)) places.set(c.id, c.pos);
   const cards: Card[] = [
     ...comments.filter((c) => !c.done && places.has(c.id)).map((c) => ({ id: c.id, pos: places.get(c.id)!, y: 0, body: <CommentCard editor={editor} comment={c} comments={comments} onSet={onSet} open={now === c.id} /> })),
     ...suggestionsOf(doc).map((s) => ({ id: s.id, pos: s.pos, y: 0, body: <SuggestionCard editor={editor} s={s} /> })),

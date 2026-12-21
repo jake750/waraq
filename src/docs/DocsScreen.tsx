@@ -5,8 +5,9 @@ import { loadToolOpts, saveToolOpts } from "../prefs";
 import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
 import { BACK_SCREEN, useBack } from "../shell/back";
 import { ICON } from "../shell/icons";
-import { ago, shortDate } from "../shell/time";
+import { ago, dateFormat, shortDate } from "../shell/time";
 import { haptic } from "../ui/haptic";
+import { inTurn } from "../ui/idle";
 import { usePhone } from "../ui/breakpoints";
 import { EMPTY, type Rich } from "../write/engine";
 import { exportBody } from "../write/export";
@@ -31,9 +32,12 @@ const IMPORT = ".docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm,.epub";
 
 /** A page drawn small from clean HTML (it was sanitised when it was made). */
 function MiniPage({ html, color }: { html: string; color?: string | null }) {
+  // The screen shows first; its small pages are drawn right after it.
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => inTurn(() => setDrawn(true)), []);
   return (
     <div className="dc-mini" style={color ? { background: color } : undefined} aria-hidden>
-      <div className="rt dc-mini-in" dir="auto" dangerouslySetInnerHTML={{ __html: html }} />
+      <div className="rt dc-mini-in" dir="auto" dangerouslySetInnerHTML={{ __html: drawn ? html : "" }} />
     </div>
   );
 }
@@ -163,7 +167,7 @@ export default function DocsScreen({ onToast, incoming, onTaken }: { onToast: To
   const now = Date.now();
   const when = (at: number) => {
     const a = ago(at, now);
-    return a.unit === "date" ? shortDate(at, now, t.locale) : a.unit === "d" && a.n === 1 ? w.yesterday : a.unit === "now" ? w.justNow : new Intl.DateTimeFormat(t.locale, a.unit === "d" ? { weekday: "long" } : { hour: "2-digit", minute: "2-digit" }).format(at);
+    return a.unit === "date" ? shortDate(at, now, t.locale) : a.unit === "d" && a.n === 1 ? w.yesterday : a.unit === "now" ? w.justNow : dateFormat(t.locale, a.unit === "d" ? { weekday: "long" } : { hour: "2-digit", minute: "2-digit" }).format(at);
   };
   const at = menu && s.docs.find((d) => d.id === menu.id);
   const newFolder = (then?: (id: string) => void): Ask => ({

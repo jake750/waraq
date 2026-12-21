@@ -33,6 +33,7 @@ import Toast from "./shell/ToastSlip";
 import Presence from "./ui/Presence";
 import { haptic } from "./ui/haptic";
 import { prefetch } from "./ui/idle";
+import { sectionUsed, usedSections } from "./shell/sections";
 import { useSecureScreen } from "./ui/secureScreen";
 import RecentList from "./shell/RecentList";
 import PasswordPrompt from "./reader/PasswordPrompt";
@@ -77,6 +78,17 @@ const DocsScreen = lazy(loadDocs);
 const ScanSheet = lazy(loadScan);
 const ReaderScreen = lazy(loadReader);
 const ConvertScreen = lazy(loadConvert);
+/** What a section needs before it shows: its code, and for the notes and documents their list. */
+const READY: Partial<Record<Route, () => Promise<unknown>>> = {
+  reader: loadReader,
+  convert: loadConvert,
+  tools: loadTools,
+  editor: loadEditor,
+  notes: () => Promise.all([loadNotes(), import("./notes/store").then((m) => m.notesStore().load())]),
+  docs: () => Promise.all([loadDocs(), import("./docs/store").then((m) => m.docsStore().load())]),
+};
+/** How long after launch the sections used before are made ready. */
+const SECTIONS_MS = 2000;
 /** Starts loading a screen's code as soon as the user heads for it (hover, focus, touch). */
 const intentFor = (r: Route | QuickAction) => {
   if (r === "tools" || r === "merge" || r === "compress") void loadTools().catch(() => {});
@@ -216,6 +228,20 @@ export default function App() {
     const doc = open?.doc;
     setShownDocument(open?.ref ?? null, doc && (() => doc.getData()));
   }, [open]);
+  // The sections used before are made ready once the app is quiet, one at a time: they open at once.
+  useEffect(() => {
+    let stop = () => {};
+    const next = ([name, ...rest]: string[], after: number) => {
+      const load = READY[name as Route];
+      if (load) stop = prefetch(() => load().finally(() => next(rest, 0)), after);
+      else if (rest.length) next(rest, after);
+    };
+    next(usedSections(), SECTIONS_MS);
+    return () => stop();
+  }, []);
+  useEffect(() => {
+    if (route !== "home") sectionUsed(route);
+  }, [route]);
   // Reading a file, Edit is one tap away: its code loads once the pages are up and the app is quiet.
   useEffect(() => (route === "reader" ? prefetch(loadEditor, EDITOR_PREFETCH_MS) : undefined), [route]);
   // In the editor, what saving needs loads while the user works, so the first Save doesn't wait for

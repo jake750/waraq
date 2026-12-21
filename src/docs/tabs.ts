@@ -13,7 +13,12 @@ export type Room = { base: number; turned: number };
 type Store = { room: Room; version: number; redo(): void };
 
 const inTab = /\t/;
-const hasTab = (n: PMNode) => n.isTextblock && n.type.name !== "codeBlock" && inTab.test(n.textContent);
+const tabbed = new WeakMap<PMNode, boolean>();
+const hasTab = (n: PMNode) => {
+  let has = tabbed.get(n);
+  if (has === undefined) tabbed.set(n, (has = n.isTextblock && n.type.name !== "codeBlock" && inTab.test(n.textContent)));
+  return has;
+};
 
 /** Where the words of `el` from `after` up to `before` reach on the line `y` is on. */
 function reach(el: Element, after: Element, before: Element | null, y: number, decimal: boolean): number {

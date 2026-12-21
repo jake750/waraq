@@ -10,7 +10,7 @@ import { loadSaveFolder, loadToolOpts, saveToolOpts } from "../prefs";
 import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
 import { BACK_SCREEN, useBack } from "../shell/back";
 import { ICON } from "../shell/icons";
-import { ago, shortDate } from "../shell/time";
+import { ago, dateFormat, shortDate } from "../shell/time";
 import { foldText } from "../text/fold";
 import { haptic } from "../ui/haptic";
 import { useSecureScreen } from "../ui/secureScreen";
@@ -209,10 +209,9 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
 
   const exportHtml = async () => {
     const parts: string[] = [];
-    const { getSchema } = await import("@tiptap/core");
     const { Node: PMNode, DOMSerializer } = await import("@tiptap/pm/model");
-    const { richExtensions } = await import("../write/engine");
-    const schema = getSchema(richExtensions());
+    const { richSchema } = await import("../write/engine");
+    const schema = richSchema();
     for (const n of shown.filter((x) => picked?.has(x.id))) {
       const body = await store.body(n.id);
       if (!body) continue;
@@ -278,7 +277,7 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   const now = Date.now();
   const when = (at: number) => {
     const a = ago(at, now);
-    return a.unit === "date" ? shortDate(at, now, t.locale) : a.unit === "d" && a.n === 1 ? w.yesterday : a.unit === "now" ? w.justNow : new Intl.DateTimeFormat(t.locale, a.unit === "d" ? { weekday: "long" } : { hour: "2-digit", minute: "2-digit" }).format(at);
+    return a.unit === "date" ? shortDate(at, now, t.locale) : a.unit === "d" && a.n === 1 ? w.yesterday : a.unit === "now" ? w.justNow : dateFormat(t.locale, a.unit === "d" ? { weekday: "long" } : { hour: "2-digit", minute: "2-digit" }).format(at);
   };
   const press = useRef<{ id: string; timer: number; x: number; y: number; long: boolean } | null>(null);
   const card = (n: N.NoteMeta) => {

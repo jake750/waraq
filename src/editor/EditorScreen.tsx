@@ -75,7 +75,7 @@ import { DraftStore, type Draft } from "./drafts";
 import { saveOutput } from "../convert/native";
 import { asConvertError } from "../convert/errors";
 import type { Saved } from "../convert/queue";
-import { Results } from "../tools/ToolsScreen";
+import { Results } from "../tools/Results";
 import { emptyHistory, historyReduce } from "./history";
 import { COLORS, MID_WEIGHT, css, hexOf, isMarkup, linkText, newId, rgbOf, type Mark, type Rect, type Rgb, type Unit, type MeasureKind } from "./marks";
 import { duplicateMark, fitBox, moveMark, screenToUser, spanRect } from "./geometry";

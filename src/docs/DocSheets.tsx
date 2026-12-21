@@ -1,13 +1,12 @@
 // The editor's larger sheets: table options, versions with what changed, comparing, and sources.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getSchema } from "@tiptap/core";
 import { DOMSerializer, Node as PMNode } from "@tiptap/pm/model";
 import type { Editor } from "@tiptap/react";
 import { Trash2 } from "lucide-react";
 import { useT } from "../i18n";
 import { ICON } from "../shell/icons";
-import { plainOf, richExtensions, type Rich } from "../write/engine";
+import { plainOf, richSchema, type Rich } from "../write/engine";
 import { newItemId } from "../write/library";
 import { BorderPick } from "../write/PictureSheet";
 import { useW } from "../write/strings";
@@ -79,7 +78,7 @@ export function TableSheet({ editor, show, onClose }: { editor: Editor; show: bo
 function Reading({ doc }: { doc: Rich }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const schema = getSchema(richExtensions());
+    const schema = richSchema();
     box.current?.replaceChildren(DOMSerializer.fromSchema(schema).serializeFragment(PMNode.fromJSON(schema, doc).content));
     for (const p of box.current?.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li,td,th") ?? []) p.setAttribute("dir", "auto");
     box.current?.querySelector("ins,del")?.scrollIntoView({ block: "center" });

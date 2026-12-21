@@ -138,6 +138,9 @@
   list-style: none;
 }
 .dc-card {
+  /* Each holds a page drawn small: those out of view wait. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
   overflow: hidden;
   border: var(--hairline);
   border-radius: var(--r-md);

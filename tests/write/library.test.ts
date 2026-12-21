@@ -49,3 +49,37 @@ test("saves land in the order they were asked for", async () => {
 test("ids are what the file store accepts", () => {
   for (let i = 0; i < 50; i++) expect(newItemId()).toMatch(/^[a-z0-9-]{3,64}$/);
 });
+
+test("the item being worked on is not read back at every save, and never told wrong", async () => {
+  const { files, backend } = memory();
+  let reads = 0;
+  let full = false;
+  const counted: Backend = { ...backend, read: (k, id) => (reads++, backend.read(k, id)), write: (k, id, t) => (full ? Promise.reject(new Error("full")) : backend.write(k, id, t)) };
+  const lib = new Library<M, string>("docs", counted);
+  await lib.save({ id: "a", title: "" }, "one");
+  expect(await lib.body("a")).toBe("one");
+  await lib.save({ id: "a", title: "" }, "two");
+  expect(await lib.body("a")).toBe("two");
+  expect(reads).toBe(0);
+  // A save that failed: what the file holds is read again.
+  full = true;
+  await expect(lib.save({ id: "a", title: "" }, "three")).rejects.toThrow();
+  full = false;
+  expect(await lib.body("a")).toBe("two");
+  await lib.remove(["a"]);
+  expect(await lib.body("a")).toBeNull();
+  expect(files.has("docs/a")).toBe(false);
+});
+
+test("many items change and go together", async () => {
+  const { backend } = memory();
+  const lib = new Library<M, string>("notes", backend);
+  const ids = Array.from({ length: 30 }, (_, i) => `n${i}`);
+  for (const id of ids) await lib.save({ id, title: "old" }, `body ${id}`);
+  await lib.saveMetas(ids.map((id) => ({ id, title: "new" })));
+  const again = new Library<M, string>("notes", backend);
+  expect(await again.load()).toEqual(ids.map((id) => ({ id, title: "new" })));
+  expect(await again.body("n17")).toBe("body n17");
+  await again.remove(ids.slice(1));
+  expect(await again.load()).toHaveLength(1);
+});

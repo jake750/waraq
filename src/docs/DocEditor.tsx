@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DOMSerializer, Node as PMNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { EditorContent } from "@tiptap/react";
@@ -19,9 +19,9 @@ import ShortcutsDialog from "../shell/Shortcuts";
 import { copyText } from "../ui/clipboard";
 import Presence from "../ui/Presence";
 import { onRovingKey } from "../ui/roving";
-import { countText, eachNode, plainOf, type Rich } from "../write/engine";
+import { eachNode, liveText, NO_TEXT, plainOf, type Rich } from "../write/engine";
 import type { PageSetup } from "../write/export";
-import { deviceFaces, FACES, writesArabic } from "../write/fonts";
+import { deviceFaces, FACES, warmFaces, writesArabic } from "../write/fonts";
 import { readInk, type Drawing } from "../write/ink";
 import { newItemId } from "../write/library";
 import { blobUrl, pickBlobs } from "../write/media";
@@ -36,7 +36,7 @@ import { openLink } from "../reader/links";
 import { DOC_OPEN } from "../shell/events";
 import { bookmarksOf, stepAt } from "../write/blocks";
 import { setFullscreen } from "../reader/fullscreen";
-import { headingsOf } from "../write/nodes";
+import { commentsIn, headingsOf } from "../write/nodes";
 import { ExportSheet, FindBar, keepFocus, LinkBar, linkAsk, PictureBar, pictureAt, printRich, type Toast } from "../write/parts";
 import { useW } from "../write/strings";
 import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../write/useRich";
@@ -289,6 +289,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     onClose();
   };
   useBack(true, () => (full ? setFull(false) : focus ? setFocus(false) : void close()), BACK_SCREEN);
+  useEffect(warmFaces, []);
   // Full screen: the window without its bars, the document as it is. Left with the document.
   useEffect(() => {
     if (!full) return;
@@ -339,8 +340,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
     }
   };
 
-  const text = editor ? plainOf(editor.getJSON()) : "";
-  const counts = useMemo(() => countText(text), [text]);
+  const { text, counts } = editor ? liveText(editor.state.doc) : NO_TEXT;
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
     const on = (e: KeyboardEvent) => !e.defaultPrevented && keys.current(e);
@@ -377,8 +377,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   const unsolved = comments.filter((x) => !x.done);
   const edits = suggestionsOf(editor.state.doc);
   const railOn = !phone && prefs.notes && panel !== "comments" && !focus;
-  const marked = new Set<string>();
-  if (railOn && unsolved.length) editor.state.doc.descendants((n) => n.marks.forEach((m) => m.type.name === "comment" && marked.add(m.attrs.id as string)));
+  const marked = new Set(railOn && unsolved.length ? commentsIn(editor.state.doc).map((x) => x.id) : []);
   const cards = railOn && (!!draft || edits.length > 0 || unsolved.some((x) => marked.has(x.id)));
   const textPx = READ_PX[setup.width ?? "medium"];
   const fit = pageless ? (prefs.scale === FILL && textPx && room ? Math.floor((Math.max(1, (room - 72 - (cards ? RAIL : 0)) / textPx)) * 100) / 100 : 1) : room ? Math.floor(Math.max(0.4, (room - 72 - (cards ? RAIL : 0)) / Math.max(...laid.papers.map((p) => pageBox(setup, p).w))) * 100) / 100 : 1;
@@ -743,7 +742,7 @@ export default function DocEditor({ store, meta: first, body, isNew, query, phon
   ];
 
   // The three lists of the toolbar: each choice drawn as it will look.
-  const faces = [...FACES.map((f) => ({ family: f.family, name: w.faces[f.id] })), ...deviceFaces().map((f) => ({ family: f, name: f }))];
+  const faces = [...FACES.map((f) => ({ family: f.family, name: w.faces[f.id] })), ...deviceFaces(menu?.id === "font" || sheet === "commands").map((f) => ({ family: f, name: f }))];
   if (!faces.some((f) => f.family === face)) faces.push({ family: face, name: face });
   const lists: DocMenu[] = [
     {

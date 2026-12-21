@@ -134,6 +134,9 @@
 }
 .nt-card {
   position: relative;
+  /* Cards out of view are not laid out until they come near: a long list opens at once. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
   border-radius: var(--r-md);

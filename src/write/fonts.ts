@@ -16,6 +16,7 @@ import ruqaaAr from "@fontsource/aref-ruqaa/files/aref-ruqaa-arabic-400-normal.w
 import ruqaaLat from "@fontsource/aref-ruqaa/files/aref-ruqaa-latin-400-normal.woff2?url";
 import ruqaaArB from "@fontsource/aref-ruqaa/files/aref-ruqaa-arabic-700-normal.woff2?url";
 import ruqaaLatB from "@fontsource/aref-ruqaa/files/aref-ruqaa-latin-700-normal.woff2?url";
+import { whenIdle } from "../ui/idle";
 import { blobUrl } from "./media";
 
 /** `files`: [arabic, latin] for regular and bold; none for faces every system has. */
@@ -47,9 +48,29 @@ const widthOf = (font: string, text: string) => {
   pen.font = `40px ${font}`;
   return pen.measureText(text).width;
 };
-let found: string[] | undefined;
-/** Those of them this device really has. */
-export const deviceFaces = (): string[] => (found ??= COMMON.filter((f) => drawsIn(f, "mmWilQ", widthOf) || drawsIn(f, LETTERS, widthOf)));
+const found: string[] = [];
+let tried = 0;
+/** Tries the next face. The first use of one makes the system load it: that can take a tenth of a second. */
+function tryFace(): void {
+  const f = COMMON[tried++];
+  if (!drawsIn(f, "mmWilQ", widthOf) && !drawsIn(f, LETTERS, widthOf)) return;
+  found.push(f);
+  writesArabic(f);
+}
+/** Those of them this device really has. `all`: a list of them is on screen, so the ones not tried yet are tried now. */
+export function deviceFaces(all: boolean): string[] {
+  while (all && tried < COMMON.length) tryFace();
+  return found;
+}
+/** Tries them one at a time while the app is quiet, so opening a document never waits for them. Returns a cancel. */
+export function warmFaces(): () => void {
+  let stop = () => {};
+  const next = (after: number) => {
+    if (tried < COMMON.length) stop = whenIdle(() => (tried < COMMON.length && tryFace(), next(60)), after);
+  };
+  next(1500);
+  return () => stop();
+}
 
 const arabic = new Map<string, boolean>();
 /** Whether a face has Arabic letters of its own. Ours do, and may not be loaded yet to be measured. */

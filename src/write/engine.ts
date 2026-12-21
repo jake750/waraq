@@ -10,7 +10,7 @@ import { TableKit } from "@tiptap/extension-table";
 import TextAlign from "@tiptap/extension-text-align";
 import { BackgroundColor, Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
 import { Placeholder } from "@tiptap/extensions";
-import { Node as PMNode } from "@tiptap/pm/model";
+import { Node as PMNode, type Schema } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { safeLink } from "../convert/sanitize";
 import { Find } from "./find";
@@ -88,8 +88,11 @@ export function richExtensions(opts: { placeholder?: string; tags?: boolean; tas
   ];
 }
 
-/** The plain words of a stored text: a line per paragraph. */
-export function plainOf(doc: Rich | null | undefined): string {
+let schema: Schema | null = null;
+/** What a text may hold. Building it goes through every extension, so it is built once. */
+export const richSchema = (): Schema => (schema ??= getSchema(richExtensions()));
+
+const linesIn = (doc: Rich | null | undefined): string[] => {
   const lines: string[] = [];
   const walk = (n: Rich, line: { s: string } | null) => {
     if (n.type === "text") {
@@ -115,8 +118,11 @@ export function plainOf(doc: Rich | null | undefined): string {
     if (own) lines.push(own.s);
   };
   if (doc) walk(doc, null);
-  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
+  return lines;
+};
+const tidy = (s: string) => s.replace(/\n{3,}/g, "\n\n").trim();
+/** The plain words of a stored text: a line per paragraph. */
+export const plainOf = (doc: Rich | null | undefined): string => tidy(linesIn(doc).join("\n"));
 
 /** Every node of a stored text, depth first. */
 export function eachNode(doc: Rich | null | undefined, f: (n: Rich) => void): void {
@@ -135,10 +141,42 @@ export function countText(s: string): Counts {
   };
 }
 
+export const NO_TEXT = { text: "", counts: { words: 0, chars: 0, charsNoSpace: 0 } };
+const blockText = new WeakMap<PMNode, { text: string | null; counts: Counts }>();
+const docText = new WeakMap<PMNode, { text: string; counts: Counts }>();
+/** `plainOf` and `countText` of the text in an editor. Each block is read once, so it is cheap to ask after every key. */
+export function liveText(doc: PMNode): { text: string; counts: Counts } {
+  const known = docText.get(doc);
+  if (known) return known;
+  const parts: string[] = [];
+  const counts: Counts = { words: 0, chars: 0, charsNoSpace: 0 };
+  doc.forEach((block) => {
+    let b = blockText.get(block);
+    if (!b) {
+      const lines = linesIn(block.toJSON() as Rich);
+      const text = lines.length ? lines.join("\n") : null;
+      blockText.set(block, (b = { text, counts: countText(text ?? "") }));
+    }
+    if (b.text !== null) parts.push(b.text);
+    for (const k of ["words", "chars", "charsNoSpace"] as const) counts[k] += b.counts[k];
+  });
+  const raw = parts.join("\n");
+  const text = tidy(raw);
+  // The blank ends that `tidy` cuts off are not counted.
+  const ends = text ? raw.slice(0, raw.length - raw.trimStart().length) + raw.slice(raw.trimEnd().length) : raw;
+  counts.chars -= ends.replace(/\n/g, "").length;
+  const out = { text, counts };
+  docText.set(doc, out);
+  return out;
+}
+
+const sound = new WeakSet<object>();
 /** Whether a stored text fits what the editor knows; a damaged one must not crash the screen. */
 export function validRich(doc: unknown): doc is Rich {
+  if (doc && typeof doc === "object" && sound.has(doc)) return true;
   try {
-    PMNode.fromJSON(getSchema(richExtensions()), doc).check();
+    PMNode.fromJSON(richSchema(), doc).check();
+    sound.add(doc as object);
     return true;
   } catch {
     return false;

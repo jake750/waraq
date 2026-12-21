@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prefetch, whenIdle } from "../../src/ui/idle";
+import { inTurn, prefetch, whenIdle } from "../../src/ui/idle";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -51,5 +51,22 @@ describe("prefetch", () => {
     vi.advanceTimersByTime(50);
     expect(load).toHaveBeenCalledOnce();
     await Promise.resolve(); // no unhandled rejection
+  });
+});
+
+describe("inTurn", () => {
+  it("draws a few at a time, in order, and drops a job taken back", () => {
+    vi.useFakeTimers();
+    const ran: number[] = [];
+    const cancels = Array.from({ length: 7 }, (_, i) => inTurn(() => void ran.push(i)));
+    expect(ran).toEqual([]);
+    cancels[1]();
+    vi.advanceTimersToNextTimer();
+    expect(ran).toEqual([0, 2, 3, 4]);
+    vi.runAllTimers();
+    expect(ran).toEqual([0, 2, 3, 4, 5, 6]);
+    inTurn(() => void ran.push(9));
+    vi.runAllTimers();
+    expect(ran.at(-1)).toBe(9);
   });
 });

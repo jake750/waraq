@@ -4,10 +4,11 @@
 import { Extension, Mark, Node, mergeAttributes } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type EditorState, type StateField, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { letterDir } from "../text/side";
 import { pictureView } from "./blocks";
+import { changedBlocks, collector, patchDecorations, walkBlock } from "./perBlock";
 import { readStops, writeStops } from "./stops";
 
 declare module "@tiptap/core" {
@@ -251,16 +252,22 @@ export const Picture = Image.extend({
   addNodeView: () => pictureView,
 });
 
+/** Decorations that depend on nothing but the block they are in. */
+const perBlock = (make: (block: PMNode, pos: number) => Decoration[]): StateField<DecorationSet> => ({
+  init: (_, s) => {
+    const out: Decoration[] = [];
+    s.doc.forEach((block, pos) => void out.push(...make(block, pos)));
+    return DecorationSet.create(s.doc, out);
+  },
+  apply: (tr, old, before) => (tr.docChanged ? patchDecorations(old, before.doc, tr.doc, changedBlocks(before.doc, tr.doc), make) : old),
+});
+
 export type Heading = { level: number; text: string; pos: number };
 /** The headings of a document, in order (the title and subtitle lines are not headings). */
-export function headingsOf(doc: PMNode): Heading[] {
-  const out: Heading[] = [];
-  doc.descendants((n, pos) => {
-    if (n.type.name === "heading" && n.textContent.trim()) out.push({ level: n.attrs.level, text: n.textContent.trim(), pos });
-    return n.type.name !== "table";
-  });
-  return out;
-}
+export const headingsOf = collector<Heading>((n, pos, add) => {
+  if (n.type.name === "heading" && n.textContent.trim()) add({ level: n.attrs.level, text: n.textContent.trim(), pos });
+  return n.type.name !== "table";
+});
 
 /** A contents list made from the headings; it follows them as they change. */
 export const Toc = Node.create({
@@ -332,6 +339,11 @@ export const CommentMark = Mark.create({
   },
 });
 
+/** Every run of words a comment is about, in order. */
+export const commentsIn = collector<{ id: string; pos: number }>((n, pos, add) => {
+  for (const m of n.marks) if (m.type.name === "comment") add({ id: m.attrs.id as string, pos });
+});
+
 /** Letters, digits, marks and _ after a #, not inside a word (so "C#" and "a#b" are no tags). */
 export const TAG_RE = /(^|[\s(،,])#([\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]{0,39})/gu;
 
@@ -339,9 +351,9 @@ export const TAG_RE = /(^|[\s(،,])#([\p{L}\p{N}_][\p{L}\p{N}\p{M}_-]{0,39})/gu;
 export const Hashtags = Extension.create({
   name: "hashtags",
   addProseMirrorPlugins() {
-    const find = (doc: PMNode) => {
+    const find = (block: PMNode, at: number) => {
       const out: Decoration[] = [];
-      doc.descendants((n, pos) => {
+      walkBlock(block, at, (n, pos) => {
         if (n.type.name === "codeBlock") return false;
         if (!n.isText || !n.text?.includes("#")) return;
         for (const m of n.text.matchAll(TAG_RE)) {
@@ -349,13 +361,13 @@ export const Hashtags = Extension.create({
           out.push(Decoration.inline(at, at + m[2].length + 1, { class: "rt-tag" }));
         }
       });
-      return DecorationSet.create(doc, out);
+      return out;
     };
     const key = new PluginKey<DecorationSet>("hashtags");
     return [
       new Plugin<DecorationSet>({
         key,
-        state: { init: (_, s) => find(s.doc), apply: (tr, old) => (tr.docChanged ? find(tr.doc) : old) },
+        state: perBlock(find),
         props: { decorations: (s) => key.getState(s) },
       }),
     ];
@@ -364,10 +376,16 @@ export const Hashtags = Extension.create({
 
 /** The lines `dir="auto"` gets wrong, with the side they belong on: an empty line starts where the
  *  one before it did (the interface's side at the top), and a list or table follows its first letter. */
-export function lineSides(doc: PMNode, ui: "rtl" | "ltr"): { from: number; to: number; dir: "rtl" | "ltr" }[] {
-  const out: { from: number; to: number; dir: "rtl" | "ltr" }[] = [];
+type Side = { from: number; to: number; dir: "rtl" | "ltr" };
+export function lineSides(doc: PMNode, ui: "rtl" | "ltr"): Side[] {
+  const out: Side[] = [];
   let last = ui;
-  doc.descendants((n, pos) => {
+  doc.forEach((block, pos) => void (last = sidesIn(block, pos, last, out)));
+  return out;
+}
+/** The same for one block. `last`: the side of the line before it; gives back that of its own last line. */
+function sidesIn(block: PMNode, at: number, last: "rtl" | "ltr", out: Side[]): "rtl" | "ltr" {
+  walkBlock(block, at, (n, pos) => {
     const set = n.attrs.dir === "rtl" || n.attrs.dir === "ltr" ? (n.attrs.dir as "rtl" | "ltr") : null;
     if (n.type.spec.code) return false;
     if (n.isTextblock) {
@@ -379,7 +397,25 @@ export function lineSides(doc: PMNode, ui: "rtl" | "ltr"): { from: number; to: n
     if (!set && /list|item|^(table|toc|timeline|timelineStep)$/i.test(n.type.name)) out.push({ from: pos, to: pos + n.nodeSize, dir: letterDir(n.textContent) ?? last });
     return true;
   });
-  return out;
+  return last;
+}
+const lastSide = new WeakMap<PMNode, "rtl" | "ltr" | null>();
+/** The side of a block's last line with letters, or null when no line in it has any. */
+function ownSide(block: PMNode): "rtl" | "ltr" | null {
+  let s = lastSide.get(block);
+  if (s === undefined) {
+    const a = sidesIn(block, 0, "rtl", []);
+    lastSide.set(block, (s = a === sidesIn(block, 0, "ltr", []) ? a : null));
+  }
+  return s;
+}
+/** The side of the line before the `i`th block. */
+function sideBefore(doc: PMNode, i: number, ui: "rtl" | "ltr"): "rtl" | "ltr" {
+  while (i-- > 0) {
+    const s = ownSide(doc.child(i));
+    if (s) return s;
+  }
+  return ui;
 }
 
 const FRENCH = /\b(le|la|les|des|une|est|dans|pour|avec|qui|sur|et|du)\b/gi;
@@ -397,21 +433,21 @@ export const LineLangs = Extension.create({
   name: "lineLangs",
   addProseMirrorPlugins() {
     const key = new PluginKey<DecorationSet>("lineLangs");
-    const make = (doc: PMNode) => {
+    const make = (block: PMNode, at: number) => {
       const out: Decoration[] = [];
-      doc.descendants((n, pos) => {
+      walkBlock(block, at, (n, pos) => {
         if (!n.isTextblock) return;
         const lang = n.type.spec.code ? null : lineLang(n.textContent);
         if (n.type.spec.code) out.push(Decoration.node(pos, pos + n.nodeSize, { spellcheck: "false" }));
         else if (lang) out.push(Decoration.node(pos, pos + n.nodeSize, { lang }));
         return false;
       });
-      return DecorationSet.create(doc, out);
+      return out;
     };
     return [
       new Plugin<DecorationSet>({
         key,
-        state: { init: (_, s) => make(s.doc), apply: (tr, old) => (tr.docChanged ? make(tr.doc) : old) },
+        state: perBlock(make),
         props: { decorations: (s) => key.getState(s) },
       }),
     ];
@@ -421,17 +457,37 @@ export const LineLangs = Extension.create({
 export const LineSides = Extension.create({
   name: "lineSides",
   addProseMirrorPlugins() {
-    const key = new PluginKey<DecorationSet>("lineSides");
-    const make = (doc: PMNode) =>
-      DecorationSet.create(
-        doc,
-        lineSides(doc, typeof document !== "undefined" && document.documentElement.dir === "ltr" ? "ltr" : "rtl").map((l) => Decoration.node(l.from, l.to, { class: `rt-${l.dir}` })),
-      );
+    type Sides = { set: DecorationSet; ui: "rtl" | "ltr" };
+    const key = new PluginKey<Sides>("lineSides");
+    const uiSide = () => (typeof document !== "undefined" && document.documentElement.dir === "ltr" ? "ltr" : "rtl");
+    const look = (list: Side[]) => list.map((l) => Decoration.node(l.from, l.to, { class: `rt-${l.dir}` }));
+    const all = (doc: PMNode, ui: "rtl" | "ltr"): Sides => ({ ui, set: DecorationSet.create(doc, look(lineSides(doc, ui))) });
+    const patch = (old: Sides, a: PMNode, b: PMNode): Sides => {
+      const ch = changedBlocks(a, b);
+      // Lines without letters follow the one before them: go on until a block has a side of its own.
+      let [was, is] = [sideBefore(a, ch.endA, old.ui), sideBefore(b, ch.endB, old.ui)];
+      while (was !== is && ch.endB < b.childCount) {
+        const own = ownSide(b.child(ch.endB));
+        ch.endA++;
+        ch.endB++;
+        if (own) was = is = own;
+      }
+      let last = sideBefore(b, ch.from, old.ui);
+      const make = (block: PMNode, pos: number) => {
+        const out: Side[] = [];
+        last = sidesIn(block, pos, last, out);
+        return look(out);
+      };
+      return { ui: old.ui, set: patchDecorations(old.set, a, b, ch, make) };
+    };
     return [
-      new Plugin<DecorationSet>({
+      new Plugin<Sides>({
         key,
-        state: { init: (_, s) => make(s.doc), apply: (tr, old) => (tr.docChanged ? make(tr.doc) : old) },
-        props: { decorations: (s) => key.getState(s) },
+        state: {
+          init: (_, s) => all(s.doc, uiSide()),
+          apply: (tr, old, before) => (!tr.docChanged ? old : old.ui === uiSide() ? patch(old, before.doc, tr.doc) : all(tr.doc, uiSide())),
+        },
+        props: { decorations: (s) => key.getState(s)?.set },
       }),
     ];
   },

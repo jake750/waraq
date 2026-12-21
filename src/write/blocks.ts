@@ -7,6 +7,7 @@ import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/stat
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { letterDir } from "../text/side";
 import { mathLine, toMathML } from "./math";
+import { collector } from "./perBlock";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -77,13 +78,9 @@ export const Footnote = Node.create({
 });
 
 export type Note = { pos: number; text: string };
-export function footnotesOf(doc: PMNode): Note[] {
-  const out: Note[] = [];
-  doc.descendants((n, pos) => {
-    if (n.type.name === "footnote") out.push({ pos, text: n.attrs.text });
-  });
-  return out;
-}
+export const footnotesOf = collector<Note>((n, pos, add) => {
+  if (n.type.name === "footnote") add({ pos, text: n.attrs.text });
+});
 
 /** The notes themselves, listed under the text. Pressing one goes to its mark. */
 export const FootnoteList = Extension.create({
@@ -160,13 +157,9 @@ export const Bookmark = Node.create({
     return { insertBookmark: (name) => ({ chain }) => chain().insertContent({ type: this.name, attrs: { name } }).run() };
   },
 });
-export function bookmarksOf(doc: PMNode): { name: string; pos: number }[] {
-  const out: { name: string; pos: number }[] = [];
-  doc.descendants((n, pos) => {
-    if (n.type.name === "bookmark") out.push({ name: n.attrs.name, pos });
-  });
-  return out;
-}
+export const bookmarksOf = collector<{ name: string; pos: number }>((n, pos, add) => {
+  if (n.type.name === "bookmark") add({ name: n.attrs.name, pos });
+});
 
 export const STATUSES = ["todo", "doing", "wait", "done"] as const;
 export type StatusKind = (typeof STATUSES)[number];

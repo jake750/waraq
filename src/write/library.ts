@@ -37,12 +37,19 @@ export const appBackend = (): Backend => (typeof window !== "undefined" && "__TA
 /** Time first, so ids sort by age; lower case and digits only (library.rs checks). */
 export const newItemId = (now = Date.now()) => `${now.toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
 
+/** Does a job for each item, a few at a time (each is a file of its own). Stops at the first that fails. */
+async function inTurns<T>(items: T[], job: (t: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += 8) await Promise.all(items.slice(i, i + 8).map(job));
+}
+
 type File<M, B> = { v: 1; meta: M; body: B };
 
 export class Library<M extends { id: string }, B> {
   /** Reads and writes run one after another, in order: a later save never lands before an earlier one. */
   private queue: Promise<unknown> = Promise.resolve();
   private metas = new Map<string, M>();
+  /** The last item read or written: the one being worked on, which every save asks for again. */
+  private last: { id: string; body: B } | null = null;
 
   constructor(
     private kind: Kind,
@@ -69,11 +76,13 @@ export class Library<M extends { id: string }, B> {
         /* a broken index: rebuilt from the files below */
       }
       const known = new Map(index.map((m) => [m.id, m]));
-      for (const id of ids) {
-        if (known.has(id)) continue;
+      const lost = [...ids].filter((id) => !known.has(id));
+      const found = new Map<string, M>();
+      await inTurns(lost, async (id) => {
         const f = await this.readFile(id).catch(() => null);
-        if (f?.meta?.id === id) known.set(id, f.meta);
-      }
+        if (f?.meta?.id === id) found.set(id, f.meta);
+      });
+      for (const id of lost) if (found.has(id)) known.set(id, found.get(id)!);
       this.metas = known;
       return [...known.values()];
     });
@@ -85,12 +94,19 @@ export class Library<M extends { id: string }, B> {
   }
 
   body(id: string): Promise<B | null> {
-    return this.run(async () => (await this.readFile(id))?.body ?? null);
+    return this.run(async () => {
+      if (this.last?.id === id) return this.last.body;
+      const body = (await this.readFile(id))?.body ?? null;
+      if (body) this.last = { id, body };
+      return body;
+    });
   }
 
   save(meta: M, body: B): Promise<void> {
     return this.run(async () => {
+      this.last = null; // until the write is done, what the file holds is not known
       await this.backend.write(this.kind, meta.id, JSON.stringify({ v: 1, meta, body } satisfies File<M, B>));
+      this.last = { id: meta.id, body };
       this.metas.set(meta.id, meta);
       await this.writeIndex();
     });
@@ -99,22 +115,23 @@ export class Library<M extends { id: string }, B> {
   /** Changes only what the list knows about items (pin, folder, colour …); their text is kept. */
   saveMetas(metas: M[]): Promise<void> {
     return this.run(async () => {
-      for (const meta of metas) {
+      await inTurns(metas, async (meta) => {
         const f = await this.readFile(meta.id);
-        if (!f) continue;
+        if (!f) return;
         await this.backend.write(this.kind, meta.id, JSON.stringify({ ...f, meta }));
         this.metas.set(meta.id, meta);
-      }
+      });
       await this.writeIndex();
     });
   }
 
   remove(ids: string[]): Promise<void> {
     return this.run(async () => {
-      for (const id of ids) {
+      if (this.last && ids.includes(this.last.id)) this.last = null;
+      await inTurns(ids, async (id) => {
         await this.backend.remove(this.kind, id);
         this.metas.delete(id);
-      }
+      });
       await this.writeIndex();
     });
   }

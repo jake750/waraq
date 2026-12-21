@@ -103,6 +103,8 @@ main checkout's server), run `vite --port <other> --strictPort` from a temporary
   **Notes** (`src/notes/`, Xiaomi Notes style: cards, tasks, reminders, hidden notes sealed with AES-256) and **Docs**
   (`src/docs/`, Google Docs style: menus, pages, comments, outline) keep their data in the app's folder through
   `library.rs` (written to a temporary file, then renamed). Feature lists: `docs/NOTES-200.md`, `docs/DOCS-200.md`.
+- **Typing speed:** anything read out of a whole document on every keystroke (headings, comments, counts, decorations) goes
+  through `src/write/perBlock.ts`, which remembers the answer per block; the lists it returns are shared, never change them in place.
 - **Docs' pages** (`src/docs/pages.ts` measures, `breakPages` in `docs.ts` decides): gaps are put in the text where a page ends, between lines,
   list items or table rows, and the papers are drawn behind it (`PageSheets.tsx`); they must match the printed PDF, line by line (the sheet's text CSS
   follows print: wrapping, spaces, letter widths). Pages turned the other way sit in a `turned` node (`turn.ts`): its blocks are broken with their own height (`breakRuns`),

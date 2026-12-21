@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { EMPTY, validRich, type Rich } from "../write/engine";
 import { appBackend, Library, newItemId, type Backend } from "../write/library";
-import { keepVersion } from "../write/versions";
+import { keepVersion, versionDue } from "../write/versions";
 import { blankMeta, digest, expiredTrash, type Folder, type Look, type NoteBody, type NoteMeta, type Task } from "./notes";
 import { syncReminders } from "./reminders";
 import { createVault, openVault, seal, unseal, type Sealed, type Vault, type VaultInfo } from "./vault";
@@ -115,7 +115,10 @@ export class NotesStore {
       thumb = this.thumbs.get(image);
     }
     const next: NoteMeta = { ...meta, ...d, thumb, updated: Date.now() };
-    const old = await this.body(meta.id).catch(() => null);
+    const raw = await this.lib.body(meta.id).catch(() => null);
+    const open = raw && "doc" in raw ? raw : null;
+    // The words before this save are looked at only when a version of them is due (or when they are encrypted).
+    const old = open && (opts.version === false || !versionDue(open.versions, meta.updated)) ? open : await this.body(meta.id).catch(() => null);
     const versions = old && opts.version !== false ? keepVersion(old.versions, { at: meta.updated, title: meta.title, doc: old.doc }, doc) : old?.versions;
     const body: NoteBody = { doc, ...(versions?.length ? { versions } : {}) };
     if (meta.sealed) await this.putSealed({ meta: next, body });
