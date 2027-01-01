@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { Check, type LucideIcon } from "lucide-react";
 import { useT } from "../i18n";
@@ -38,10 +38,19 @@ export default function MoreMenu({
   const ref = useRef<HTMLDivElement>(null);
   const drag = useSheetDrag(onClose);
 
+  // The window's height changes under an open menu: the tablet turns, or its keyboard goes away.
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const on = () => setRoom(innerWidth * 10_000 + innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+
   // At a point: it opens toward the reading direction and flips back where the window ends.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!at || !el) return;
+    el.style.maxBlockSize = "";
     // Its laid-out size: the box on screen is still growing while the menu opens.
     const r = { width: el.offsetWidth, height: el.offsetHeight };
     const rtl = getComputedStyle(el).direction === "rtl";
@@ -58,7 +67,20 @@ export default function MoreMenu({
     }
     el.style.left = `${Math.max(M, left)}px`;
     el.style.top = `${top}px`;
-  }, [at]);
+  }, [at, room]);
+
+  // Under (or over) a button: no longer than the room there, and it scrolls. A tablet held sideways with
+  // its keyboard open leaves a long menu's last rows off the screen otherwise.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const from = el?.offsetParent?.getBoundingClientRect();
+    if (at || !el) return;
+    el.style.maxBlockSize = "";
+    if (!from || getComputedStyle(el).position !== "absolute") return;
+    const top = from.top + el.offsetTop;
+    const space = el.offsetTop < 0 ? top + el.offsetHeight - 8 : innerHeight - 8 - top;
+    if (el.offsetHeight > space && space > 120) el.style.maxBlockSize = `${space}px`;
+  }, [at, room]);
 
   // Android's back button closes the menu before anything under it.
   useBack(true, onClose, BACK_DIALOG);

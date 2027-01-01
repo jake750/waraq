@@ -842,14 +842,22 @@
   background: var(--bg);
   animation: fade var(--t-med) var(--ease-out);
 }
+.dw:focus {
+  outline: none;
+}
+
 .dw-page {
   flex: 1;
   min-block-size: 0;
   margin-inline: var(--sp-2);
   overflow: hidden;
   border-radius: var(--r-md);
-  background: var(--page-bg);
+  /* The desk around a sheet of another shape; a new one covers it all. */
+  background: color-mix(in srgb, var(--text) 12%, var(--bg));
   box-shadow: var(--elev-1);
+}
+.dw-sheet {
+  fill: var(--page-bg);
 }
 .dw-page svg {
   display: block;

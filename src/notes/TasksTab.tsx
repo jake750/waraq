@@ -5,6 +5,7 @@ import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
 import { ICON } from "../shell/icons";
 import { haptic } from "../ui/haptic";
 import { newItemId } from "../write/library";
+import GrowText from "../write/GrowText";
 import type { Toast } from "../write/parts";
 import { useW } from "../write/strings";
 import WSheet from "../write/WSheet";
@@ -80,15 +81,15 @@ export default function TasksTab({ store, tasks, onToast, onToNote }: { store: N
         }}
       />
       <div className="nt-task">
-        <input
+        <GrowText
           className="nt-task-text"
           dir="auto"
           defaultValue={x.text}
           key={x.text}
           aria-label={w.taskEdit}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), e.currentTarget.blur())}
           onBlur={(e) => {
-            const v = e.target.value.trim();
+            const v = e.target.value.replace(/\s*\n\s*/g, " ").trim();
             if (!v) drop([x.id]);
             else if (v !== x.text) put(x.id, { text: v });
           }}

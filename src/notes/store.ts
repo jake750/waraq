@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { EMPTY, validRich, type Rich } from "../write/engine";
 import { appBackend, Library, newItemId, type Backend } from "../write/library";
 import { keepVersion, versionDue } from "../write/versions";
-import { blankMeta, digest, expiredTrash, type Folder, type Look, type NoteBody, type NoteMeta, type Task } from "./notes";
+import { blankMeta, digest, expiredTrash, withWords, type Folder, type Look, type NoteBody, type NoteMeta, type Task } from "./notes";
 import { syncReminders } from "./reminders";
 import { createVault, openVault, seal, unseal, type Sealed, type Vault, type VaultInfo } from "./vault";
 
@@ -40,6 +40,8 @@ export class NotesStore {
   private info: VaultInfo | null = null;
   private loading: Promise<void> | null = null;
   private thumbs = new Map<string, string | undefined>();
+  /** Notes deleted for good: a save still on its way does not bring them back. */
+  private gone = new Set<string>();
 
   constructor(
     backend: Backend = appBackend(),
@@ -103,7 +105,10 @@ export class NotesStore {
     return validRich(body.doc) ? body : { ...body, doc: EMPTY };
   }
 
-  /** Saves a note's words; the list's line about it follows. */
+  /**
+   * Saves a note's words; the list's line about it follows. Of `meta` only the words count for a note
+   * that is already here: beside an open note the list may have pinned, coloured or moved it since.
+   */
   async save(meta: NoteMeta, doc: Rich, opts: { version?: boolean } = {}): Promise<NoteMeta> {
     const { image, ...d } = digest(doc);
     let thumb: string | undefined;
@@ -114,13 +119,17 @@ export class NotesStore {
       }
       thumb = this.thumbs.get(image);
     }
-    const next: NoteMeta = { ...meta, ...d, thumb, updated: Date.now() };
     const raw = await this.lib.body(meta.id).catch(() => null);
     const open = raw && "doc" in raw ? raw : null;
     // The words before this save are looked at only when a version of them is due (or when they are encrypted).
     const old = open && (opts.version === false || !versionDue(open.versions, meta.updated)) ? open : await this.body(meta.id).catch(() => null);
     const versions = old && opts.version !== false ? keepVersion(old.versions, { at: meta.updated, title: meta.title, doc: old.doc }, doc) : old?.versions;
     const body: NoteBody = { doc, ...(versions?.length ? { versions } : {}) };
+    const said: NoteMeta = { ...meta, ...d, thumb, updated: Date.now() };
+    if (this.gone.has(meta.id)) return said;
+    // Read last, with nothing to wait for before it is put back.
+    const here = (meta.sealed ? this.state.hidden : this.state.notes)?.find((n) => n.id === meta.id);
+    const next = here ? withWords(here, said) : said;
     if (meta.sealed) await this.putSealed({ meta: next, body });
     else {
       this.put(next);
@@ -159,6 +168,7 @@ export class NotesStore {
   }
 
   async remove(ids: string[]): Promise<void> {
+    ids.forEach((id) => this.gone.add(id));
     this.set({ notes: this.state.notes.filter((n) => !ids.includes(n.id)), hidden: this.state.hidden?.filter((n) => !ids.includes(n.id)) ?? null });
     await this.write(this.lib.remove(ids));
   }
@@ -301,6 +311,7 @@ export class NotesStore {
       const here = mine.get(meta.id);
       if (meta.sealed ? here || !sameVault || !d.vault : here && here.updated >= meta.updated) continue;
       if (!meta.sealed && !validRich((body as NoteBody).doc)) continue;
+      this.gone.delete(meta.id);
       this.put(meta);
       await this.write(this.lib.save(meta, body));
       added++;

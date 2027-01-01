@@ -46,6 +46,19 @@ export type NoteMeta = Look & {
   /** An encrypted note: nothing above is real until the vault is open. */
   sealed?: boolean;
 };
+/** What a note's words decide about it. The rest (colour, folder, pin …) is changed by `patch` alone. */
+export const WORDS = ["title", "snippet", "text", "tags", "tasks", "todos", "audio", "files", "thumb", "updated"] as const;
+/** `from`'s words over everything else `here` says about the same note. */
+export const withWords = (here: NoteMeta, from: NoteMeta): NoteMeta => ({ ...here, ...(Object.fromEntries(WORDS.map((k) => [k, from[k]])) as Pick<NoteMeta, (typeof WORDS)[number]>) });
+/** How the list and an open note share a screen this wide: side by side or not, the list's width and its columns. */
+export function panes(width: number, open: boolean, list: boolean): { beside: boolean; listWidth: number; cols: number } {
+  const beside = width >= BESIDE;
+  const split = beside && open;
+  const listWidth = split ? Math.round(Math.max(300, Math.min(380, width * 0.34))) : width;
+  return { beside, listWidth, cols: split || list ? 1 : Math.max(2, Math.min(5, Math.floor(listWidth / 230))) };
+}
+/** From this width the list and the note sit side by side. */
+export const BESIDE = 840;
 export type NoteBody = { doc: Rich; versions?: { at: number; title: string; doc: Rich }[] };
 
 export const SEARCH_MAX = 20_000;

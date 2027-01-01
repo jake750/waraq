@@ -392,17 +392,25 @@ export default function Layout(p: Props) {
     return () => window.removeEventListener(DOC_OPEN, on);
   }, []);
   const autoRail = p.route === "reader" || p.route === "editor" || writing;
-  const [folded, setFolded] = useState(() => {
+  const [chosen, setChosen] = useState<boolean | null>(() => {
     try {
       const saved = localStorage.getItem("waraq.sidebarFolded");
       if (saved !== null) return saved === "1";
     } catch {
       /* nothing saved */
     }
-    return startLayout(window.innerWidth).sidebarFolded;
+    return null;
   });
+  // Until there is a choice it follows the width, also when the tablet is turned.
+  const [narrow, setNarrow] = useState(() => startLayout(window.innerWidth).sidebarFolded);
+  useEffect(() => {
+    const on = () => setNarrow(startLayout(window.innerWidth).sidebarFolded);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  const folded = chosen ?? narrow;
   const toggleFold = () => {
-    setFolded(!folded);
+    setChosen(!folded);
     try {
       localStorage.setItem("waraq.sidebarFolded", folded ? "0" : "1");
     } catch {

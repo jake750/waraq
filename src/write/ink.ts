@@ -68,6 +68,23 @@ export function eraseInk(strokes: Stroke[], path: Pt[], radius: number): Stroke[
 /** How far down the drawing goes (its picture is cut there). */
 export const inkBottom = (d: Drawing): number => Math.min(d.h, Math.max(60, ...d.strokes.flatMap((s) => s.paths.flatMap((p) => p.map(([, y]) => y + s.width)))) + 24);
 
+/**
+ * The size of a new sheet on a screen of this shape (width / height): as wide as INK_W, or bigger only as
+ * far as the ink already on it needs. So turning a tablet fills the screen again and loses no stroke.
+ */
+export function sheetFor(shape: number, strokes: Stroke[]): [number, number] {
+  const k = Number.isFinite(shape) && shape > 0.05 ? shape : 0.75;
+  let [right, bottom] = [INK_W, 0];
+  for (const s of strokes)
+    for (const path of s.paths)
+      for (const [x, y] of path) {
+        right = Math.max(right, x + s.width);
+        bottom = Math.max(bottom, y + s.width);
+      }
+  const w = Math.ceil(Math.max(right, bottom * k));
+  return [w, Math.round(w / k)];
+}
+
 export const PAPER_STEP = 32;
 /** Lines of the paper as path data. */
 export function paperPath(paper: InkPaper, w: number, h: number): string {

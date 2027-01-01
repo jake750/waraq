@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { BACK_DIALOG, useBack } from "../shell/back";
 import { ICON } from "../shell/icons";
 import { haptic } from "../ui/haptic";
-import { eraseInk, INK_COLORS, INK_W, INK_WIDTHS, inkPicture, paperPath, PAPER_STEP, straighten, strokePath, type Drawing, type InkPaper, type Stroke } from "./ink";
+import { eraseInk, INK_COLORS, INK_W, INK_WIDTHS, inkPicture, paperPath, PAPER_STEP, sheetFor, straighten, strokePath, type Drawing, type InkPaper, type Stroke } from "./ink";
 import { useW } from "./strings";
 
 type Tool = "pen" | "hl" | "erase";
@@ -34,11 +34,26 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
   const leave = () => (past.length && !asking ? setAsking(true) : onClose());
   useBack(true, leave, BACK_DIALOG);
 
-  // The sheet is as tall as the screen in its own units; an opened drawing keeps its size.
+  // The sheet has the screen's shape, also after the tablet is turned; an opened drawing keeps its size.
+  // What Undo and Redo can bring back needs its room too.
+  const root = useRef<HTMLDivElement>(null);
+  const inked = useRef<Stroke[][]>([]);
+  inked.current = [strokes, ...past, ...future];
+  // The words lose the focus: the on-screen keyboard would stay open and take half of the sheet.
+  useEffect(() => root.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     const box = svg.current?.parentElement;
     if (!box || start) return;
-    setSize([INK_W, Math.round((INK_W * box.clientHeight) / Math.max(1, box.clientWidth))]);
+    const fit = () => {
+      if (now.current || !box.clientWidth || !box.clientHeight) return;
+      const next = sheetFor(box.clientWidth / box.clientHeight, [...new Set(inked.current.flat())]);
+      setSize((old) => (old[0] === next[0] && old[1] === next[1] ? old : next));
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
   }, [start]);
 
   const commit = (next: Stroke[]) => {
@@ -75,17 +90,32 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  const now = useRef<{ id: number; pts: Pt[]; press: number[]; draw: (p: Pt[], q: number[]) => string; shape: Pt[][] | null; timer: number; at: Pt } | null>(null);
+  const now = useRef<{ id: number; pts: Pt[]; press: number[]; draw: (p: Pt[], q: number[]) => string; shape: Pt[][] | null; timer: number; at: Pt; touch: boolean } | null>(null);
   const penSeen = useRef(false);
   const place = (e: { clientX: number; clientY: number }): Pt => {
-    const r = svg.current!.getBoundingClientRect();
-    const k = size[0] / r.width;
-    return [Math.round((e.clientX - r.left) * k * 10) / 10, Math.round((e.clientY - r.top) * k * 10) / 10];
+    // The sheet may be smaller than its box (an upright drawing on a wide screen): ask where it really is.
+    const m = svg.current!.getScreenCTM();
+    if (!m) return [0, 0];
+    const on = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(v * 10) / 10));
+    return [on((e.clientX - m.e) / m.a, size[0]), on((e.clientY - m.f) / m.d, size[1])];
   };
   const inkWidth = tool === "hl" ? width * 3.5 : width;
 
+  const clearLive = () => {
+    clearTimeout(now.current?.timer);
+    now.current = null;
+    const path = live.current!;
+    path.setAttribute("d", "");
+    path.removeAttribute("fill");
+    path.removeAttribute("stroke");
+  };
   const down = (e: RPointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0 || now.current) return;
+    if (e.button !== 0) return;
+    // The palm often lands before the pen: its line goes, and the pen writes.
+    if (now.current?.touch && e.pointerType === "pen") clearLive();
+    // The desk around a sheet of another shape takes no ink: the picture would not have it.
+    const m = svg.current!.getScreenCTM();
+    if (now.current || !m || e.clientX < m.e || e.clientY < m.f || e.clientX > m.e + size[0] * m.a || e.clientY > m.f + size[1] * m.d) return;
     // Once a pen has been used, a palm resting on the screen draws nothing.
     if (e.pointerType === "pen") penSeen.current = true;
     else if (e.pointerType === "touch" && penSeen.current) return;
@@ -93,7 +123,7 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
     setAsking(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = place(e);
-    now.current = { id: e.pointerId, pts: [p], press: [e.pointerType === "pen" ? e.pressure || 0.5 : 0.5], draw: livePress(inkWidth), shape: null, timer: 0, at: p };
+    now.current = { id: e.pointerId, pts: [p], press: [e.pointerType === "pen" ? e.pressure || 0.5 : 0.5], draw: livePress(inkWidth), shape: null, timer: 0, at: p, touch: e.pointerType === "touch" };
     move(e);
   };
   const move = (e: RPointerEvent<SVGSVGElement>) => {
@@ -134,12 +164,7 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
   const up = (e: RPointerEvent<SVGSVGElement>) => {
     const n = now.current;
     if (!n || n.id !== e.pointerId) return;
-    now.current = null;
-    clearTimeout(n.timer);
-    const path = live.current!;
-    path.setAttribute("d", "");
-    path.removeAttribute("fill");
-    path.removeAttribute("stroke");
+    clearLive();
     if (e.type === "pointercancel") return;
     if (tool === "erase") return commit(eraseInk(strokes, n.pts, ERASER));
     if (n.shape) return commit([...strokes, { color, width: inkWidth, paths: n.shape }]);
@@ -162,7 +187,7 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
     ["erase", w.drawErase, Eraser],
   ];
   return createPortal(
-    <div className="dw" role="dialog" aria-modal="true" aria-label={w.draw}>
+    <div className="dw" ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label={w.draw}>
       <header className="w-bar">
         <button type="button" className="icon-btn" onClick={leave} aria-label={t.close} title={t.close}>
           <X size={ICON.md} />
@@ -195,6 +220,7 @@ export default function DrawSheet({ start, onDone, onClose }: { start: Drawing |
       )}
       <div className="dw-page">
         <svg ref={svg} viewBox={`0 0 ${size[0]} ${size[1]}`} preserveAspectRatio="xMidYMin meet" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label={w.draw} data-tool={tool}>
+          <rect className="dw-sheet" width={size[0]} height={size[1]} />
           {paper !== "none" && <path className={`dw-paper${paper === "dots" ? " dw-dots" : ""}`} d={paperPath(paper, size[0], Math.max(size[1], PAPER_STEP))} />}
           {strokes.map((s, i) => {
             const { d, filled } = strokePath(s);

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { EditorContent } from "@tiptap/react";
+import { Selection } from "@tiptap/pm/state";
 import {
-  Archive, ArrowRight, Bell, BookOpen, Copy, CopyPlus, Download, Ellipsis, EyeOff, FileText, Folder as FolderIcon, History, LayoutTemplate, ListX, Maximize2, Palette, Pin, PinOff,
+  Archive, Minimize2, X, ArrowRight, Bell, BookOpen, Copy, CopyPlus, Download, Ellipsis, EyeOff, FileText, Folder as FolderIcon, History, LayoutTemplate, ListX, Maximize2, Palette, Pin, PinOff,
   Printer, Search, Share2, SquareX, Trash2, Eye, ArrowDownToLine, PencilLine, SpellCheck,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
@@ -10,6 +11,7 @@ import { isAndroid } from "../platform";
 import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
 import { BACK_SCREEN, useBack } from "../shell/back";
 import { ICON } from "../shell/icons";
+import { usePhone } from "../ui/breakpoints";
 import Presence from "../ui/Presence";
 import { copyText } from "../ui/clipboard";
 import { liveText, NO_TEXT, plainOf, type Rich } from "../write/engine";
@@ -19,6 +21,7 @@ import { pickBlobs, pictureUrl } from "../write/media";
 import { AudioBar, audioAt, ExportSheet, FindBar, LinkBar, linkAsk, PictureBar, pictureAt, printRich, type Toast } from "../write/parts";
 import { attachFile, EquationSheet, ObjectBar, objectAt } from "../write/ObjectBar";
 import Recorder, { canRecord } from "../write/Recorder";
+import GrowText from "../write/GrowText";
 import { useW } from "../write/strings";
 import { insertPictures, useAutosave, useRich, useSpell, useTick } from "../write/useRich";
 import WSheet, { AskSheet, type Ask } from "../write/WSheet";
@@ -36,12 +39,14 @@ export type Start = "draw" | "picture" | "camera" | "scan" | "voice" | "todo" | 
 type Props = {
   store: NotesStore;
   meta: N.NoteMeta;
+  /** The same note as the list has it now: the list beside it can pin, colour, move or restore it. */
+  here?: N.NoteMeta;
   doc: Rich;
   isNew: boolean;
   start: Start;
   /** Words searched for in the list: the note opens at the first of them. */
   query: string;
-  /** Beside the list: no back button, the shell stays. */
+  /** Beside the list: closing gives the list the whole screen. */
   beside: boolean;
   folders: N.Folder[];
   onClose(): void;
@@ -52,7 +57,7 @@ type Props = {
   flushRef: { current: (() => Promise<void>) | null };
 };
 
-export default function NoteEditor({ store, meta: first, doc, isNew, start, query, beside, folders, onClose, onLook, onToast, onToDocs, flushRef }: Props) {
+export default function NoteEditor({ store, meta: first, here, doc, isNew, start, query, beside, folders, onClose, onLook, onToast, onToDocs, flushRef }: Props) {
   const t = useT();
   const w = useW();
   const [meta, setMeta] = useState(first);
@@ -64,7 +69,8 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
   const [focus, setFocus] = useState(false);
   const [hideDone, setHideDone] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [folderMenu, setFolderMenu] = useState(false);
+  const [folderMenu, setFolderMenu] = useState<{ x: number; y: number } | null>(null);
+  const phone = usePhone();
   const [find, setFindBar] = useState<{ q: string; replace: boolean } | null>(query ? { q: query, replace: false } : null);
   const [sheet, setSheet] = useState<"paper" | "remind" | "save" | "versions" | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -81,7 +87,7 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     tags: true,
     taskLabel: w.todo,
     label: w.noteText,
-    editable: !reading && !first.trashed,
+    editable: !reading && !meta.trashed,
     onChange: () => auto.touch(),
     spell,
     onBadPicture: () => onToast(w.badPicture, undefined, "error"),
@@ -101,6 +107,12 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     if (!gone.current) setMeta(metaRef.current);
   });
   flushRef.current = auto.flush;
+
+  useEffect(() => {
+    if (!here || gone.current) return;
+    metaRef.current = N.withWords(here, metaRef.current);
+    setMeta(metaRef.current);
+  }, [here]);
 
   const change = (patch: Partial<N.NoteMeta>) => {
     metaRef.current = { ...metaRef.current, ...patch };
@@ -126,7 +138,8 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     await auto.flush();
     onClose();
   };
-  useBack(!beside, () => void close(), BACK_SCREEN);
+  useBack(true, () => void close(), BACK_SCREEN);
+  useBack(focus, () => setFocus(false), BACK_SCREEN);
 
   // On a phone the note takes the whole screen (the tabs go away); focus mode does so everywhere.
   useEffect(() => {
@@ -134,13 +147,6 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     document.documentElement.dataset.writing = focus ? "focus" : "";
     return () => void delete document.documentElement.dataset.writing;
   }, [beside, focus]);
-
-  useEffect(() => {
-    const el = titleBox.current;
-    if (!el) return;
-    el.style.height = "0";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [title]);
 
   const addPictures = async (o: { camera?: boolean }) => {
     const files = await pickBlobs("image/*", { multiple: !o.camera, camera: o.camera });
@@ -160,6 +166,8 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
     else if (start === "picture" || start === "camera") void addPictures({ camera: start === "camera" });
     else if (start === "todo") editor.chain().focus().toggleTaskList().run();
     else if (isNew) editor.commands.focus("end");
+    // Opened to read: nothing is focused (no keyboard), but a picture or a drawing added now goes after the words.
+    else editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
@@ -263,9 +271,13 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
   return (
     <section className="nt-editor" data-paper={meta.paper} data-color={meta.color} data-hide-done={hideDone || undefined} aria-label={name}>
       <header className="w-bar">
-        {!beside && (
-          <button type="button" className="icon-btn" onClick={() => void close()} aria-label={w.back} title={w.back}>
-            <ArrowRight size={ICON.md} className="nt-back" />
+        {focus ? (
+          <button type="button" className="icon-btn" onClick={() => setFocus(false)} aria-label={w.focusOff} title={w.focusOff}>
+            <Minimize2 size={ICON.md} />
+          </button>
+        ) : (
+          <button type="button" className="icon-btn" onClick={() => void close()} aria-label={beside ? t.close : w.back} title={beside ? t.close : w.back}>
+            {beside ? <X size={ICON.md} /> : <ArrowRight size={ICON.md} className="nt-back" />}
           </button>
         )}
         <span className="w-state" role="status">
@@ -307,10 +319,9 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
       {find && <FindBar key={String(find.replace)} editor={editor} start={find.q} replace={find.replace} onClose={() => (setFindBar(null), editor.commands.focus())} onToast={onToast} />}
       <div className="nt-scroll" onClick={(e) => e.target === e.currentTarget && !reading && editor.commands.focus("end")}>
         <div className="nt-page" data-font={meta.font} data-size={meta.size} data-loose={meta.loose || undefined} data-width={meta.width}>
-          <textarea
-            ref={titleBox}
+          <GrowText
+            inputRef={titleBox}
             className="nt-title"
-            rows={1}
             dir={title ? "auto" : undefined}
             value={title}
             placeholder={w.titlePlaceholder}
@@ -333,11 +344,14 @@ export default function NoteEditor({ store, meta: first, doc, isNew, start, quer
             <span title={w.words(counts.words)}>{w.chars(counts.chars)}</span>
             {!meta.sealed && (
               <span className="tone-wrap">
-                <button type="button" className="nt-folder" data-color={folder?.color} aria-haspopup="menu" aria-expanded={folderMenu} onClick={() => setFolderMenu(!folderMenu)}>
+                <button type="button" className="nt-folder" data-color={folder?.color} aria-haspopup="menu" aria-expanded={!!folderMenu} onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setFolderMenu({ x: getComputedStyle(e.currentTarget).direction === "rtl" ? r.right : r.left, y: r.bottom + 6 });
+                }}>
                   <FolderIcon size={ICON.sm} aria-hidden />
                   <bdi>{folder?.name ?? w.noFolder}</bdi>
                 </button>
-                {folderMenu && <MoreMenu label={w.folder} onClose={() => setFolderMenu(false)} items={[{ label: w.noFolder, run: () => change({ folder: null }), checked: !folder }, ...folders.map((f) => ({ label: f.name, run: () => change({ folder: f.id }), checked: f.id === meta.folder }))]} />}
+                {folderMenu && <MoreMenu label={w.folder} at={phone ? null : folderMenu} onClose={() => setFolderMenu(null)} items={[{ label: w.noFolder, run: () => change({ folder: null }), checked: !folder }, ...folders.map((f) => ({ label: f.name, run: () => change({ folder: f.id }), checked: f.id === meta.folder }))]} />}
               </span>
             )}
             {due && (

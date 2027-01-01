@@ -9,6 +9,7 @@ import { isAndroid } from "../platform";
 import { loadSaveFolder, loadToolOpts, saveToolOpts } from "../prefs";
 import MoreMenu, { type MoreItem } from "../reader/MoreMenu";
 import { BACK_SCREEN, useBack } from "../shell/back";
+import { DOC_OPEN } from "../shell/events";
 import { ICON } from "../shell/icons";
 import { ago, dateFormat, shortDate } from "../shell/time";
 import { foldText } from "../text/fold";
@@ -19,6 +20,7 @@ import { DEFAULT_SETUP } from "../write/export";
 import "../write/fonts";
 import "../write/write.css";
 import "./notes.css";
+import { NARROW_TABLET_MAX } from "../ui/breakpoints";
 import { isPicking, pickBlobs } from "../write/media";
 import { ExportSheet, type Toast } from "../write/parts";
 import { useW } from "../write/strings";
@@ -33,8 +35,6 @@ import { richFromHtml, templateDoc } from "./templates";
 type View = { sort: N.SortBy; reverse: boolean; list: boolean };
 const VIEW: View = { sort: "updated", reverse: false, list: false };
 type Open = { meta: N.NoteMeta; doc: Rich; isNew: boolean; start: Start; query: string; n: number };
-/** From this width the list and the note sit side by side. */
-const BESIDE = 980;
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
@@ -66,7 +66,6 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   const { lang } = useLang();
   const [s, store] = useNotes();
   const [box, width] = useWidth();
-  const beside = width >= BESIDE;
   const [tab, setTab] = useState<"notes" | "tasks">("notes");
   const [view, setViewState] = useState(() => loadToolOpts("notesView", VIEW as View & Record<string, unknown>) as View);
   const setView = (v: Partial<View>) => {
@@ -79,6 +78,7 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   const [vault, setVault] = useState(false);
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const { beside, listWidth, cols } = N.panes(width, !!open, view.list);
   const [menu, setMenu] = useState<"more" | "sort" | "new" | "move" | null>(null);
   const [context, setContext] = useState<{ id: string; x: number; y: number } | null>(null);
   const [sheet, setSheet] = useState<"folders" | "templates" | "password" | "colors" | "save" | null>(null);
@@ -120,6 +120,42 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   const pinned = filter.shelf === "notes" ? shown.filter((n) => n.pinned) : [];
   const rest = pinned.length ? shown.filter((n) => !n.pinned) : shown;
   const tags = useMemo(() => N.allTags(s.notes), [s.notes]);
+
+  // What the list knows of the open note, which the note beside it follows.
+  const here = open ? (s.notes.find((n) => n.id === open.meta.id && !n.sealed) ?? s.hidden?.find((n) => n.id === open.meta.id)) : undefined;
+  const listed = useRef(0);
+  useEffect(() => {
+    if (!open) return;
+    if (here) listed.current = open.n;
+    // Deleted for good from the list: the note on screen goes with it.
+    else if (listed.current === open.n) setOpen(null);
+  }, [open, here]);
+
+  // A tablet or a small laptop gives the sidebar's room to an open note, as the reader does.
+  const roomy = !open || window.innerWidth > NARROW_TABLET_MAX + 376;
+  useEffect(() => {
+    if (roomy) return;
+    const say = (on: boolean) => void window.dispatchEvent(new CustomEvent(DOC_OPEN, { detail: on }));
+    say(true);
+    return () => say(false);
+  }, [roomy]);
+
+  // The list goes from many columns to one and back: the note that was open stays in sight.
+  const list = useRef<HTMLDivElement>(null);
+  const lastOpen = useRef<string | null>(null);
+  const split = beside && !!open;
+  useEffect(() => {
+    const id = open?.meta.id ?? lastOpen.current;
+    lastOpen.current = open?.meta.id ?? null;
+    if (!beside || !id) return;
+    const card = list.current?.querySelector(`[data-note="${id}"]`);
+    const body = card?.closest(".nt-body");
+    if (!card || !body) return;
+    // By hand: scrollIntoView would move the whole app as well.
+    const [c, b] = [card.getBoundingClientRect(), body.getBoundingClientRect()];
+    if (c.top < b.top || c.bottom > b.bottom - 96) body.scrollTop += c.top - b.top - Math.max(0, (b.height - c.height) / 2);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [split]);
 
   // ---- opening ----
   const leaveOpen = async () => {
@@ -227,14 +263,16 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   const keys = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     if (document.querySelector('[aria-modal="true"]')) return;
+    const inNote = !!(e.target as HTMLElement).closest?.(".nt-editor");
+    const inList = !open || (beside && !inNote);
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
     if (mod && e.code === "KeyN") void create();
-    else if (mod && e.code === "KeyF" && (!open || beside) && !(e.target as HTMLElement).closest?.(".nt-editor")) {
+    else if (mod && e.code === "KeyF" && inList) {
       setSearching(true);
       setTimeout(() => searchBox.current?.focus());
-    } else if (mod && e.code === "KeyA" && picked) setPicked(new Set(shown.map((n) => n.id)));
-    else if (e.key === "Escape" && !open && picked) unpick();
-    else if (e.key === "Escape" && !open && searching) endSearch();
+    } else if (mod && e.code === "KeyA" && picked && inList) setPicked(new Set(shown.map((n) => n.id)));
+    else if (e.key === "Escape" && inList && picked) unpick();
+    else if (e.key === "Escape" && inList && searching) endSearch();
     else return;
     e.preventDefault();
   };
@@ -249,7 +287,7 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
     setFilter({ ...filter, query: "", has: null, color: null });
   };
   const place = vault || filter.shelf !== "notes";
-  useBack(!open && (!!picked || searching || place), () => (picked ? unpick() : searching ? endSearch() : (setVault(false), setFilter(N.NO_FILTER))), BACK_SCREEN);
+  useBack((!open || beside) && (!!picked || searching || place), () => (picked ? unpick() : searching ? endSearch() : (setVault(false), setFilter(N.NO_FILTER))), BACK_SCREEN);
 
   // Arrow keys walk the cards as they lie on the screen.
   const onGridKey = (e: KeyboardEvent<HTMLElement>) => {
@@ -289,15 +327,23 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
       <article
         key={n.id}
         className="nt-card"
+        data-note={n.id}
         data-color={n.color}
         data-on={on ? "" : undefined}
         data-open={beside && open?.meta.id === n.id ? "" : undefined}
         onContextMenu={(e: MouseEvent) => {
           e.preventDefault();
-          if (press.current?.long || picked) return;
-          if (!isAndroid()) setContext({ id: n.id, x: e.clientX, y: e.clientY });
+          const p = press.current;
+          if (p?.long || picked) return;
+          // A mouse (also one on a tablet) gets the menu. A finger held down selects, whichever clock rings first.
+          if (!p) return setContext({ id: n.id, x: e.clientX, y: e.clientY });
+          clearTimeout(p.timer);
+          p.long = true;
+          haptic(15);
+          toggle(n.id);
         }}
         onPointerDown={(e) => {
+          press.current = null;
           if (e.pointerType === "mouse") return;
           const p = { id: n.id, x: e.clientX, y: e.clientY, long: false, timer: 0 };
           p.timer = window.setTimeout(() => {
@@ -386,8 +432,6 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
       </article>
     );
   };
-  const listWidth = beside && open ? 380 : width;
-  const cols = view.list ? 1 : Math.max(2, Math.min(5, Math.floor(listWidth / 230)));
   const tall = (n: N.NoteMeta) => 70 + (n.title ? 24 : 0) + Math.min(7, n.snippet.length / 24 + (n.todos?.length ?? 0)) * 20 + (n.thumb ? 130 : 0);
   const grid = (list: N.NoteMeta[]) => (
     <div className="nt-grid" data-list={view.list || undefined}>
@@ -450,7 +494,7 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   const all = picked && shown.length > 0 && ids.length === shown.length;
 
   const listPane = (
-    <div className="nt-list" onKeyDown={onGridKey}>
+    <div className="nt-list" ref={list} hidden={!!open && !beside} style={split ? { flexBasis: listWidth } : undefined} onKeyDown={onGridKey}>
       {picked ? (
         <header className="w-bar nt-pickbar">
           {iconBtn(t.close, X, unpick, false)}
@@ -499,18 +543,8 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
             <h1>{tab === "tasks" && !place ? w.tasks : heading}</h1>
             <p>{tab === "tasks" && !place ? w.tasksLeft(s.tasks.filter((x) => !x.done).length) : vault && !unlocked ? "" : w.noteCount(shown.length)}</p>
           </div>
-          {!place && (
-            <div className="segmented nt-tabs" role="group" aria-label={w.notes}>
-              <button type="button" aria-pressed={tab === "notes"} onClick={() => setTab("notes")} aria-label={w.notes} title={w.notes}>
-                <StickyNote size={ICON.md} />
-              </button>
-              <button type="button" aria-pressed={tab === "tasks"} onClick={() => setTab("tasks")} aria-label={w.tasks} title={w.tasks}>
-                <ListChecks size={ICON.md} />
-              </button>
-            </div>
-          )}
           {tab === "notes" && filter.shelf === "notes" && (!vault || unlocked) && iconBtn(w.search, Search, () => (searching ? endSearch() : (setSearching(true), setTimeout(() => searchBox.current?.focus()))), false)}
-          {tab === "notes" && !place && iconBtn(view.list ? w.asCards : w.asList, view.list ? LayoutGrid : Rows3, () => setView({ list: !view.list }), false)}
+          {tab === "notes" && !place && !split && iconBtn(view.list ? w.asCards : w.asList, view.list ? LayoutGrid : Rows3, () => setView({ list: !view.list }), false)}
           {unlocked && iconBtn(w.pwChange, KeyRound, () => setSheet("password"), false)}
           {unlocked && iconBtn(w.lockNow, Lock, () => (void lock(), setVault(false)), false)}
           {filter.shelf === "trash" && shown.length > 0 && (
@@ -523,6 +557,17 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
               {iconBtn(t.moreActions, EllipsisVertical, () => setMenu("more"), false)}
               {menu === "more" && <MoreMenu items={moreItems} onClose={() => setMenu((m) => (m === "more" ? null : m))} />}
               {menu === "sort" && <MoreMenu items={sortItems} label={w.sort} onClose={() => setMenu(null)} />}
+            </div>
+          )}
+          {/* Last, where the buttons before it come and go: the two halves stay under the finger. */}
+          {!place && (
+            <div className="segmented nt-tabs" role="group" aria-label={w.notes}>
+              <button type="button" aria-pressed={tab === "notes"} onClick={() => setTab("notes")} aria-label={w.notes} title={w.notes}>
+                <StickyNote size={ICON.md} />
+              </button>
+              <button type="button" aria-pressed={tab === "tasks"} onClick={() => setTab("tasks")} aria-label={w.tasks} title={w.tasks}>
+                <ListChecks size={ICON.md} />
+              </button>
             </div>
           )}
         </header>
@@ -616,7 +661,7 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
             <button type="button" className="nt-fab-more" aria-haspopup="menu" aria-expanded={menu === "new"} onClick={() => setMenu("new")} aria-label={w.newKinds} title={w.newKinds}>
               <ChevronUp size={ICON.sm} />
             </button>
-            {menu === "new" && <MoreMenu items={newItems} label={w.newKinds} onClose={() => setMenu(null)} sheet />}
+            {menu === "new" && <MoreMenu items={newItems} label={w.newKinds} onClose={() => setMenu(null)} />}
           </div>
           <button type="button" className="nt-fab-main" onClick={() => void create()} aria-label={w.newNote} title={w.newNote}>
             <Plus size={ICON.xl} />
@@ -627,13 +672,15 @@ export default function NotesScreen({ onToast, openId, onOpened, onToDocs }: { o
   );
 
   return (
-    <div className="notes" ref={box} data-beside={beside && open ? "" : undefined}>
-      {(!open || beside) && listPane}
+    <div className="notes" ref={box} data-beside={split ? "" : undefined}>
+      {/* Hidden under a note, not gone: coming back finds the list where it was. */}
+      {listPane}
       {open && (
         <NoteEditor
           key={open.n}
           store={store}
           meta={open.meta}
+          here={here}
           doc={open.doc}
           isNew={open.isNew}
           start={open.start}

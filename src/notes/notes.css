@@ -17,15 +17,32 @@
   display: flex;
   flex-direction: column;
 }
+.nt-list[hidden],
+:root[data-writing="focus"] .nt-list {
+  display: none;
+}
 .notes[data-beside] .nt-list {
-  flex: 0 0 380px;
+  flex: 0 0 380px; /* NotesScreen sets how wide */
   border-inline-end: var(--hairline);
 }
 .notes[data-beside] .nt-head {
   gap: 0;
 }
 .notes[data-beside] .nt-head h1 {
-  font-size: var(--fs-2xl);
+  font-size: var(--fs-xl);
+}
+.nt-pickbar strong {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes[data-beside] .nt-pickbar {
+  flex-wrap: wrap;
+  gap: 0;
+}
+.nt-tabs {
+  margin-inline-start: var(--sp-1);
 }
 .nt-tabs button {
   display: grid;
@@ -171,6 +188,8 @@
 }
 .nt-card-body {
   display: grid;
+  /* Never wider than the card: long words and to-dos are cut with "…", not by its edge. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
   padding: var(--sp-3);
 }
@@ -199,6 +218,7 @@
 }
 .nt-card-todos {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-1);
   margin: 0;
   padding: 0;
@@ -440,8 +460,13 @@
   inline-size: 100%;
 }
 .nt-panel {
-  display: grid;
-  gap: var(--sp-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  /* With the keyboard open on a tablet held sideways, the words still have room above it. */
+  max-block-size: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   max-inline-size: 760px;
   margin: 0 auto var(--sp-1);
   padding: var(--sp-2);
@@ -451,6 +476,8 @@
   animation: rise var(--t-med) var(--ease-out);
 }
 .nt-row {
+  flex: none;
+  max-inline-size: 100%;
   display: flex;
   align-items: center;
   gap: var(--sp-1);
@@ -462,7 +489,7 @@
 }
 /* Menus at the bottom of the screen open upward. */
 @media (min-width: 720px) {
-  :is(.nt-plus, .nt-fab .tone-wrap) > .tone-menu {
+  :is(.nt-plus, .nt-fab .tone-wrap) > .tone-menu:not(.more-sheet) {
     top: auto;
     bottom: calc(100% + var(--sp-1-5));
     transform-origin: bottom;
@@ -625,10 +652,12 @@
   display: grid;
 }
 .nt-task-text {
+  display: block;
   inline-size: 100%;
-  min-block-size: 32px;
-  padding: 0;
-  text-overflow: ellipsis;
+  padding: var(--sp-1) 0;
+  overflow: hidden;
+  resize: none;
+  line-height: 1.5;
 }
 .nt-tasklist li[data-done] .nt-task-text {
   color: var(--text-3);
@@ -666,7 +695,33 @@
 .nt-donehead [data-folded] {
   transform: rotate(-90deg);
 }
+/* Fingers: the small boxes and dots answer a little outside their edges. */
 @media (pointer: coarse) {
+  .notes .nt-check {
+    position: relative;
+  }
+  .notes .nt-check::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--sp-1-5)) calc(-1 * var(--sp-3));
+  }
+  .nt-text .rt li[data-checked] > label {
+    position: relative;
+  }
+  .nt-text .rt li[data-checked] > label::after {
+    content: "";
+    position: absolute;
+    inset: 0 calc(-1 * var(--sp-2));
+  }
+  .nt-folder {
+    min-block-size: 40px;
+    padding-inline: var(--sp-3);
+  }
+  .nt-row > .w-dot {
+    inline-size: 34px;
+    block-size: 34px;
+    margin: var(--sp-1);
+  }
   :is(.notes, .docs, .dc-editor) .more-sheet .more-keys {
     display: none;
   }

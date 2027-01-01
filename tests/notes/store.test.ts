@@ -120,3 +120,45 @@ test("versions are kept every few minutes, not on every save", () => {
   expect(keepVersion(one, v(1 + EVERY, "b"), text("c"))).toHaveLength(2);
   expect(keepVersion(undefined, v(1, "a"), text("a"))).toEqual([]);
 });
+
+// On a tablet the list and the note are side by side: the list changes a note while its words are being written.
+test("what the list changes about a note stays when its words are saved with an older copy", async () => {
+  const { s, id } = await withNote();
+  const old = s.get().notes[0];
+  await s.patch([id], { color: "rose", folder: "f", pinned: true, archived: true });
+  await s.save({ ...old, title: "عنوان جديد" }, text("كلام جديد"));
+  expect(s.get().notes[0]).toMatchObject({ title: "عنوان جديد", snippet: "كلام جديد", color: "rose", folder: "f", pinned: true, archived: true });
+});
+
+test("a pin that comes while the words are being saved is kept", async () => {
+  const { s, id } = await withNote();
+  const saving = s.save(s.get().notes[0], text("كلام جديد"));
+  await Promise.all([saving, s.patch([id], { pinned: true })]);
+  expect(s.get().notes[0]).toMatchObject({ snippet: "كلام جديد", pinned: true });
+});
+
+test("a hidden note keeps what the list changes too", async () => {
+  const { s, id } = await withNote();
+  await s.makeVault("كلمة السر");
+  await s.hide(id);
+  const old = s.get().hidden![0];
+  await s.patch([id], { color: "green" });
+  await s.save(old, text("كلام جديد"));
+  expect(s.get().hidden![0]).toMatchObject({ snippet: "كلام جديد", color: "green" });
+}, 20_000);
+
+test("a deleted note does not come back when its words are saved late", async () => {
+  const { s, backend, id } = await withNote();
+  const old = s.get().notes[0];
+  const copy = await s.backup();
+  await s.remove([id]);
+  await s.save(old, text("كلام متأخر"));
+  expect(s.get().notes).toHaveLength(0);
+  const again = new NotesStore(backend);
+  await again.load();
+  expect(again.get().notes).toHaveLength(0);
+  // A backup may bring it back, and then it is a note like any other.
+  await s.restore(copy);
+  await s.save(s.get().notes[0], text("بعد الاستعادة"));
+  expect(s.get().notes[0].snippet).toBe("بعد الاستعادة");
+});

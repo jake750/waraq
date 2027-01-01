@@ -729,6 +729,9 @@ svg.lucide {
   gap: 0;
   width: 280px;
   padding: var(--sp-1-5);
+  /* MoreMenu gives it a height where the window is too short for all its rows. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .more-item {
   display: flex;
@@ -933,6 +936,13 @@ svg.lucide {
 }
 .link-btn:hover {
   text-decoration: underline;
+}
+
+/* Menus on a tablet: rows a finger can hit. */
+@media (pointer: coarse) and (min-width: 720px) {
+  .more-item {
+    min-block-size: 44px;
+  }
 }
 
 /* Small round buttons keep their look but get a finger-sized hit area on touch screens (44px). */

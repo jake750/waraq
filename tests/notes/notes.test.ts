@@ -126,3 +126,18 @@ describe("to-dos inside a note", () => {
     expect(N.firstTasks(N.tickTask(d, 1)).map((t) => t.done)).toEqual([true, true]);
   });
 });
+
+test("the list and an open note share the screen by its width", () => {
+  // A phone and a tablet held upright: one at a time, two columns of cards.
+  expect(N.panes(375, true, false)).toMatchObject({ beside: false, cols: 2 });
+  expect(N.panes(732, true, false)).toMatchObject({ beside: false, listWidth: 732, cols: 3 });
+  // Held sideways: side by side, one readable column, and the note keeps most of the room.
+  for (const w of [956, 1075, 1212]) {
+    const p = N.panes(w, true, false);
+    expect(p).toMatchObject({ beside: true, cols: 1 });
+    expect(p.listWidth).toBeGreaterThanOrEqual(300);
+    expect(w - p.listWidth).toBeGreaterThan(600);
+  }
+  expect(N.panes(1212, false, false)).toMatchObject({ listWidth: 1212, cols: 5 });
+  expect(N.panes(1212, false, true).cols).toBe(1);
+});
