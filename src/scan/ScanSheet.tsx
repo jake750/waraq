@@ -56,7 +56,7 @@ export default function ScanSheet({ onDone, onClose }: { onDone(pages: ScannedPa
   const [at, setAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [peek, setPeek] = useState<string | null>(null);
+  const [peek, setPeek] = useState<{ id: number; url: string } | null>(null);
   const n = useRef(0);
   const live = useRef(shots);
   live.current = shots;
@@ -111,8 +111,12 @@ export default function ScanSheet({ onDone, onClose }: { onDone(pages: ScannedPa
         void finish(shot).then((p) => {
           if (off) return;
           url = URL.createObjectURL(new Blob([p.jpeg as BlobPart], { type: "image/jpeg" }));
-          setPeek(url);
-        }, () => {}),
+          setPeek({ id: shot.id, url });
+        }, () => {
+          if (off) return;
+          setPeek(null);
+          setError(w.badPicture);
+        }),
       350,
     );
     return () => {
@@ -201,7 +205,7 @@ export default function ScanSheet({ onDone, onClose }: { onDone(pages: ScannedPa
               ))}
             </svg>
           </div>
-          <div className="sc-result">{peek && <img src={peek} alt={w.scanResult} />}</div>
+          <div className="sc-result">{peek?.id === shot.id && <img src={peek.url} alt={w.scanResult} />}</div>
         </div>
       ) : (
         <div className="w-empty sc-mid-empty">

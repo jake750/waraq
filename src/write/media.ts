@@ -57,6 +57,12 @@ let picking = 0;
 /** The system's picker or camera is in front (the app is hidden, but not left). */
 export const isPicking = () => picking > 0;
 
+/**
+ * The picture itself, in memory: on Android a picked file may stop being readable a moment later, and the
+ * scanner reads it again for its preview and for the PDF. One that can't be read stays as it is (the caller says so).
+ */
+const hold = (f: File): Promise<File> => f.arrayBuffer().then((b) => new File([b], f.name, { type: f.type, lastModified: f.lastModified }), () => f);
+
 /** Lets the user choose files with the system's picker (`camera`: take a photo, on phones). */
 export function pickBlobs(accept: string, opts: { multiple?: boolean; camera?: boolean } = {}): Promise<File[]> {
   picking++;
@@ -66,7 +72,10 @@ export function pickBlobs(accept: string, opts: { multiple?: boolean; camera?: b
     i.accept = accept;
     i.multiple = !!opts.multiple;
     if (opts.camera) i.setAttribute("capture", "environment");
-    i.onchange = () => ok([...(i.files ?? [])]);
+    i.onchange = () => {
+      const files = [...(i.files ?? [])];
+      ok(accept === "image/*" ? Promise.all(files.map(hold)) : files);
+    };
     i.oncancel = () => ok([]);
     i.click();
   }).finally(() => void setTimeout(() => picking--, 1500));

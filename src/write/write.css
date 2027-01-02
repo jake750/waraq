@@ -943,6 +943,8 @@
   min-inline-size: 0;
   min-block-size: 0;
   display: grid;
+  /* One row of the height there is, or the finished page grows over the buttons under it. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
 }
 .sc-photo svg {
