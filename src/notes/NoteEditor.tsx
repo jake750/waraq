@@ -160,6 +160,8 @@ export default function NoteEditor({ store, meta: first, here, doc, isNew, start
   useEffect(() => {
     if (!editor || began.current) return;
     began.current = true;
+    // A template, or a task turned into a note (the task is gone by now), is kept though nothing is typed.
+    if (isNew && !N.isEmptyNote(first.title, doc)) auto.touch();
     if (start === "draw") insert.draw();
     else if (start === "voice") insert.voice();
     else if (start === "scan") insert.scan();
